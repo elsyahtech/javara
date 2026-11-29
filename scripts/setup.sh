@@ -4,6 +4,9 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
+# shellcheck source=scripts/configuration-support.sh
+. "$ROOT_DIR/scripts/configuration-support.sh"
+
 read_value() {
     local prompt=$1 default_value=$2 value
     read -r -p "$prompt [$default_value]: " value
@@ -181,6 +184,7 @@ fi
 validate_host "$postgres_host"
 validate_port "$postgres_port"
 validate_database_name "$postgres_db"
+validate_database_user "$postgres_user"
 if [[ -z "${application_name//[[:space:]]/}" ]] \
         || (( ${#application_name} > 80 )) \
         || [[ "$application_name" =~ [[:cntrl:]] ]]; then

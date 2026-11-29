@@ -1,5 +1,12 @@
 #!/usr/bin/env bash
 
+validate_database_user() {
+    [[ "$1" =~ ^[A-Za-z0-9_.-]+$ ]] || {
+        printf '%s\n' "Database username may contain only letters, numbers, underscores, dots, and hyphens." >&2
+        return 1
+    }
+}
+
 ensure_runtime_config_imports() {
     local application_config=$1
     shift

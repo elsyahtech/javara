@@ -204,6 +204,9 @@ module, email, or token settings. The command writes
 `config/database.yml`, prompts before replacing it, and stores the password in
 that Git-ignored file with restricted permissions. It adds the fragment to
 `spring.config.import` in `config/application.yml` when needed.
+Both `make setup` and `make db-setup` require a PostgreSQL username containing
+only letters, numbers, underscores, dots, or hyphens; invalid values are
+rejected before configuration is written.
 
 The standard pool values are:
 

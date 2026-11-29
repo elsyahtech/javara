@@ -31,13 +31,6 @@ validate_database_name() {
     }
 }
 
-validate_database_user() {
-    [[ "$1" =~ ^[A-Za-z0-9_.-]+$ ]] || {
-        printf '%s\n' "Database username may contain only letters, numbers, underscores, dots, and hyphens." >&2
-        exit 1
-    }
-}
-
 validate_integer() {
     local name=$1 value=$2 minimum=$3 maximum=$4
     [[ "$value" =~ ^[0-9]{1,3}$ ]] \
