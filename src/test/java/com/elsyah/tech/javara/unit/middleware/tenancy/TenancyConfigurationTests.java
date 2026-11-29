@@ -23,7 +23,7 @@ class TenancyConfigurationTests {
     }
 
     @Test
-    void sharedModeFailsFastWithAnExplicitReadinessMessage() {
+    void sharedModeRequiresServiceAuthenticationToBeDisabled() {
         new ApplicationContextRunner()
                 .withUserConfiguration(TenancyConfiguration.class)
                 .withBean(JdbcTemplate.class, () -> mock(JdbcTemplate.class))
@@ -32,8 +32,36 @@ class TenancyConfigurationTests {
                     assertThat(context).hasFailed();
                     assertThat(rootCause(context.getStartupFailure()))
                             .isInstanceOf(BeanDefinitionStoreException.class)
-                            .hasMessageContaining("SHARED")
-                            .hasMessageContaining("SINGLE");
+                            .hasMessageContaining("service-auth.enabled=false");
+                });
+    }
+
+    @Test
+    void sharedModeStartsWhenBuiltInAuthIsEnabledAndServiceAuthIsDisabled() {
+        new ApplicationContextRunner()
+                .withUserConfiguration(TenancyConfiguration.class)
+                .withBean(JdbcTemplate.class, () -> mock(JdbcTemplate.class))
+                .withPropertyValues(
+                        "app.tenancy.mode=SHARED",
+                        "app.security.service-auth.enabled=false")
+                .run(context -> assertThat(context).hasNotFailed());
+    }
+
+    @Test
+    void sharedModeRequiresBuiltInAuthAndResourceServer() {
+        new ApplicationContextRunner()
+                .withUserConfiguration(TenancyConfiguration.class)
+                .withBean(JdbcTemplate.class, () -> mock(JdbcTemplate.class))
+                .withPropertyValues(
+                        "app.tenancy.mode=SHARED",
+                        "app.features.auth-api=false",
+                        "app.security.service-auth.enabled=false")
+                .run(context -> {
+                    assertThat(context).hasFailed();
+                    assertThat(rootCause(context.getStartupFailure()))
+                            .isInstanceOf(BeanDefinitionStoreException.class)
+                            .hasMessageContaining("auth-api")
+                            .hasMessageContaining("resource-server");
                 });
     }
 

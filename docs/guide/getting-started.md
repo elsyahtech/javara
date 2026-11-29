@@ -89,14 +89,22 @@ make setup
 The first prompts select the built-in authentication API, JWT resource-server
 validation, service-to-service authentication, and authentication rate
 limiting, then the organization mode. Defaults keep the standard feature set
-enabled and choose `SINGLE`. Shared multi-tenant mode is not ready for runtime
-use; selecting it writes the choice, but JAVARA will fail fast when started.
+enabled and choose `SINGLE`. `SHARED` requires the built-in authentication API
+and resource-server validation; service-to-service authentication must be
+disabled because service-client credentials are not tenant-scoped. The setup
+prompts to disable it when needed. In `SHARED` configuration,
+`make tenant-setup` provisions a tenant and emails its first
+tenant-administrator invitation. The bootstrap platform administrator is not
+automatically a tenant member; to use that account in the first tenant, use
+the same email address for its initial administrator and accept the invitation.
 The setup stops before writing configuration if an enabled module is missing a
 required dependency. Redis details are requested only when authentication rate
 limiting is enabled; administrator credentials and SMTP settings are requested only
 when the built-in authentication API is enabled. A JWT key and token transport
 are requested only when resource-server validation is enabled. Token transport
 defaults to `COOKIE` with the authentication API and `BEARER` without it.
+For the full step-by-step `SHARED` flow, invitation examples, and a diagram, see
+[Shared-mode tenant onboarding](shared-tenant-onboarding.md).
 
 The setup also asks for the PostgreSQL connection, application name (default
 `JAVARA`), email attribution (default `JAVARA`), and application timezone

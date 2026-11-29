@@ -280,7 +280,7 @@ class EmailVerificationIntegrationTests extends PostgresRedisTestSupport {
                 .getContentAsString();
         assertEquals(firstRegistration, duplicateRegistration);
 
-        UserEntity user = userRepository.findByEmail(email).orElseThrow();
+        UserEntity user = userRepository.findGlobalByEmail(email).orElseThrow();
         createdUserIds.add(user.getId());
         assertFalse(user.isEmailVerified());
         assertEquals(

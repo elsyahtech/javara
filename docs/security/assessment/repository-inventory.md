@@ -40,13 +40,15 @@ assessed baseline.
 
 ### Current worktree update
 
-The current worktree adds a tenant/membership schema and role/permission
-assignments in migration V8. JWT user roles are resolved from PostgreSQL for
-each request, and the built-in role-management API operates only in `SINGLE`
-mode. Setup defaults to `SINGLE`; selecting `SHARED` is rejected at startup.
-This is implementation evidence for the current worktree, not a completed
-security assessment or proof of tenant isolation. User repositories,
-service-client data, and request context are not yet tenant-scoped.
+The current worktree adds tenant/membership schema and role/permission
+assignments in V8, identity/registration policies and role-bearing invitations
+in V10, and tenant-scoped user/role behavior. In `SHARED`, built-in user and
+role APIs use tenant context; service-to-service authentication must be
+disabled because service clients are not tenant-bound. Application-owned data
+and operational systems still require their own tenant-isolation design and
+verification. These changes are not part of the pinned assessment baseline and
+are not, by themselves, a completed security assessment or proof of end-to-end
+isolation.
 
 ### Preliminary interpretation
 

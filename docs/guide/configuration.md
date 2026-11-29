@@ -84,18 +84,32 @@ app:
     mode: SINGLE
 ```
 
-`SINGLE` is the supported default. JAVARA stores an internal default
-organization and associates user roles with that organization. `SHARED` can
-be selected to make the intent explicit, but the application intentionally
-fails at startup until tenant selection, authorization, and data isolation are
-implemented end to end. Do not use `SHARED` for a live deployment.
+`SINGLE` is the default and stores an internal default organization.
+`SHARED` enables tenant-scoped built-in user and role APIs. It requires both
+`auth-api` and `resource-server`, and requires
+`app.security.service-auth.enabled=false`: service-client credentials are
+global and are rejected in shared mode. `X-Tenant-Key` selects an active
+tenant; it is not proof of membership or authorization. User authorities and
+user-data queries are resolved within that tenant.
+
+With `SHARED` selected and SMTP enabled, `make tenant-setup` interactively
+creates a tenant, asks for its identity model (`GLOBAL` by default) and
+registration policy (`ADMIN_INVITE` by default), then emails an invitation to
+the initial `TENANT_ADMIN`. The first platform administrator is not
+automatically a member of that tenant. To use that account there, invite the
+same email address and accept the invitation with its existing password.
+
+The `app.features.*` switches in `make setup` apply to the whole installation.
+JAVARA does not currently provide per-tenant feature toggles; a tenant-level
+switch must not be simulated with tenant data or role assignments.
 
 The selected mode is recorded in PostgreSQL on first startup. Changing the
 configuration later without a migration causes startup to fail with a
 diagnostic message.
 
-When `auth-api` is enabled, role management endpoints are available to callers
-with the `roles:manage` permission:
+When `auth-api` is enabled, role catalog endpoints require the
+`platform:roles:manage` authority, assigned to the bootstrap platform
+administrator. Tenant role assignment requires `roles:assign`:
 
 | Method and path | Purpose |
 |---|---|

@@ -133,7 +133,7 @@ class UserConcurrentIntegrationTests extends PostgresRedisTestSupport {
                 .isEqualTo(1);
         assertThat(statuses.stream().filter(HttpStatus.CONFLICT::equals).count())
                 .isEqualTo(7);
-        assertThat(repository.findByEmail(email)).isPresent();
+        assertThat(repository.findGlobalByEmail(email)).isPresent();
     }
 
     // Verifies that concurrent updates are serialized and leave one valid final value.

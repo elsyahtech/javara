@@ -8,6 +8,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.elsyah.tech.javara.middleware.tenancy.TenantScopeService;
 import com.elsyah.tech.javara.response.user.RoleAuditEventResponse;
 
 import tools.jackson.core.JacksonException;
@@ -18,15 +19,21 @@ import tools.jackson.databind.ObjectMapper;
 public class RoleAuditService {
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
+    private final TenantScopeService tenantScopeService;
 
-    public RoleAuditService(JdbcTemplate jdbcTemplate, ObjectMapper objectMapper) {
+    public RoleAuditService(
+            JdbcTemplate jdbcTemplate,
+            ObjectMapper objectMapper,
+            TenantScopeService tenantScopeService) {
         this.jdbcTemplate = jdbcTemplate;
         this.objectMapper = objectMapper;
+        this.tenantScopeService = tenantScopeService;
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
     public void record(
             EventType eventType,
+            UUID tenantId,
             UUID actorUserId,
             UUID targetUserId,
             String roleKey,
@@ -36,6 +43,7 @@ public class RoleAuditService {
                 """
                 INSERT INTO javara_role_audit_events (
                     event_type,
+                    tenant_id,
                     actor_type,
                     actor_user_id,
                     target_user_id,
@@ -43,9 +51,10 @@ public class RoleAuditService {
                     before_state,
                     after_state
                 )
-                VALUES (?, ?, ?, ?, ?, CAST(? AS JSONB), CAST(? AS JSONB))
+                VALUES (?, ?, ?, ?, ?, ?, CAST(? AS JSONB), CAST(? AS JSONB))
                 """,
                 eventType.name(),
+                tenantId,
                 actorUserId == null ? "SYSTEM" : "USER",
                 actorUserId,
                 targetUserId,
@@ -54,12 +63,60 @@ public class RoleAuditService {
                 serialize(afterState));
     }
 
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void recordPlatform(
+            EventType eventType,
+            UUID actorUserId,
+            String roleKey,
+            Object beforeState,
+            Object afterState) {
+        jdbcTemplate.update(
+                """
+                INSERT INTO javara_platform_role_audit_events (
+                    event_type, actor_type, actor_user_id, role_key, before_state, after_state
+                )
+                VALUES (?, ?, ?, ?, CAST(? AS JSONB), CAST(? AS JSONB))
+                """,
+                eventType.name(),
+                actorUserId == null ? "SYSTEM" : "USER",
+                actorUserId,
+                roleKey,
+                serialize(beforeState),
+                serialize(afterState));
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void recordMembership(
+            MembershipEventType eventType,
+            UUID tenantId,
+            UUID actorUserId,
+            UUID targetUserId,
+            Object beforeState,
+            Object afterState) {
+        jdbcTemplate.update(
+                """
+                INSERT INTO javara_tenant_membership_audit_events (
+                    tenant_id, event_type, actor_user_id, target_user_id,
+                    before_state, after_state
+                )
+                VALUES (?, ?, ?, ?, CAST(? AS JSONB), CAST(? AS JSONB))
+                """,
+                tenantId,
+                eventType.name(),
+                actorUserId,
+                targetUserId,
+                serialize(beforeState),
+                serialize(afterState));
+    }
+
     @Transactional(readOnly = true)
     public AuditPage findEvents(int page, int size) {
+        UUID tenantId = tenantScopeService.requireTenantId();
         long offset = (long) page * size;
         Long totalRows = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM javara_role_audit_events",
-                Long.class);
+                "SELECT COUNT(*) FROM javara_role_audit_events WHERE tenant_id = ?",
+                Long.class,
+                tenantId);
         long totalElements = totalRows == null ? 0L : totalRows;
         List<RoleAuditEventResponse> events = jdbcTemplate.query(
                 """
@@ -73,6 +130,7 @@ public class RoleAuditService {
                        after_state::text AS after_state,
                        occurred_at
                 FROM javara_role_audit_events
+                WHERE tenant_id = ?
                 ORDER BY occurred_at DESC, id DESC
                 LIMIT ? OFFSET ?
                 """,
@@ -86,6 +144,92 @@ public class RoleAuditService {
                         readState(result.getString("before_state")),
                         readState(result.getString("after_state")),
                         result.getTimestamp("occurred_at").toInstant()),
+                tenantId,
+                size,
+                offset);
+        return new AuditPage(
+                events,
+                page,
+                size,
+                totalElements,
+                totalElements == 0 ? 0L : ((totalElements - 1) / size) + 1);
+    }
+
+    @Transactional(readOnly = true)
+    public AuditPage findPlatformRoleEvents(int page, int size) {
+        long offset = (long) page * size;
+        Long totalRows = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM javara_platform_role_audit_events",
+                Long.class);
+        long totalElements = totalRows == null ? 0L : totalRows;
+        List<RoleAuditEventResponse> events = jdbcTemplate.query(
+                """
+                SELECT id,
+                       event_type,
+                       actor_type,
+                       actor_user_id,
+                       role_key,
+                       before_state::text AS before_state,
+                       after_state::text AS after_state,
+                       occurred_at
+                FROM javara_platform_role_audit_events
+                ORDER BY occurred_at DESC, id DESC
+                LIMIT ? OFFSET ?
+                """,
+                (result, rowNumber) -> new RoleAuditEventResponse(
+                        result.getObject("id", UUID.class),
+                        result.getString("event_type"),
+                        result.getString("actor_type"),
+                        result.getObject("actor_user_id", UUID.class),
+                        null,
+                        result.getString("role_key"),
+                        readState(result.getString("before_state")),
+                        readState(result.getString("after_state")),
+                        result.getTimestamp("occurred_at").toInstant()),
+                size,
+                offset);
+        return new AuditPage(
+                events,
+                page,
+                size,
+                totalElements,
+                totalElements == 0 ? 0L : ((totalElements - 1) / size) + 1);
+    }
+
+    @Transactional(readOnly = true)
+    public AuditPage findMembershipEvents(int page, int size) {
+        UUID tenantId = tenantScopeService.requireTenantId();
+        long offset = (long) page * size;
+        Long totalRows = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM javara_tenant_membership_audit_events WHERE tenant_id = ?",
+                Long.class,
+                tenantId);
+        long totalElements = totalRows == null ? 0L : totalRows;
+        List<RoleAuditEventResponse> events = jdbcTemplate.query(
+                """
+                SELECT id,
+                       event_type,
+                       actor_user_id,
+                       target_user_id,
+                       before_state::text AS before_state,
+                       after_state::text AS after_state,
+                       occurred_at
+                FROM javara_tenant_membership_audit_events
+                WHERE tenant_id = ?
+                ORDER BY occurred_at DESC, id DESC
+                LIMIT ? OFFSET ?
+                """,
+                (result, rowNumber) -> new RoleAuditEventResponse(
+                        result.getObject("id", UUID.class),
+                        result.getString("event_type"),
+                        "USER",
+                        result.getObject("actor_user_id", UUID.class),
+                        result.getObject("target_user_id", UUID.class),
+                        null,
+                        readState(result.getString("before_state")),
+                        readState(result.getString("after_state")),
+                        result.getTimestamp("occurred_at").toInstant()),
+                tenantId,
                 size,
                 offset);
         return new AuditPage(
@@ -143,5 +287,10 @@ public class RoleAuditService {
         ROLE_DELETED,
         USER_ROLE_ASSIGNMENT_INITIALIZED,
         USER_ROLE_ASSIGNMENT_REPLACED
+    }
+
+    public enum MembershipEventType {
+        MEMBERSHIP_SUSPENDED,
+        MEMBERSHIP_REACTIVATED
     }
 }

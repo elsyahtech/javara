@@ -33,6 +33,19 @@ CREATE TABLE javara_tenant_memberships (
 CREATE INDEX idx_tenant_memberships_tenant_status
     ON javara_tenant_memberships (tenant_id, status);
 
+ALTER TABLE javara_users
+    ADD CONSTRAINT fk_users_local_identity_tenant
+        FOREIGN KEY (identity_tenant_id)
+        REFERENCES javara_tenants(id)
+        ON DELETE CASCADE;
+
+ALTER TABLE javara_users
+    ADD CONSTRAINT fk_users_local_identity_membership
+        FOREIGN KEY (id, identity_tenant_id)
+        REFERENCES javara_tenant_memberships(user_id, tenant_id)
+        ON DELETE CASCADE
+        DEFERRABLE INITIALLY DEFERRED;
+
 CREATE TABLE javara_user_roles (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     role_key VARCHAR(64) NOT NULL UNIQUE

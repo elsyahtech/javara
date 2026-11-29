@@ -2,6 +2,12 @@
 
 The API base path is `/api/v1`. The root `GET /` endpoint is a simple
 availability response; it is not a full health or readiness check.
+In `SHARED` mode, API requests require `X-Tenant-Key`; it selects the tenant
+context but does not grant membership or permissions. Login requires an active
+membership in the selected tenant, and protected API permissions are resolved
+within that tenant. Refresh maintains the global account session but does not
+grant tenant access. Invitation acceptance is the exception: the single-use
+token determines its tenant.
 
 ## Authentication
 
@@ -16,14 +22,93 @@ requests:
 Authorization: Bearer <access-token>
 ```
 
-Public registration creates an active `USER`, never an ADMIN. It returns the
-same generic `202 Accepted` response whether the address is new or already
-registered; the response does not return a user record or disclose account
-existence. For a new address, verification instructions are sent by email.
-New public registrations must verify their email before they can sign in; the
-initial ADMIN and accounts that existed before the email-verification migration
-remain verified. The initial ADMIN is created from bootstrap configuration. Do
-not expose bootstrap credentials to clients.
+Public registration creates an active `USER`, never an ADMIN. In `SINGLE`
+mode it follows the configured verification flow. In `SHARED` mode it is
+available only when that tenant uses `SELF_SERVICE_VERIFIED`; the default
+`ADMIN_INVITE` policy disables it. It returns the same generic `202 Accepted`
+response whether the address is new or already registered; the response does
+not return a user record or disclose account existence. New public
+registrations must verify their email before they can sign in. The bootstrap
+administrator is created from configuration, but in `SHARED` mode is not
+automatically a tenant member. Do not expose bootstrap credentials to clients.
+
+In shared-mode setup, `make tenant-setup` creates the tenant and emails an
+invitation to the initial tenant administrator. To use the bootstrap account
+within that tenant, select the same email address and accept the invitation
+using that account's existing password. This makes the bootstrap account a
+member of the tenant; do not send it a second invitation. Tenant
+administrators with `users:manage` can invite members using
+`POST /api/v1/admin/tenant/invitations`. The invitee accepts using
+`POST /api/v1/auth/invitations/accept` with the single-use invitation token and
+a password. An existing account must provide its current password; an
+invitation token alone never resets an account password.
+
+Inviting a different, previously unused address is also valid: accepting that
+invitation creates a separate global account and grants it the tenant role
+specified by the invitation. It does not change or add tenant membership to
+the bootstrap administrator. Under the default `GLOBAL` identity model, an
+email address can belong to only one account across the installation. If the
+invited address already has an account, accept with that account's current
+password.
+
+Invitation acceptance is the exception to the shared-mode tenant-header
+requirement: do not send `X-Tenant-Key` on this request. The invitation token
+selects the tenant and belongs in the JSON request body, not in a header:
+the API must be running (`make run`) when you submit the request. The
+`make tenant-setup` command shuts down after provisioning the tenant and
+sending its invitation.
+
+```http
+POST /api/v1/auth/invitations/accept
+Content-Type: application/json
+
+{
+  "token": "<paste-the-token-value-from-your-email-here>",
+  "password": "<current-password-or-new-password>"
+}
+```
+
+The angle-bracketed text is a placeholder, not a literal value. Replace it
+with the complete token from the email, without the angle brackets or extra
+spaces.
+
+For other tenant API requests after acceptance, send `X-Tenant-Key` with the
+`tenantKey` printed by `make tenant-setup` or returned by invitation
+acceptance. Use the `tenant_key` value, not the tenant's display name, UUID, or
+invitation token. Tenant keys must be lowercase and may contain letters,
+numbers, `_`, or `-`.
+
+Login in `SHARED` mode also requires this header. Use the `tenantKey` from the
+invitation-acceptance response as the header value—not `tenantId`, the email,
+or the invitation token. For example, if the response contains
+`"tenantKey": "unique"`, configure the login request as:
+
+```http
+POST /api/v1/auth/login
+X-Tenant-Key: unique
+Content-Type: application/json
+
+{
+  "email": "<invited-account-email>",
+  "password": "<account-password>"
+}
+```
+
+In an API client such as Postman, enter `X-Tenant-Key` in the **Headers** tab.
+Keep only `email` and `password` in the JSON body.
+
+After a successful `BEARER` login, protected tenant API requests need both the
+tenant selector and the access token:
+
+```http
+GET <protected-tenant-endpoint>
+X-Tenant-Key: <tenant-key>
+Authorization: Bearer <access-token>
+```
+
+In the example above, `<tenant-key>` is the tenant's `tenantKey` (for this
+setup, `unique`); `<access-token>` is `data.accessToken` from the login
+response. These are HTTP headers, not fields in the request JSON body.
 
 Refresh-token rotation is enabled by default and can be selected in
 `make security-setup`. When enabled, every successful refresh returns a new
@@ -134,6 +219,12 @@ For browser cookies and CSRF, see the
 |---|---|---|
 | `GET /` | Public | Simple welcome response |
 | `POST /api/v1/auth/register` | Public | Creates an active, unverified USER when eligible; always returns the same generic `202` response to avoid account enumeration |
+| `POST /api/v1/admin/tenant/invitations` | Tenant `users:manage` | Emails a single-use invitation for an assignable tenant-scoped role |
+| `POST /api/v1/auth/invitations/accept` | Public; invitation token and password required | Accepts an invitation, creates or joins the account, and adds its tenant membership |
+| `DELETE /api/v1/admin/tenant/members/{userId}` | Tenant `users:manage` | Suspends only the selected tenant membership |
+| `POST /api/v1/admin/tenant/members/{userId}/reactivate` | Tenant `users:manage` | Reactivates a suspended tenant membership |
+| `GET /api/v1/admin/tenant/membership-audit` | Tenant `users:manage` | Reads paginated membership suspension/reactivation events |
+| `GET /api/v1/admin/platform/role-audit` | Platform administrator | Reads global role-catalog changes, separately from tenant assignment audit |
 | `GET /api/v1/auth/email/verify?token=...` | Public | Displays a confirmation form; does not consume the token |
 | `POST /api/v1/auth/email/verify` | Public | Consumes a single-use verification token |
 | `POST /api/v1/auth/email/verification/resend` | Public | Requests another registration verification email |
@@ -162,7 +253,8 @@ For browser cookies and CSRF, see the
 | `POST /api/v1/auth/sessions/{sessionId}/terminate` | Same USER | Requires current password; terminates the selected session |
 | `POST /api/v1/auth/sessions/terminate-all` | Same USER | Requires current password; terminates all sessions |
 | `POST /api/v1/admin/users/{userId}/sessions/terminate` | ADMIN | Requires the administrator's current password; terminates the target user's sessions |
-| `GET /api/v1/admin/role-audit?page=0&size=20` | `roles:manage` permission | Reads paginated role definition and assignment audit events |
+| `GET /api/v1/admin/role-audit?page=0&size=20` | `roles:assign` or `platform:roles:manage` | Reads paginated role definition and assignment audit events |
+| `GET /api/v1/admin/platform/role-audit?page=0&size=20` | Platform administrator | Reads global role-catalog audit events |
 | `GET /api/v1/auth/csrf` | Public in cookie mode | Gets a CSRF token; not found in Bearer mode |
 | `GET /api/v1/users?page=0&size=20` | `users:read` permission | Lists users; built-in ADMIN has this permission by default |
 | `POST /api/v1/users` | `users:manage` permission | Creates a USER; built-in ADMIN has this permission by default |
@@ -171,12 +263,12 @@ For browser cookies and CSRF, see the
 | `PUT /api/v1/users/{id}` | Same user or `users:manage` | Changes active status only; email and password use dedicated endpoints |
 | `DELETE /api/v1/users/{id}` | Same user or `users:manage` | Soft-deletes the account and revokes its sessions |
 | `GET /api/v1/users/{userId}/roles` | Same user or `users:read` | Reads the user's assigned roles |
-| `PUT /api/v1/users/{userId}/roles` | `roles:manage` permission | Replaces role assignments |
-| `GET /api/v1/roles` | `roles:manage` permission | Lists built-in and custom role definitions |
-| `GET /api/v1/roles/permissions` | `roles:manage` permission | Lists assignable permission keys |
-| `POST /api/v1/roles` | `roles:manage` permission | Creates a custom role |
-| `PUT /api/v1/roles/{key}` | `roles:manage` permission | Updates a custom role |
-| `DELETE /api/v1/roles/{key}` | `roles:manage` permission | Deletes an unassigned custom role |
+| `PUT /api/v1/users/{userId}/roles` | `roles:assign` permission | Replaces role assignments in the selected tenant |
+| `GET /api/v1/roles` | `platform:roles:manage` authority | Lists built-in and custom role definitions |
+| `GET /api/v1/roles/permissions` | `platform:roles:manage` authority | Lists assignable permission keys |
+| `POST /api/v1/roles` | `platform:roles:manage` authority | Creates a custom role |
+| `PUT /api/v1/roles/{key}` | `platform:roles:manage` authority | Updates a custom role |
+| `DELETE /api/v1/roles/{key}` | `platform:roles:manage` authority | Deletes an unassigned custom role |
 
 “Same user” means the authenticated account ID must match the `{id}` or
 `{userId}` in the path. This gives a regular authenticated user self-service
@@ -194,11 +286,30 @@ permission protects each endpoint; creating a role cannot invent new
 endpoint capabilities.
 
 Role definitions, assignments, and permissions are stored in PostgreSQL and
-resolved from the database for each authenticated request. Redis is used by
-authentication rate limiting, not for role lookup or authorization. In the
-current `SINGLE` tenancy mode, roles are associated with the internal default
-organization. `SHARED` multi-organization runtime is not yet supported; see
-the [tenant and role security model](../security/assessment/tenant-model.md).
+resolved from the database for each authenticated request. Redis caches the
+effective authorization snapshot using tenant and revision-specific keys;
+PostgreSQL remains authoritative. In the current `SINGLE` tenancy mode, roles
+are associated with the internal default organization. In `SHARED` mode,
+tenant role assignments are scoped to the selected tenant, while the role
+catalog and role definitions are platform-wide.
+
+### Tenant administrator and platform administrator
+
+`TENANT_ADMIN` is a tenant-scoped role. It can manage members and assign roles
+within its tenant, but it does not grant `platform:roles:manage`. Therefore,
+`GET /api/v1/roles` returning `403 Access is denied` for a tenant administrator
+is expected; that endpoint manages the global role catalog. Tenant
+administrators can inspect and assign tenant roles through
+`GET /api/v1/users/{userId}/roles` and `PUT /api/v1/users/{userId}/roles`, and
+review membership changes through `GET /api/v1/admin/tenant/membership-audit`.
+These requests still require `X-Tenant-Key` and a Bearer access token.
+
+The bootstrap administrator configured by `make setup` is a platform
+administrator, but in `SHARED` mode it is not automatically a member of any
+tenant. To use that account in a tenant, invite the same email address and
+accept the invitation using its existing password. After joining the tenant,
+it can sign in with that tenant's key and retain its platform role-catalog
+authority.
 
 ### Create and assign a custom role
 
@@ -269,7 +380,7 @@ in the JWT. Perform this check with a disposable development user.
 
 ### Review role audit events
 
-Users with `roles:manage` can read paginated role audit events. The endpoint
+Users with `roles:assign` or `platform:roles:manage` can read paginated role audit events. The endpoint
 records role creation, update, and deletion, assignment replacement, and
 system-created initial role assignments. Use `page` (zero-based) and `size`
 (1-100); results are newest first:

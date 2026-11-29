@@ -12,13 +12,16 @@ import static org.mockito.ArgumentMatchers.any;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import com.elsyah.tech.javara.entity.user.UserEntity;
 import com.elsyah.tech.javara.entity.user.UserRole;
 import com.elsyah.tech.javara.middleware.config.ApplicationIdentityProperties;
+import com.elsyah.tech.javara.middleware.tenancy.TenantScopeService;
 import com.elsyah.tech.javara.repository.user.UserRepository;
 import com.elsyah.tech.javara.service.user.BootstrapAdminService;
 import com.elsyah.tech.javara.service.user.PasswordPolicyService;
@@ -26,6 +29,14 @@ import com.elsyah.tech.javara.service.user.UserRoleService;
 import com.elsyah.tech.javara.utils.security.PasswordHashService;
 
 class BootstrapAdminServiceTests {
+    private static final UUID TENANT_ID = UUID.randomUUID();
+
+    private static TenantScopeService tenantScopeService() {
+        TenantScopeService tenantScopeService = mock(TenantScopeService.class);
+        when(tenantScopeService.requireTenantId()).thenReturn(TENANT_ID);
+        return tenantScopeService;
+    }
+
     private static PasswordPolicyService allowedPasswordPolicy() {
         PasswordPolicyService policy = mock(PasswordPolicyService.class);
         when(policy.isPasswordAllowed(org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
@@ -37,16 +48,19 @@ class BootstrapAdminServiceTests {
     void createsInitialAdminWhenEmailIsUnused() {
         UserRepository repository = mock(UserRepository.class);
         UserRoleService roleService = mock(UserRoleService.class);
+        JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
         PasswordHashService passwordHashService = new PasswordHashService("ARGON2");
-        when(repository.findByEmail("admin@example.com")).thenReturn(Optional.empty());
+        when(repository.findGlobalByEmail("admin@example.com")).thenReturn(Optional.empty());
         when(repository.saveAndFlush(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
         new BootstrapAdminService(
+                        jdbcTemplate,
                         repository,
                         passwordHashService,
                         allowedPasswordPolicy(),
                         roleService,
-                        applicationIdentity())
+                        applicationIdentity(),
+                        tenantScopeService())
                 .createInitialAdmin("admin@example.com", "admin-password");
 
         ArgumentCaptor<UserEntity> userCaptor = forClass(UserEntity.class);
@@ -55,7 +69,34 @@ class BootstrapAdminServiceTests {
         assertEquals("admin@example.com", admin.getEmail());
         assertTrue(admin.isEmailVerified());
         assertTrue(passwordHashService.matches("admin-password", admin.getPassword()));
-        verify(roleService).assignInitialRoles(admin.getId(), List.of("ADMIN"));
+        verify(roleService).assignInitialRoles(admin.getId(), TENANT_ID, List.of("ADMIN"));
+    }
+
+    @Test
+    void createsSharedBootstrapAccountAsPlatformAdminWithoutDefaultTenantMembership() {
+        UserRepository repository = mock(UserRepository.class);
+        UserRoleService roleService = mock(UserRoleService.class);
+        JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
+        TenantScopeService tenantScope = tenantScopeService();
+        when(tenantScope.isSharedMode()).thenReturn(true);
+        when(repository.findGlobalByEmail("admin@example.com")).thenReturn(Optional.empty());
+        when(repository.saveAndFlush(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        new BootstrapAdminService(
+                        jdbcTemplate,
+                        repository,
+                        new PasswordHashService("ARGON2"),
+                        allowedPasswordPolicy(),
+                        roleService,
+                        applicationIdentity(),
+                        tenantScope)
+                .createInitialAdmin("admin@example.com", "admin-password");
+
+        verify(jdbcTemplate).update(
+                org.mockito.ArgumentMatchers.contains("javara_platform_administrators"),
+                (Object) org.mockito.ArgumentMatchers.any());
+        verify(roleService, never()).assignInitialRoles(
+                org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), any());
     }
 
     // Verifies that bootstrap refuses to promote an existing regular user.
@@ -63,17 +104,20 @@ class BootstrapAdminServiceTests {
     void refusesToPromoteAnExistingUser() {
         UserRepository repository = mock(UserRepository.class);
         UserRoleService roleService = mock(UserRoleService.class);
+        JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
         UserEntity existing = new UserEntity();
-        when(repository.findByEmail("user@example.com")).thenReturn(Optional.of(existing));
+        when(repository.findGlobalByEmail("user@example.com")).thenReturn(Optional.of(existing));
 
         assertThrows(
                 IllegalStateException.class,
                 () -> new BootstrapAdminService(
+                                jdbcTemplate,
                                 repository,
                                 new PasswordHashService("ARGON2"),
                                 allowedPasswordPolicy(),
                                 roleService,
-                                applicationIdentity())
+                                applicationIdentity(),
+                                tenantScopeService())
                         .createInitialAdmin("user@example.com", "admin-password"));
         verify(repository, never()).saveAndFlush(existing);
     }
@@ -83,16 +127,19 @@ class BootstrapAdminServiceTests {
     void existingAdminMakesBootstrapIdempotent() {
         UserRepository repository = mock(UserRepository.class);
         UserRoleService roleService = mock(UserRoleService.class);
+        JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
         UserEntity existing = new UserEntity();
-        when(repository.findByEmail("admin@example.com")).thenReturn(Optional.of(existing));
-        when(repository.hasPermission(null, "users:manage")).thenReturn(true);
+        when(repository.findGlobalByEmail("admin@example.com")).thenReturn(Optional.of(existing));
+        when(repository.hasPermission(null, "users:manage", TENANT_ID)).thenReturn(true);
 
         new BootstrapAdminService(
+                        jdbcTemplate,
                         repository,
                         new PasswordHashService("ARGON2"),
                         allowedPasswordPolicy(),
                         roleService,
-                        applicationIdentity())
+                        applicationIdentity(),
+                        tenantScopeService())
                 .createInitialAdmin("admin@example.com", "admin-password");
 
         verify(repository, never()).saveAndFlush(existing);
@@ -102,18 +149,21 @@ class BootstrapAdminServiceTests {
     void refusesCommonOrBreachedBootstrapPassword() {
         UserRepository repository = mock(UserRepository.class);
         UserRoleService roleService = mock(UserRoleService.class);
+        JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
         PasswordPolicyService policy = mock(PasswordPolicyService.class);
-        when(repository.findByEmail("admin@example.com")).thenReturn(Optional.empty());
+        when(repository.findGlobalByEmail("admin@example.com")).thenReturn(Optional.empty());
         when(policy.isPasswordAllowed("compromised-password")).thenReturn(false);
 
         assertThrows(
                 IllegalStateException.class,
                 () -> new BootstrapAdminService(
+                                jdbcTemplate,
                                 repository,
                                 new PasswordHashService("ARGON2"),
                                 policy,
                                 roleService,
-                                applicationIdentity())
+                                applicationIdentity(),
+                                tenantScopeService())
                         .createInitialAdmin("admin@example.com", "compromised-password"));
 
         verify(repository, never()).saveAndFlush(org.mockito.ArgumentMatchers.any());

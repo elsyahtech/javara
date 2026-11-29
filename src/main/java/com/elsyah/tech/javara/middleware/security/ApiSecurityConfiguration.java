@@ -27,12 +27,16 @@ import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.authentication.AuthenticationServiceException;
 import org.springframework.dao.DataAccessException;
 
 import com.elsyah.tech.javara.middleware.cors.CorsProperties;
 import com.elsyah.tech.javara.middleware.feature.FeatureModulesProperties;
+import com.elsyah.tech.javara.middleware.tenancy.TenantContextFilter;
+import com.elsyah.tech.javara.middleware.tenancy.TenancyMode;
+import com.elsyah.tech.javara.middleware.tenancy.TenancyProperties;
 import com.elsyah.tech.javara.service.user.UserRoleService;
 
 @Configuration
@@ -45,6 +49,7 @@ public class ApiSecurityConfiguration {
             "/api/v1/auth/mfa/login/otp/verify",
             "/api/v1/auth/mfa/login/passkey/verify",
             "/api/v1/auth/mfa/login/passkey/enroll",
+            "/api/v1/auth/invitations/accept",
             "/api/v1/auth/email/verify",
             "/api/v1/auth/email/verification/resend",
             "/api/v1/auth/password/reset/request",
@@ -66,7 +71,8 @@ public class ApiSecurityConfiguration {
             ApiAccessDeniedHandler accessDeniedHandler,
             FeatureModulesProperties features,
             Environment environment,
-            JwtAuthenticationConverter jwtAuthenticationConverter) throws Exception {
+            JwtAuthenticationConverter jwtAuthenticationConverter,
+            TenantContextFilter tenantContextFilter) throws Exception {
         boolean serviceAuthEnabled = environment.getProperty(
                 "app.security.service-auth.enabled", Boolean.class, true);
         JwtProperties jwtProperties = null;
@@ -172,6 +178,7 @@ public class ApiSecurityConfiguration {
             security.headers(AbstractHttpConfigurer::disable);
         }
 
+        http.addFilterBefore(tenantContextFilter, BearerTokenAuthenticationFilter.class);
         return security.build();
     }
 
@@ -241,12 +248,18 @@ public class ApiSecurityConfiguration {
 
     @Bean
     public JwtAuthenticationConverter jwtAuthenticationConverter(
-            ObjectProvider<UserRoleService> userRoleServices) {
+            ObjectProvider<UserRoleService> userRoleServices,
+            ObjectProvider<TenancyProperties> tenancyProperties) {
         JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
         JwtGrantedAuthoritiesConverter scopeAuthorities = new JwtGrantedAuthoritiesConverter();
         converter.setJwtGrantedAuthoritiesConverter(jwt -> {
             var authorities = new ArrayList<GrantedAuthority>();
             if ("service".equals(jwt.getClaimAsString("principal_type"))) {
+                TenancyProperties tenancy = tenancyProperties.getIfAvailable();
+                if (tenancy != null && tenancy.mode() == TenancyMode.SHARED) {
+                    throw new AuthenticationServiceException(
+                            "Service-client tokens are not supported in shared tenancy");
+                }
                 authorities.addAll(scopeAuthorities.convert(jwt));
             } else {
                 UserRoleService userRoleService = userRoleServices.getIfAvailable();

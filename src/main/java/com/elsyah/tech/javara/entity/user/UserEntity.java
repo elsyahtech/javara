@@ -43,6 +43,9 @@ public class UserEntity {
     @Column (name = "email", nullable = false)
     private String email;
 
+    @Column(name = "identity_tenant_id")
+    private UUID identityTenantId;
+
     /* Password is a required field for user authentication. It cannot be null. */
     @Column (name = "password", nullable = false)
     private String password;
@@ -112,6 +115,11 @@ public class UserEntity {
     /* Getters and setters for the fields. These methods allow access to the private fields of the class. */
     public String getEmail() { return email; }
     public void setEmail(String email) { this.email = email; }
+
+    public UUID getIdentityTenantId() { return identityTenantId; }
+    public void setIdentityTenantId(UUID identityTenantId) {
+        this.identityTenantId = identityTenantId;
+    }
 
     /* Getters and setters for the fields. These methods allow access to the private fields of the class. */
     public String getPassword() { return password; }

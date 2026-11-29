@@ -2,6 +2,7 @@ package com.elsyah.tech.javara.service.email;
 
 public enum EmailEventType {
     REGISTRATION_VERIFICATION,
+    TENANT_INVITATION,
     EMAIL_CHANGE_VERIFICATION,
     PASSWORD_RESET_REQUESTED,
     PASSWORD_RESET_SUPPORT_AUTHORIZED,

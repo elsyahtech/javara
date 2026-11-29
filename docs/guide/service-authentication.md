@@ -27,6 +27,10 @@ When `app.security.service-auth.enabled=false`, the authorization endpoint and
 the administrative service-client API are not registered. User cookie/Bearer
 authentication remains available.
 
+Service clients are not tenant-bound. For a `SHARED` deployment, keep this
+setting disabled. Shared mode also rejects service-client JWTs, including
+tokens issued before service authentication was disabled.
+
 ## Provision and manage credentials
 
 An authenticated user with the `ADMIN` role can provision a client:

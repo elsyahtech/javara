@@ -71,18 +71,44 @@ validate_time_zone() {
 }
 
 configure_auth_bootstrap() {
-    read -r -p "Organization mode (single/shared) [single]: " tenancy_mode
+    read -r -p "Will this installation serve one organization (single) or multiple organizations (shared)? [single]: " tenancy_mode
     tenancy_mode="${tenancy_mode:-single}"
     case "$(printf '%s' "$tenancy_mode" | tr '[:upper:]' '[:lower:]')" in
         single|satu|single-organization) tenancy_mode=SINGLE ;;
         shared|multi|multi-tenant) tenancy_mode=SHARED ;;
         *)
-            printf '%s\n' "Organization mode must be single or shared." >&2
+            printf '%s\n' "Enter 'single' for one organization or 'shared' for multiple organizations." >&2
+            exit 1
+            ;;
+    esac
+    read -r -p "Enable service-to-service authentication? [Y]: " service_auth_enabled
+    service_auth_enabled="${service_auth_enabled:-Y}"
+    case "$service_auth_enabled" in
+        y|Y|yes|YES|Yes) service_auth_enabled=true ;;
+        n|N|no|NO|No) service_auth_enabled=false ;;
+        *)
+            printf '%s\n' "Enter yes or no." >&2
             exit 1
             ;;
     esac
     if [[ "$tenancy_mode" == "SHARED" ]]; then
-        printf '%s\n' "Shared multi-tenant runtime is not ready yet; the generated configuration will fail fast at startup." >&2
+        if [[ "$service_auth_enabled" == "true" ]]; then
+            printf '%s\n' "Service-client credentials are not tenant-scoped and cannot be enabled in SHARED mode." >&2
+            read -r -p "Disable service-to-service authentication for SHARED mode? [Y]: " disable_service_auth
+            disable_service_auth="${disable_service_auth:-Y}"
+            case "$disable_service_auth" in
+                y|Y|yes|YES|Yes) service_auth_enabled=false ;;
+                n|N|no|NO|No)
+                    printf '%s\n' "Cannot configure SHARED mode while service-to-service authentication is enabled." >&2
+                    exit 1
+                    ;;
+                *)
+                    printf '%s\n' "Enter yes or no." >&2
+                    exit 1
+                    ;;
+            esac
+        fi
+        printf '%s\n' "SHARED mode will use tenant-scoped built-in APIs; service-to-service authentication is disabled."
     fi
     read -r -p "Initial administrator email: " bootstrap_admin_email
     read -r -s -p "Initial administrator password: " bootstrap_admin_password
@@ -457,6 +483,8 @@ app:
   security:
     headers:
       enabled: true
+    service-auth:
+      enabled: ${service_auth_enabled}
     password-policy:
       enabled: true
       sample-data: true

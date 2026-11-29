@@ -280,22 +280,26 @@ src/main/resources/db/migration
 
 | Migration | Purpose |
 |---|---|
-| `V1__create_user.sql` | Creates the complete user schema, active-email uniqueness, and optimistic locking |
+| `V1__create_user.sql` | Creates the initial user table, tenant identity key, scoped email indexes, and optimistic locking |
 | `V2__create_refresh_tokens.sql` | Creates hashed refresh-token and session lifecycle storage and indexes |
 | `V3__create_oauth2_client_credentials.sql` | Adds service-client credentials |
 | `V4__add_email_verification.sql` | Creates email verification token storage and lookup index |
 | `V5__add_admin_password_reset.sql` | Creates administrator password recovery and audit records |
 | `V6__track_compromised_password_hashes.sql` | Tracks invalidated credentials |
 | `V7__create_mfa_support.sql` | Creates MFA methods, password-bound challenges, and passkey storage |
-| `V8__create_tenant_and_role_foundation.sql` | Adds tenant/role foundations and authorization revisions |
+| `V8__create_tenant_and_role_foundation.sql` | Adds tenant/membership and role foundations, identity foreign keys, and authorization revisions |
 | `V9__create_role_audit_events.sql` | Records role definition and assignment changes for administrator review |
+| `V10__configure_tenant_identity_and_registration.sql` | Adds tenant identity/registration policies and role-bearing invitations |
+| `V11__separate_platform_and_tenant_role_administration.sql` | Separates platform role administration from tenant assignments |
+| `V12__create_platform_role_audit_events.sql` | Records global role-catalog changes |
+| `V13__create_tenant_membership_audit_events.sql` | Records tenant membership suspension and reactivation |
 
 JAVARA migrations do not insert demo users or other example business data.
 Flyway applies versioned files in this directory at application startup.
 Never edit a migration that has already been applied to a shared database;
 add a new migration instead.
-The fresh-install schema defines each table with its complete set of columns
-when it is created; it does not use `ALTER TABLE` to add or change columns.
+The fresh-install migration set creates the current schema in dependency order;
+later migrations may add columns, constraints, or indexes to earlier tables.
 JAVARA-owned tables use the `javara_` prefix from their initial definition.
 This pre-release schema is intended for a fresh, empty database; an older
 database with previous Flyway history must not be used.
@@ -626,11 +630,16 @@ The exception handler handles:
 - Optimistic locking conflicts
 - Pessimistic locking conflicts
 
-The active email index is:
+Active email uniqueness is scoped by identity model:
 
 ```sql
-idx_users_email_active_unique
+idx_users_global_email_active_unique
+idx_users_tenant_email_active_unique
 ```
+
+Global identities (`identity_tenant_id IS NULL`) have a unique email across
+the installation. Tenant-local identities have a unique email within their
+identity tenant. Pending-email indexes follow the same scope.
 
 A duplicate active email returns:
 
@@ -728,12 +737,18 @@ The PostgreSQL implementation contains these concurrency protections:
 
 ### Unique Active Email
 
-A partial unique index prevents two non-deleted users from using the same email:
+A pair of partial unique indexes enforces active-email uniqueness globally
+for global identities and within the identity tenant for tenant-local
+identities:
 
 ```sql
-CREATE UNIQUE INDEX idx_users_email_active_unique
+CREATE UNIQUE INDEX idx_users_global_email_active_unique
 ON javara_users (email)
-WHERE deleted_at IS NULL;
+WHERE identity_tenant_id IS NULL AND deleted_at IS NULL;
+
+CREATE UNIQUE INDEX idx_users_tenant_email_active_unique
+ON javara_users (identity_tenant_id, email)
+WHERE identity_tenant_id IS NOT NULL AND deleted_at IS NULL;
 ```
 
 ### Pessimistic Row Lock
@@ -882,16 +897,19 @@ registration policy.
 ## Known Limitations
 
 - Access-token revocation depends on a database-backed session check on protected requests; its production load and database-outage behavior have not been load-tested.
-- Authentication rate limiting uses fixed windows keyed by the proxy-resolved client IP.
+- Authentication rate limiting uses fixed windows keyed by the proxy-resolved client IP and, in `SHARED` mode, the active tenant.
 - The application returns `503` for limited authentication requests if Redis becomes unavailable after startup; Redis is required at startup in every configuration.
 - Create ignores `request.isActive()` and always creates an active user.
 - Concurrent HTTP behavior should also be tested through MockMvc or a running HTTP server.
 - Lock timeout and deadlock retry behavior are not yet standardized.
 - A generic database outage currently is not distinguished from a constraint conflict.
 - Login/refresh tokens are returned in the response only when Bearer transport is configured.
-- Shared multi-tenant isolation across application data is not ready; configure the runtime in `SINGLE` mode. Email verification and password-recovery flows are implemented, but remain subject to the ASVS assessment and deployment evidence described in the security documentation.
+- `SHARED` mode supports JAVARA's tenant-scoped built-in user and role APIs only; service-to-service authentication is disabled because service clients are not tenant-bound. Application-owned data and operational systems still need their own tenant-isolation design and verification. Email verification and password-recovery flows remain subject to the ASVS assessment and deployment evidence described in the security documentation.
 
 ## Troubleshooting
+
+For setup and runtime recovery steps, see the
+[Troubleshooting guide](docs/guide/troubleshooting.md).
 
 ### Connection Refused
 

@@ -75,7 +75,7 @@ unredacted production configuration in this repository or assessment evidence.
 
 | Decision | Current status | Required outcome |
 |---|---|---|
-| Multi-company isolation model | `SINGLE` supported; `SHARED` selected as a future target but rejected at startup | Implement tenant context and end-to-end isolation, then verify every tenant-owned access path with cross-tenant tests. |
+| Multi-company isolation model | At the pinned baseline, `SHARED` was rejected at startup. The current worktree has partial tenant-scoped support; it still requires review and cross-tenant verification before an isolation claim. | Verify every tenant-owned access path and operational boundary with cross-tenant tests; update the assessment against an explicitly identified source revision. |
 | Supported customer deployment profiles | Open | Define supported environments and responsibility boundaries between JAVARA and each customer. |
 | Industry and jurisdiction overlays | Open | Identify applicable requirements per customer use case; do not infer them from ASVS. |
 | Independent assessment scope | Open | Agree assessor, target release, environment, methods, and report expectations. |

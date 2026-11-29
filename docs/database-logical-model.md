@@ -20,8 +20,14 @@ erDiagram
     javara_users ||--o{ javara_user_compromised_password_hashes : tracks
     javara_users ||--o{ javara_user_mfa_methods : configures
     javara_users ||--o{ javara_mfa_challenges : challenges
+    javara_tenants o|--o{ javara_users : scopes_local_identity
     javara_users ||--o{ javara_tenant_memberships : joins
     javara_tenants ||--o{ javara_tenant_memberships : contains
+    javara_tenants ||--o{ javara_role_audit_events : scopes
+    javara_tenants ||--o{ javara_tenant_invitations : invites
+    javara_tenants ||--o{ javara_tenant_membership_audit_events : scopes
+    javara_users o|--o{ javara_role_audit_events : actor
+    javara_users o|--o{ javara_role_audit_events : target
     javara_tenant_memberships ||--o{ javara_user_role_assignments : grants
     javara_user_roles ||--o{ javara_user_role_assignments : assigned
     javara_users o|--o{ javara_user_role_assignments : assigned_by
@@ -42,7 +48,7 @@ client identifiers.
 
 | Table | Primary key | Responsibility and important relationships |
 |---|---|---|
-| `javara_users` | `id` | User identity, credentials, account state, verification state, and lockout state. Email and pending email are unique among non-deleted users. There is no stored role column. |
+| `javara_users` | `id` | User identity, credentials, account state, verification state, and lockout state. Nullable `identity_tenant_id` distinguishes global identities (`NULL`) from tenant-local identities. Active email and pending-email uniqueness is global for global identities and scoped to the identity tenant for tenant-local identities. There is no stored role column. |
 | `javara_user_sessions` | `id` | User-owned session lifetime, activity, revocation, and authentication-method metadata. |
 | `javara_refresh_tokens` | `token_hash` | Hashed refresh-token records, each belonging to one session. Session and token lifetimes are distinct. |
 | `javara_email_verification_tokens` | `id` | Hashed, purpose-bound registration and email-change tokens for a user. |
@@ -56,6 +62,10 @@ client identifiers.
 | `javara_tenants` | `id` | Organization/tenant identity, including the seeded `default` tenant. |
 | `javara_installation_settings` | `setting_id` | Singleton installation-level settings, including tenancy mode. |
 | `javara_tenant_memberships` | `(user_id, tenant_id)` | A user's membership and status in a tenant. |
+| `javara_tenant_invitations` | `id` | Tenant-bound email invitation, token hash, assigned role, expiry, and acceptance/revocation state. |
+| `javara_role_audit_events` | `id` | Role and assignment audit events scoped to a tenant, including actor and target identifiers. |
+| `javara_platform_role_audit_events` | `id` | Global role-catalog audit events, separate from tenant audit. |
+| `javara_tenant_membership_audit_events` | `id` | Tenant-scoped membership suspension/reactivation audit events. |
 | `javara_user_roles` | `id` | Role definitions, including the built-in `USER` and `ADMIN` roles. |
 | `javara_permissions` | `permission_key` | Permission definitions. |
 | `javara_user_role_details` | `(role_id, permission_key)` | Many-to-many mapping from roles to permissions. |
@@ -78,10 +88,12 @@ client identifiers.
   their existing token hashing, expiry, consumption, and audit semantics.
 - Foreign-key delete behavior and uniqueness rules must be equivalent even if
   a target database expresses them differently.
-- Active-email, pending-email, and preferred-MFA uniqueness use filtered/partial
-  unique-index semantics in PostgreSQL. Other vendors must implement the same
-  conditional uniqueness invariant using their supported index or constraint
-  strategy and test it.
+- Active-email and pending-email uniqueness use filtered/partial unique-index
+  semantics in PostgreSQL: global identities are unique across the installation,
+  while tenant-local identities are unique within their identity tenant.
+  Preferred-MFA uniqueness also uses a partial unique index. Other vendors must
+  implement the same conditional uniqueness invariants using their supported
+  index or constraint strategy and test them.
 
 ## Logical-to-physical type mapping
 
@@ -119,7 +131,10 @@ and query adaptation; changing SQL column types alone is not sufficient.
 
 ## Fresh-install baseline
 
-The current PostgreSQL baseline is the ordered `V1` through `V9` migration set
-under `src/main/resources/db/migration/`. It is designed to create this schema
-on a fresh database. These files are PostgreSQL-specific and do not make a
-database with an older Flyway history compatible with the new baseline.
+The current PostgreSQL baseline is the ordered `V1` through `V13` migration
+set under `src/main/resources/db/migration/`. V1 defines the tenant identity
+key and scoped email indexes; V8 adds the tenant and membership tables and
+identity foreign keys; V10 adds tenant policies and role-bearing invitations.
+The set is designed to create this schema on a fresh database. These files are
+PostgreSQL-specific and do not make a database with an older Flyway history
+compatible with the new baseline.

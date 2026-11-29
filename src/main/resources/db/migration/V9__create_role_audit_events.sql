@@ -1,5 +1,7 @@
 CREATE TABLE javara_role_audit_events (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id UUID NOT NULL
+        REFERENCES javara_tenants(id),
     event_type VARCHAR(48) NOT NULL
         CHECK (event_type IN (
             'ROLE_CREATED',
@@ -30,3 +32,6 @@ CREATE INDEX idx_role_audit_events_target
 
 CREATE INDEX idx_role_audit_events_role
     ON javara_role_audit_events (role_key, occurred_at DESC, id DESC);
+
+CREATE INDEX idx_role_audit_events_tenant_occurred
+    ON javara_role_audit_events (tenant_id, occurred_at DESC, id DESC);

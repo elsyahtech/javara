@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS javara_users (
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     email_verified BOOLEAN NOT NULL DEFAULT TRUE,
     pending_email VARCHAR(255),
+    identity_tenant_id UUID,
     password_reset_required BOOLEAN NOT NULL DEFAULT FALSE,
     password_reset_support_required BOOLEAN NOT NULL DEFAULT FALSE,
     failed_login_attempts INTEGER NOT NULL DEFAULT 0 CHECK (failed_login_attempts >= 0),
@@ -20,12 +21,25 @@ CREATE TABLE IF NOT EXISTS javara_users (
     PRIMARY KEY (id)
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_active_unique
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_global_email_active_unique
     ON javara_users (email)
-    WHERE deleted_at IS NULL;
+    WHERE identity_tenant_id IS NULL AND deleted_at IS NULL;
+
+CREATE UNIQUE INDEX idx_users_tenant_email_active_unique
+    ON javara_users (identity_tenant_id, email)
+    WHERE identity_tenant_id IS NOT NULL AND deleted_at IS NULL;
 
 CREATE INDEX IF NOT EXISTS idx_users_email ON javara_users (email);
 CREATE INDEX IF NOT EXISTS idx_users_is_active ON javara_users (is_active);
-CREATE UNIQUE INDEX idx_users_pending_email_unique
+
+CREATE UNIQUE INDEX idx_users_global_pending_email_unique
     ON javara_users (pending_email)
-    WHERE pending_email IS NOT NULL AND deleted_at IS NULL;
+    WHERE identity_tenant_id IS NULL
+      AND pending_email IS NOT NULL
+      AND deleted_at IS NULL;
+
+CREATE UNIQUE INDEX idx_users_tenant_pending_email_unique
+    ON javara_users (identity_tenant_id, pending_email)
+    WHERE identity_tenant_id IS NOT NULL
+      AND pending_email IS NOT NULL
+      AND deleted_at IS NULL;

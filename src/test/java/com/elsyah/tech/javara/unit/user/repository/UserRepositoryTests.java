@@ -19,12 +19,15 @@ import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import com.elsyah.tech.javara.entity.user.UserEntity;
 import com.elsyah.tech.javara.request.user.UserRequest;
 import com.elsyah.tech.javara.request.user.UserUpdateRequest;
 import com.elsyah.tech.javara.service.user.UserService;
 import com.elsyah.tech.javara.repository.user.UserRepository;
+import com.elsyah.tech.javara.middleware.tenancy.TenantContextHolder;
+import com.elsyah.tech.javara.service.user.RoleAuditService;
 import com.elsyah.tech.javara.testsupport.PostgresRedisTestSupport;
 
 /**
@@ -62,9 +65,15 @@ class UserRepositoryTests extends PostgresRedisTestSupport {
     @Autowired
     private UserService userService;
 
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private RoleAuditService roleAuditService;
+
     @Test
     void demoUserIsNotSeeded() {
-        assertTrue(repository.findByEmail("user-dummy@example.com").isEmpty());
+        assertTrue(repository.findGlobalByEmail("user-dummy@example.com").isEmpty());
     }
 
     @Test
@@ -151,6 +160,80 @@ class UserRepositoryTests extends PostgresRedisTestSupport {
         assertEquals(2, page.getTotalPages());
     }
 
+    @Test
+    void tenantUserQueriesOnlyReturnMembersOfTheSelectedActiveTenant() {
+        UUID tenantA = UUID.randomUUID();
+        UUID tenantB = UUID.randomUUID();
+        UUID userAId = UUID.randomUUID();
+        UUID userBId = UUID.randomUUID();
+        jdbcTemplate.update(
+                "INSERT INTO javara_tenants (id, tenant_key, display_name) VALUES (?, ?, ?)",
+                tenantA,
+                "tenant-a-" + tenantA,
+                "Tenant A");
+        jdbcTemplate.update(
+                "INSERT INTO javara_tenants (id, tenant_key, display_name) VALUES (?, ?, ?)",
+                tenantB,
+                "tenant-b-" + tenantB,
+                "Tenant B");
+        repository.saveAll(List.of(
+                user(userAId, "tenant-a-" + userAId + "@example.com", null),
+                user(userBId, "tenant-b-" + userBId + "@example.com", null)));
+        repository.flush();
+        jdbcTemplate.update(
+                "INSERT INTO javara_tenant_memberships (user_id, tenant_id) VALUES (?, ?)",
+                userAId,
+                tenantA);
+        jdbcTemplate.update(
+                "INSERT INTO javara_tenant_memberships (user_id, tenant_id) VALUES (?, ?)",
+                userBId,
+                tenantB);
+        entityManager.clear();
+
+        var page = repository.findAllTenantUsersPage(tenantA, PageRequest.of(0, 10));
+
+        assertEquals(1, page.getTotalElements());
+        assertEquals(userAId, page.getContent().getFirst().getId());
+        assertTrue(repository.findMemberById(userAId, tenantA).isPresent());
+        assertTrue(repository.findMemberById(userBId, tenantA).isEmpty());
+    }
+
+    @Test
+    void roleAuditPageContainsOnlyEventsFromTheSelectedTenant() {
+        UUID tenantA = UUID.randomUUID();
+        UUID tenantB = UUID.randomUUID();
+        jdbcTemplate.update(
+                "INSERT INTO javara_tenants (id, tenant_key, display_name) VALUES (?, ?, ?)",
+                tenantA,
+                "audit-a-" + tenantA,
+                "Audit Tenant A");
+        jdbcTemplate.update(
+                "INSERT INTO javara_tenants (id, tenant_key, display_name) VALUES (?, ?, ?)",
+                tenantB,
+                "audit-b-" + tenantB,
+                "Audit Tenant B");
+        jdbcTemplate.update(
+                """
+                INSERT INTO javara_role_audit_events (
+                    event_type, tenant_id, actor_type, role_key
+                )
+                VALUES ('ROLE_CREATED', ?, 'SYSTEM', 'TENANT_A_EVENT'),
+                       ('ROLE_CREATED', ?, 'SYSTEM', 'TENANT_B_EVENT')
+                """,
+                tenantA,
+                tenantB);
+        TenantContextHolder.set(new TenantContextHolder.TenantContext(tenantA, "audit-a"));
+
+        try {
+            var page = roleAuditService.findEvents(0, 20);
+
+            assertEquals(1, page.totalElements());
+            assertEquals("TENANT_A_EVENT", page.events().getFirst().roleKey());
+        } finally {
+            TenantContextHolder.clear();
+        }
+    }
+
     // Verifies that an active user can reuse an email belonging to a soft-deleted user.
     @Test
     void allowsCreatingUserWithEmailOfSoftDeletedUser() {
@@ -162,8 +245,8 @@ class UserRepositoryTests extends PostgresRedisTestSupport {
         var result = userService.createUser(new UserRequest(email, "unique-password-123", true));
 
         assertEquals(HttpStatus.CREATED, result.status());
-        assertTrue(repository.findByEmail(email).isPresent());
-        assertFalse(repository.findByEmail(email).orElseThrow().getId().equals(deletedUser.getId()));
+        assertTrue(repository.findGlobalByEmail(email).isPresent());
+        assertFalse(repository.findGlobalByEmail(email).orElseThrow().getId().equals(deletedUser.getId()));
     }
 
     // Verifies that email uniqueness checks exclude the current user's own ID.
@@ -173,8 +256,9 @@ class UserRepositoryTests extends PostgresRedisTestSupport {
         UUID userId = UUID.randomUUID();
         repository.saveAndFlush(user(userId, email, null));
 
-        assertTrue(repository.existsByEmailAndIdNot(email, UUID.randomUUID()));
-        assertFalse(repository.existsByEmailAndIdNot(email, userId));
+        assertTrue(repository.existsByEmailAndIdNotInIdentityScope(
+                email, UUID.randomUUID(), null));
+        assertFalse(repository.existsByEmailAndIdNotInIdentityScope(email, userId, null));
     }
 
     // Verifies that a profile update preserves status and never changes the password.
@@ -184,6 +268,13 @@ class UserRepositoryTests extends PostgresRedisTestSupport {
         UUID userId = UUID.randomUUID();
         UserEntity existing = user(userId, email, null);
         repository.saveAndFlush(existing);
+        UUID defaultTenantId = jdbcTemplate.queryForObject(
+                "SELECT id FROM javara_tenants WHERE tenant_key = 'default'",
+                UUID.class);
+        jdbcTemplate.update(
+                "INSERT INTO javara_tenant_memberships (user_id, tenant_id) VALUES (?, ?)",
+                userId,
+                defaultTenantId);
         String originalPassword = existing.getPassword();
         entityManager.clear();
 

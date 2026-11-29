@@ -678,7 +678,7 @@ class AuthServiceTests {
         UserEntity user = user(uuid("user-1"));
         when(userService.login(request)).thenReturn(new ServiceResult<>(
                 null, HttpStatus.UNAUTHORIZED, "Invalid email or password"));
-        when(userRepository.findByEmailForUpdate(request.email()))
+        when(userRepository.findByEmailForUpdate(request.email(), null))
                 .thenReturn(Optional.of(user));
 
         AuthServiceResult result = service.login(request);
@@ -860,7 +860,8 @@ class AuthServiceTests {
                 mock(EmailNotificationService.class),
                 mfaService,
                 suspiciousAuthenticationService,
-                clock);
+                clock,
+                mock(com.elsyah.tech.javara.middleware.tenancy.TenantScopeService.class));
     }
 
     private static UserSessionRepository sessionRepository() {

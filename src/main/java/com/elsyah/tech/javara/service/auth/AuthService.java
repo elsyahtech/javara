@@ -22,6 +22,7 @@ import com.elsyah.tech.javara.entity.auth.RefreshTokenEntity;
 import com.elsyah.tech.javara.entity.auth.UserSessionEntity;
 import com.elsyah.tech.javara.entity.user.UserEntity;
 import com.elsyah.tech.javara.middleware.security.JwtProperties;
+import com.elsyah.tech.javara.middleware.tenancy.TenantScopeService;
 import com.elsyah.tech.javara.middleware.security.SessionProperties;
 import com.elsyah.tech.javara.repository.auth.RefreshTokenRepository;
 import com.elsyah.tech.javara.repository.auth.UserSessionRepository;
@@ -53,6 +54,7 @@ public class AuthService {
     private final MfaService mfaService;
     private final SuspiciousAuthenticationService suspiciousAuthenticationService;
     private final Clock clock;
+    private final TenantScopeService tenantScopeService;
 
     public AuthService(
             UserService userService,
@@ -66,7 +68,8 @@ public class AuthService {
             EmailNotificationService emailNotificationService,
             MfaService mfaService,
             SuspiciousAuthenticationService suspiciousAuthenticationService,
-            Clock clock) {
+            Clock clock,
+            TenantScopeService tenantScopeService) {
         this.userService = userService;
         this.userRepository = userRepository;
         this.refreshTokenRepository = refreshTokenRepository;
@@ -79,6 +82,7 @@ public class AuthService {
         this.mfaService = mfaService;
         this.suspiciousAuthenticationService = suspiciousAuthenticationService;
         this.clock = clock;
+        this.tenantScopeService = tenantScopeService;
     }
 
     @Transactional
@@ -93,7 +97,8 @@ public class AuthService {
             if (login.status() == HttpStatus.UNAUTHORIZED
                     && request.email() != null
                     && !request.email().isBlank()) {
-                userRepository.findByEmailForUpdate(request.email())
+                userRepository.findByEmailForUpdate(
+                                request.email(), tenantScopeService.identityTenantId())
                         .filter(user -> Boolean.TRUE.equals(user.getIsActive())
                                 && user.isEmailVerified()
                                 && !user.isPasswordResetRequired())

@@ -29,7 +29,6 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 
 import com.elsyah.tech.javara.entity.user.UserEntity;
@@ -42,6 +41,8 @@ import com.elsyah.tech.javara.request.user.UserUpdateRequest;
 import com.elsyah.tech.javara.request.auth.LoginRequest;
 import com.elsyah.tech.javara.service.user.PasswordPolicyService;
 import com.elsyah.tech.javara.service.user.UserService;
+import com.elsyah.tech.javara.middleware.tenancy.TenantScopeService;
+import com.elsyah.tech.javara.middleware.tenancy.TenantRegistrationPolicy;
 import com.elsyah.tech.javara.service.user.UserRoleService;
 import com.elsyah.tech.javara.service.auth.SuspiciousAuthenticationService;
 import com.elsyah.tech.javara.service.auth.SessionRevocationService;
@@ -66,8 +67,21 @@ import com.elsyah.tech.javara.utils.security.PasswordHashService;
  */
 class UserServiceTests {
     private static final Instant NOW = Instant.parse("2026-11-23T12:00:00Z");
+    private static final UUID TENANT_ID = UUID.nameUUIDFromBytes("tenant-1".getBytes());
+
+    private static TenantScopeService tenantScopeService() {
+        TenantScopeService tenantScopeService = mock(TenantScopeService.class);
+        when(tenantScopeService.requireTenantId()).thenReturn(TENANT_ID);
+        when(tenantScopeService.isSharedMode()).thenReturn(false);
+        return tenantScopeService;
+    }
 
     private static UserService newService(UserRepository repository) {
+        return newService(repository, tenantScopeService());
+    }
+
+    private static UserService newService(
+            UserRepository repository, TenantScopeService tenantScopeService) {
         return new UserService(
                 repository,
                 new PasswordHashService(),
@@ -78,7 +92,8 @@ class UserServiceTests {
                 mock(EmailNotificationService.class),
                 mock(EmailVerificationService.class),
                 mock(SuspiciousAuthenticationService.class),
-                Clock.fixed(NOW, ZoneOffset.UTC));
+                Clock.fixed(NOW, ZoneOffset.UTC),
+                tenantScopeService);
     }
 
     private static UserService newService(
@@ -94,7 +109,8 @@ class UserServiceTests {
                 mock(EmailNotificationService.class),
                 mock(EmailVerificationService.class),
                 mock(SuspiciousAuthenticationService.class),
-                Clock.fixed(NOW, ZoneOffset.UTC));
+                Clock.fixed(NOW, ZoneOffset.UTC),
+                tenantScopeService());
     }
 
     private static PasswordPolicyService allowedPasswordPolicy() {
@@ -109,7 +125,7 @@ class UserServiceTests {
     void createUserWithExistingEmailReturnsConflictResult() {
         UserRepository repository = mock(UserRepository.class);
         UserRequest request = new UserRequest("existing@example.com", "password123", true);
-        when(repository.existsByEmail("existing@example.com")).thenReturn(true);
+        when(repository.existsByEmailInIdentityScope("existing@example.com", null)).thenReturn(true);
         UserService service = newService(repository);
 
         ServiceResult<UserEntity> result = service.createUser(request);
@@ -135,7 +151,8 @@ class UserServiceTests {
                 mock(EmailNotificationService.class),
                 mock(EmailVerificationService.class),
                 mock(SuspiciousAuthenticationService.class),
-                Clock.fixed(NOW, ZoneOffset.UTC));
+                Clock.fixed(NOW, ZoneOffset.UTC),
+                tenantScopeService());
 
         ServiceResult<UserEntity> result = service.createUser(
                 new UserRequest("new@example.com", "compromised-password", true));
@@ -152,7 +169,7 @@ class UserServiceTests {
     void createUserWithUniqueEmailCreatesAndSavesEntity() {
         UserRepository repository = mock(UserRepository.class);
         UserRequest request = new UserRequest("new@example.com", "password123", false);
-        when(repository.existsByEmail("new@example.com")).thenReturn(false);
+        when(repository.existsByEmailInIdentityScope("new@example.com", null)).thenReturn(false);
         when(repository.saveAndFlush(any(UserEntity.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
         UserService service = newService(repository);
@@ -171,18 +188,68 @@ class UserServiceTests {
         assertTrue(created.getIsActive());
     }
 
+    @Test
+    void sharedSelfServiceRegistrationUsesTenantIdentityAndRequiresEmailVerification() {
+        UserRepository repository = mock(UserRepository.class);
+        TenantScopeService tenantScope = tenantScopeService();
+        when(tenantScope.isSharedMode()).thenReturn(true);
+        when(tenantScope.registrationPolicy())
+                .thenReturn(TenantRegistrationPolicy.SELF_SERVICE_VERIFIED);
+        when(tenantScope.identityTenantId()).thenReturn(TENANT_ID);
+        EmailNotificationService emailNotifications = mock(EmailNotificationService.class);
+        when(emailNotifications.isEnabled()).thenReturn(true);
+        EmailVerificationService emailVerification = mock(EmailVerificationService.class);
+        UserRoleService roles = mock(UserRoleService.class);
+        when(repository.existsByEmailInIdentityScope("local@example.com", TENANT_ID))
+                .thenReturn(false);
+        when(repository.saveAndFlush(any(UserEntity.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        UserService service = new UserService(
+                repository,
+                new PasswordHashService(),
+                new SessionRevocationService(
+                        mock(UserSessionRepository.class), mock(RefreshTokenRepository.class)),
+                allowedPasswordPolicy(),
+                roles,
+                emailNotifications,
+                emailVerification,
+                mock(SuspiciousAuthenticationService.class),
+                Clock.fixed(NOW, ZoneOffset.UTC),
+                tenantScope);
+
+        ServiceResult<UserEntity> result = service.registerUser(
+                new UserRequest("local@example.com", "password123", null));
+
+        assertEquals(HttpStatus.CREATED, result.status());
+        assertEquals(TENANT_ID, result.data().getIdentityTenantId());
+        assertFalse(result.data().isEmailVerified());
+        verify(emailVerification).issueRegistrationToken(result.data());
+    }
+
+    @Test
+    void sharedRegistrationIsRejectedWhenTenantRequiresAdminInvitation() {
+        UserRepository repository = mock(UserRepository.class);
+        TenantScopeService tenantScope = tenantScopeService();
+        when(tenantScope.isSharedMode()).thenReturn(true);
+        when(tenantScope.registrationPolicy()).thenReturn(TenantRegistrationPolicy.ADMIN_INVITE);
+        UserService service = newService(repository, tenantScope);
+
+        ServiceResult<UserEntity> result = service.registerUser(
+                new UserRequest("member@example.com", "password123", null));
+
+        assertEquals(HttpStatus.FORBIDDEN, result.status());
+        verifyNoInteractions(repository);
+    }
+
     // Verifies that user listing returns a stable page and preserves the total count.
     @Test
     void findAllUsersReturnsPageWithTotalCountAndStableSort() {
         UserRepository repository = mock(UserRepository.class);
         UserSelectColumn projection = mock(UserSelectColumn.class);
         Pageable pageable = PageRequest.of(1, 10);
-        Pageable orderedPageable = PageRequest.of(
-                1,
-                10,
-                Sort.by(Sort.Order.desc("createdAt"), Sort.Order.asc("id")));
+        Pageable orderedPageable = PageRequest.of(1, 10);
         Page<UserSelectColumn> page = new PageImpl<>(List.of(projection), orderedPageable, 21);
-        when(repository.findAllUsersPage(orderedPageable)).thenReturn(page);
+        when(repository.findAllTenantUsersPage(TENANT_ID, orderedPageable)).thenReturn(page);
 
         ServiceResult<Page<UserSelectColumn>> result = newService(repository).findAllUsers(pageable);
 
@@ -193,7 +260,7 @@ class UserServiceTests {
         assertEquals(21, result.data().getTotalElements());
         assertEquals(3, result.data().getTotalPages());
         assertEquals(1, result.data().getNumber());
-        verify(repository).findAllUsersPage(orderedPageable);
+        verify(repository).findAllTenantUsersPage(TENANT_ID, orderedPageable);
     }
 
     // Verifies that an empty collection is a successful page with a zero total.
@@ -201,11 +268,8 @@ class UserServiceTests {
     void findAllUsersReturnsEmptyPageWhenNoUsersExist() {
         UserRepository repository = mock(UserRepository.class);
         Pageable pageable = PageRequest.of(0, 20);
-        Pageable orderedPageable = PageRequest.of(
-                0,
-                20,
-                Sort.by(Sort.Order.desc("createdAt"), Sort.Order.asc("id")));
-        when(repository.findAllUsersPage(orderedPageable))
+        Pageable orderedPageable = PageRequest.of(0, 20);
+        when(repository.findAllTenantUsersPage(TENANT_ID, orderedPageable))
                 .thenReturn(new PageImpl<>(List.of(), orderedPageable, 0));
 
         ServiceResult<Page<UserSelectColumn>> result = newService(repository).findAllUsers(pageable);
@@ -216,7 +280,7 @@ class UserServiceTests {
         assertTrue(result.data().isEmpty());
         assertEquals(0, result.data().getTotalElements());
         assertEquals(0, result.data().getTotalPages());
-        verify(repository).findAllUsersPage(orderedPageable);
+        verify(repository).findAllTenantUsersPage(TENANT_ID, orderedPageable);
     }
 
     @Test
@@ -239,7 +303,7 @@ class UserServiceTests {
         UserRepository repository = mock(UserRepository.class);
         UserEntity user = new UserEntity();
         user.setId(uuid("user-1"));
-        when(repository.findById(uuid("user-1"))).thenReturn(Optional.of(user));
+        when(repository.findMemberById(uuid("user-1"), TENANT_ID)).thenReturn(Optional.of(user));
 
         ServiceResult<UserEntity> result = newService(repository).findUserById(uuid("user-1"));
 
@@ -251,7 +315,7 @@ class UserServiceTests {
     @Test
     void findUserByIdReturnsNotFoundWhenUserDoesNotExist() {
         UserRepository repository = mock(UserRepository.class);
-        when(repository.findById(uuid("missing-id"))).thenReturn(Optional.empty());
+        when(repository.findMemberById(uuid("missing-id"), TENANT_ID)).thenReturn(Optional.empty());
 
         ServiceResult<UserEntity> result = newService(repository).findUserById(uuid("missing-id"));
 
@@ -265,7 +329,8 @@ class UserServiceTests {
     void findUserByIdWithSelectedColumnsReturnsProjection() {
         UserRepository repository = mock(UserRepository.class);
         UserSelectColumn projection = mock(UserSelectColumn.class);
-        when(repository.findUserByIdWithSelectedColumns(uuid("user-1"))).thenReturn(Optional.of(projection));
+        when(repository.findMemberByIdWithSelectedColumns(uuid("user-1"), TENANT_ID))
+                .thenReturn(Optional.of(projection));
 
         ServiceResult<UserSelectColumn> result =
                 newService(repository).findUserByIdWithSelectedColumns(uuid("user-1"));
@@ -278,7 +343,8 @@ class UserServiceTests {
     @Test
     void findUserByIdWithSelectedColumnsReturnsNotFoundWhenUserDoesNotExist() {
         UserRepository repository = mock(UserRepository.class);
-        when(repository.findUserByIdWithSelectedColumns(uuid("missing-id"))).thenReturn(Optional.empty());
+        when(repository.findMemberByIdWithSelectedColumns(uuid("missing-id"), TENANT_ID))
+                .thenReturn(Optional.empty());
 
         ServiceResult<UserSelectColumn> result =
                 newService(repository).findUserByIdWithSelectedColumns(uuid("missing-id"));
@@ -298,8 +364,10 @@ class UserServiceTests {
         user.setPassword(passwordHashService.encode("oldpassword"));
         user.setIsActive(true);
         UserUpdateRequest request = new UserUpdateRequest("old@example.com", false);
-        when(repository.findByIdForUpdate(uuid("user-1"))).thenReturn(Optional.of(user));
-        when(repository.existsByEmailAndIdNot("old@example.com", uuid("user-1"))).thenReturn(false);
+        when(repository.findMemberByIdForUpdate(uuid("user-1"), TENANT_ID))
+                .thenReturn(Optional.of(user));
+        when(repository.existsByEmailAndIdNotInIdentityScope(
+                "old@example.com", uuid("user-1"), null)).thenReturn(false);
         when(repository.saveAndFlush(user)).thenReturn(user);
 
         ServiceResult<UserEntity> result = new UserService(
@@ -312,7 +380,8 @@ class UserServiceTests {
                 mock(EmailNotificationService.class),
                 mock(EmailVerificationService.class),
                 mock(SuspiciousAuthenticationService.class),
-                Clock.fixed(NOW, ZoneOffset.UTC)).updateUser(uuid("user-1"), request);
+                Clock.fixed(NOW, ZoneOffset.UTC),
+                tenantScopeService()).updateUser(uuid("user-1"), request);
 
         assertSame(user, result.data());
         assertEquals(HttpStatus.OK, result.status());
@@ -334,7 +403,8 @@ class UserServiceTests {
         user.setId(uuid("user-1"));
         user.setEmail("old@example.com");
         UserUpdateRequest request = new UserUpdateRequest("taken@example.com", true);
-        when(repository.findByIdForUpdate(uuid("user-1"))).thenReturn(Optional.of(user));
+        when(repository.findMemberByIdForUpdate(uuid("user-1"), TENANT_ID))
+                .thenReturn(Optional.of(user));
 
         ServiceResult<UserEntity> result = newService(repository).updateUser(uuid("user-1"), request);
 
@@ -355,8 +425,10 @@ class UserServiceTests {
         user.setPassword("oldpassword");
         user.setIsActive(true);
         UserUpdateRequest request = new UserUpdateRequest("current@example.com", null);
-        when(repository.findByIdForUpdate(uuid("user-1"))).thenReturn(Optional.of(user));
-        when(repository.existsByEmailAndIdNot("current@example.com", uuid("user-1"))).thenReturn(false);
+        when(repository.findMemberByIdForUpdate(uuid("user-1"), TENANT_ID))
+                .thenReturn(Optional.of(user));
+        when(repository.existsByEmailAndIdNotInIdentityScope(
+                "current@example.com", uuid("user-1"), null)).thenReturn(false);
         when(repository.saveAndFlush(user)).thenReturn(user);
 
         ServiceResult<UserEntity> result = newService(repository).updateUser(uuid("user-1"), request);
@@ -367,7 +439,8 @@ class UserServiceTests {
         assertEquals("oldpassword", user.getPassword());
         assertTrue(user.getIsActive());
         assertEquals(NOW, user.getUpdatedAt());
-        verify(repository).existsByEmailAndIdNot("current@example.com", uuid("user-1"));
+        verify(repository).existsByEmailAndIdNotInIdentityScope(
+                "current@example.com", uuid("user-1"), null);
         verify(repository).saveAndFlush(user);
     }
 
@@ -382,8 +455,10 @@ class UserServiceTests {
         user.setPassword(passwordHashService.encode("samepassword"));
         user.setIsActive(true);
         UserUpdateRequest request = new UserUpdateRequest("current@example.com", true);
-        when(repository.findByIdForUpdate(uuid("user-1"))).thenReturn(Optional.of(user));
-        when(repository.existsByEmailAndIdNot("current@example.com", uuid("user-1"))).thenReturn(false);
+        when(repository.findMemberByIdForUpdate(uuid("user-1"), TENANT_ID))
+                .thenReturn(Optional.of(user));
+        when(repository.existsByEmailAndIdNotInIdentityScope(
+                "current@example.com", uuid("user-1"), null)).thenReturn(false);
         when(repository.saveAndFlush(user)).thenReturn(user);
 
         ServiceResult<UserEntity> result = new UserService(
@@ -396,7 +471,8 @@ class UserServiceTests {
                 mock(EmailNotificationService.class),
                 mock(EmailVerificationService.class),
                 mock(SuspiciousAuthenticationService.class),
-                Clock.fixed(NOW, ZoneOffset.UTC)).updateUser(uuid("user-1"), request);
+                Clock.fixed(NOW, ZoneOffset.UTC),
+                tenantScopeService()).updateUser(uuid("user-1"), request);
 
         assertEquals(HttpStatus.OK, result.status());
         assertTrue(passwordHashService.matches("samepassword", user.getPassword()));
@@ -425,7 +501,8 @@ class UserServiceTests {
                 mock(EmailNotificationService.class),
                 mock(EmailVerificationService.class),
                 mock(SuspiciousAuthenticationService.class),
-                Clock.fixed(NOW, ZoneOffset.UTC));
+                Clock.fixed(NOW, ZoneOffset.UTC),
+                tenantScopeService());
         ServiceResult<Void> result =
                 service.changePassword(user.getId(), "current-password", "new-password-123");
 
@@ -456,7 +533,8 @@ class UserServiceTests {
                 mock(EmailNotificationService.class),
                 mock(EmailVerificationService.class),
                 mock(SuspiciousAuthenticationService.class),
-                Clock.fixed(NOW, ZoneOffset.UTC))
+                Clock.fixed(NOW, ZoneOffset.UTC),
+                tenantScopeService())
                 .changePassword(user.getId(), "incorrect-password", "new-password-123");
 
         assertEquals(HttpStatus.UNAUTHORIZED, result.status());
@@ -486,7 +564,8 @@ class UserServiceTests {
                 mock(EmailNotificationService.class),
                 mock(EmailVerificationService.class),
                 mock(SuspiciousAuthenticationService.class),
-                Clock.fixed(NOW, ZoneOffset.UTC))
+                Clock.fixed(NOW, ZoneOffset.UTC),
+                tenantScopeService())
                 .changePassword(user.getId(), "current-password", "current-password");
 
         assertEquals(HttpStatus.BAD_REQUEST, result.status());
@@ -517,7 +596,8 @@ class UserServiceTests {
                 mock(EmailNotificationService.class),
                 mock(EmailVerificationService.class),
                 mock(SuspiciousAuthenticationService.class),
-                Clock.fixed(NOW, ZoneOffset.UTC))
+                Clock.fixed(NOW, ZoneOffset.UTC),
+                tenantScopeService())
                 .changePassword(
                         user.getId(),
                         "current-password",
@@ -553,7 +633,8 @@ class UserServiceTests {
                 mock(EmailNotificationService.class),
                 mock(EmailVerificationService.class),
                 mock(SuspiciousAuthenticationService.class),
-                Clock.fixed(NOW, ZoneOffset.UTC))
+                Clock.fixed(NOW, ZoneOffset.UTC),
+                tenantScopeService())
                 .changePassword(
                         user.getId(),
                         "current-password",
@@ -569,7 +650,8 @@ class UserServiceTests {
     @Test
     void updateUserReturnsNotFoundWhenUserDoesNotExist() {
         UserRepository repository = mock(UserRepository.class);
-        when(repository.findByIdForUpdate(uuid("missing-id"))).thenReturn(Optional.empty());
+        when(repository.findMemberByIdForUpdate(uuid("missing-id"), TENANT_ID))
+                .thenReturn(Optional.empty());
 
         ServiceResult<UserEntity> result =
                 newService(repository).updateUser(
@@ -587,10 +669,12 @@ class UserServiceTests {
         user.setId(uuid("user-1"));
         user.setEmail("admin@example.com");
         user.setIsActive(true);
-        when(repository.findByIdForUpdate(uuid("user-1"))).thenReturn(Optional.of(user));
-        when(repository.existsByEmailAndIdNot("admin@example.com", uuid("user-1"))).thenReturn(false);
-        when(repository.hasPermission(uuid("user-1"), "roles:manage")).thenReturn(true);
-        when(repository.countActiveRoleManagers()).thenReturn(1L);
+        when(repository.findMemberByIdForUpdate(uuid("user-1"), TENANT_ID))
+                .thenReturn(Optional.of(user));
+        when(repository.existsByEmailAndIdNotInIdentityScope(
+                "admin@example.com", uuid("user-1"), null)).thenReturn(false);
+        when(repository.hasPermission(uuid("user-1"), "roles:assign", TENANT_ID)).thenReturn(true);
+        when(repository.countActiveRoleManagers(TENANT_ID)).thenReturn(1L);
 
         ServiceResult<UserEntity> result = newService(repository).updateUser(
                 uuid("user-1"), new UserUpdateRequest("admin@example.com", false));
@@ -619,7 +703,8 @@ class UserServiceTests {
     void deleteUserSetsDeletedAtAndSavesUser() {
         UserRepository repository = mock(UserRepository.class);
         UserEntity user = new UserEntity();
-        when(repository.findByIdForUpdate(uuid("user-1"))).thenReturn(Optional.of(user));
+        when(repository.findMemberByIdForUpdate(uuid("user-1"), TENANT_ID))
+                .thenReturn(Optional.of(user));
 
         ServiceResult<UserEntity> result = newService(repository).deleteUser(uuid("user-1"));
 
@@ -634,9 +719,10 @@ class UserServiceTests {
         UserRepository repository = mock(UserRepository.class);
         UserEntity user = new UserEntity();
         user.setId(uuid("user-1"));
-        when(repository.findByIdForUpdate(uuid("user-1"))).thenReturn(Optional.of(user));
-        when(repository.hasPermission(uuid("user-1"), "roles:manage")).thenReturn(true);
-        when(repository.countActiveRoleManagers()).thenReturn(1L);
+        when(repository.findMemberByIdForUpdate(uuid("user-1"), TENANT_ID))
+                .thenReturn(Optional.of(user));
+        when(repository.hasPermission(uuid("user-1"), "roles:assign", TENANT_ID)).thenReturn(true);
+        when(repository.countActiveRoleManagers(TENANT_ID)).thenReturn(1L);
 
         ServiceResult<UserEntity> result = newService(repository).deleteUser(uuid("user-1"));
 
@@ -650,7 +736,8 @@ class UserServiceTests {
     @Test
     void deleteUserReturnsNotFoundWhenUserDoesNotExist() {
         UserRepository repository = mock(UserRepository.class);
-        when(repository.findByIdForUpdate(uuid("missing-id"))).thenReturn(Optional.empty());
+        when(repository.findMemberByIdForUpdate(uuid("missing-id"), TENANT_ID))
+                .thenReturn(Optional.empty());
 
         ServiceResult<UserEntity> result = newService(repository).deleteUser(uuid("missing-id"));
 
@@ -669,7 +756,8 @@ class UserServiceTests {
         user.setEmail("user@example.com");
         user.setPassword(passwordHashService.encode("password123"));
         user.setIsActive(true);
-        when(repository.findByEmailForUpdate("user@example.com")).thenReturn(Optional.of(user));
+        when(repository.findByEmailForUpdate("user@example.com", null)).thenReturn(Optional.of(user));
+        when(repository.hasActiveMembership(user.getId(), TENANT_ID)).thenReturn(true);
 
         ServiceResult<UserEntity> result = newService(repository, passwordHashService)
                 .login(new LoginRequest("user@example.com", "password123"));
@@ -690,7 +778,8 @@ class UserServiceTests {
         user.setEmail("legacy@example.com");
         user.setPassword("{md5}482c811da5d5b4bc6d497ffa98491e38");
         user.setIsActive(true);
-        when(repository.findByEmailForUpdate("legacy@example.com")).thenReturn(Optional.of(user));
+        when(repository.findByEmailForUpdate("legacy@example.com", null)).thenReturn(Optional.of(user));
+        when(repository.hasActiveMembership(user.getId(), TENANT_ID)).thenReturn(true);
         when(repository.saveAndFlush(user)).thenReturn(user);
 
         ServiceResult<UserEntity> result = newService(repository, passwordHashService)
@@ -712,8 +801,8 @@ class UserServiceTests {
         user.setEmail("user@example.com");
         user.setPassword(passwordHashService.encode("password123"));
         user.setIsActive(true);
-        when(repository.findByEmailForUpdate("user@example.com")).thenReturn(Optional.of(user));
-        when(repository.findByEmailForUpdate("missing@example.com")).thenReturn(Optional.empty());
+        when(repository.findByEmailForUpdate("user@example.com", null)).thenReturn(Optional.of(user));
+        when(repository.findByEmailForUpdate("missing@example.com", null)).thenReturn(Optional.empty());
         UserService service = newService(repository, passwordHashService);
 
         ServiceResult<UserEntity> unknownEmail =
@@ -741,7 +830,7 @@ class UserServiceTests {
         user.setEmail("inactive@example.com");
         user.setPassword(passwordHashService.encode("password123"));
         user.setIsActive(false);
-        when(repository.findByEmailForUpdate("inactive@example.com")).thenReturn(Optional.of(user));
+        when(repository.findByEmailForUpdate("inactive@example.com", null)).thenReturn(Optional.of(user));
 
         ServiceResult<UserEntity> result = newService(repository, passwordHashService)
                 .login(new LoginRequest("inactive@example.com", "password123"));

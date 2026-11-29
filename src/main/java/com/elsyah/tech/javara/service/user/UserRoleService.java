@@ -2,6 +2,7 @@ package com.elsyah.tech.javara.service.user;
 
 import java.time.Duration;
 import java.util.Collection;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -19,6 +20,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.elsyah.tech.javara.exception.ApiException;
+import com.elsyah.tech.javara.middleware.tenancy.TenantScopeService;
 import com.elsyah.tech.javara.request.user.RoleRequest;
 import com.elsyah.tech.javara.response.user.RoleResponse;
 import com.elsyah.tech.javara.service.user.RoleAuditService.EventType;
@@ -29,27 +31,33 @@ import tools.jackson.databind.ObjectMapper;
 @Service
 public class UserRoleService {
     private static final Logger LOGGER = LoggerFactory.getLogger(UserRoleService.class);
-    private static final String ROLE_MANAGE_PERMISSION = "roles:manage";
-    private static final String DEFAULT_TENANT_KEY = "default";
+    private static final String ROLE_ASSIGN_PERMISSION = "roles:assign";
     private static final String AUTHORIZATION_CACHE_KEY_PREFIX = "javara:authorization:v1";
     private static final Duration AUTHORIZATION_CACHE_TTL = Duration.ofMinutes(5);
     private static final String ROLE_KEY_PATTERN = "[A-Z][A-Z0-9_]{1,63}";
     private static final String PERMISSION_KEY_PATTERN = "[a-z][a-z0-9:-]{1,99}";
+    private static final Set<String> SHARED_UNAVAILABLE_PERMISSIONS = Set.of(
+            "service-clients:manage",
+            "sessions:manage",
+            "password-resets:manage");
 
     private final JdbcTemplate jdbcTemplate;
     private final StringRedisTemplate redisTemplate;
     private final ObjectMapper objectMapper;
     private final RoleAuditService roleAuditService;
+    private final TenantScopeService tenantScopeService;
 
     public UserRoleService(
             JdbcTemplate jdbcTemplate,
             StringRedisTemplate redisTemplate,
             ObjectMapper objectMapper,
-            RoleAuditService roleAuditService) {
+            RoleAuditService roleAuditService,
+            TenantScopeService tenantScopeService) {
         this.jdbcTemplate = jdbcTemplate;
         this.redisTemplate = redisTemplate;
         this.objectMapper = objectMapper;
         this.roleAuditService = roleAuditService;
+        this.tenantScopeService = tenantScopeService;
     }
 
     public List<RoleResponse> findAllRoles() {
@@ -99,7 +107,7 @@ public class UserRoleService {
 
     @Transactional
     public RoleResponse createRole(RoleRequest request, UUID actorUserId) {
-        lockDefaultTenant();
+        lockRoleCatalog();
         if (roleExists(request.key())) {
             throw new ApiException("Role key already exists", HttpStatus.CONFLICT);
         }
@@ -116,29 +124,24 @@ public class UserRoleService {
                 request.description());
         insertRolePermissions(roleId, request.permissions());
         RoleResponse createdRole = findRole(request.key());
-        roleAuditService.record(
-                EventType.ROLE_CREATED,
-                actorUserId,
-                null,
-                createdRole.key(),
-                null,
-                createdRole);
+        roleAuditService.recordPlatform(
+                EventType.ROLE_CREATED, actorUserId, createdRole.key(), null, createdRole);
         return createdRole;
     }
 
     @Transactional
     public RoleResponse updateRole(String roleKey, RoleRequest request, UUID actorUserId) {
-        UUID defaultTenantId = lockDefaultTenant();
+        lockRoleCatalog();
         RoleResponse current = findRole(roleKey);
         if (current.systemManaged()) {
             throw new ApiException("Built-in roles cannot be changed", HttpStatus.CONFLICT);
         }
         validatePermissions(request.permissions());
-        if (current.permissions().contains(ROLE_MANAGE_PERMISSION)
-                && !request.permissions().contains(ROLE_MANAGE_PERMISSION)
-                && activeRoleManagerCount() <= 1) {
+        if (current.permissions().contains(ROLE_ASSIGN_PERMISSION)
+                && !request.permissions().contains(ROLE_ASSIGN_PERMISSION)
+                && wouldRemoveLastRoleManagerFromAnyTenant(roleId(roleKey))) {
             throw new ApiException(
-                    "The final role manager cannot lose role-management permission",
+                    "The role change would leave a tenant without a role manager",
                     HttpStatus.CONFLICT);
         }
         jdbcTemplate.update(
@@ -153,29 +156,24 @@ public class UserRoleService {
         UUID roleId = roleId(roleKey);
         jdbcTemplate.update("DELETE FROM javara_user_role_details WHERE role_id = ?", roleId);
         insertRolePermissions(roleId, request.permissions());
-        bumpTenantAuthorizationRevision(defaultTenantId);
+        bumpAllTenantAuthorizationRevisions();
         RoleResponse updatedRole = findRole(roleKey);
-        roleAuditService.record(
-                EventType.ROLE_UPDATED,
-                actorUserId,
-                null,
-                roleKey,
-                current,
-                updatedRole);
+        roleAuditService.recordPlatform(
+                EventType.ROLE_UPDATED, actorUserId, roleKey, current, updatedRole);
         return updatedRole;
     }
 
     @Transactional
     public void deleteRole(String roleKey, UUID actorUserId) {
-        lockDefaultTenant();
+        lockRoleCatalog();
         RoleResponse role = findRole(roleKey);
         if (role.systemManaged()) {
             throw new ApiException("Built-in roles cannot be deleted", HttpStatus.CONFLICT);
         }
-        if (role.permissions().contains(ROLE_MANAGE_PERMISSION)
-                && activeRoleManagerCount() <= 1) {
+        if (role.permissions().contains(ROLE_ASSIGN_PERMISSION)
+                && wouldRemoveLastRoleManagerFromAnyTenant(roleId(roleKey))) {
             throw new ApiException(
-                    "The final role manager cannot be deleted",
+                    "The role deletion would leave a tenant without a role manager",
                     HttpStatus.CONFLICT);
         }
         int deleted = jdbcTemplate.update(
@@ -195,18 +193,13 @@ public class UserRoleService {
                     "Assigned roles cannot be deleted; remove their user assignments first",
                     HttpStatus.CONFLICT);
         }
-        roleAuditService.record(
-                    EventType.ROLE_DELETED,
-                    actorUserId,
-                    null,
-                    roleKey,
-                    role,
-                    null);
+        roleAuditService.recordPlatform(
+                EventType.ROLE_DELETED, actorUserId, roleKey, role, null);
     }
 
     @Transactional
     public void replaceUserRoles(UUID targetUserId, UUID actorUserId, List<String> roleKeys) {
-        UUID defaultTenantId = lockDefaultTenant();
+        UUID tenantId = lockCurrentTenant();
         if (roleKeys == null) {
             throw new ApiException("At least one role is required", HttpStatus.BAD_REQUEST);
         }
@@ -225,20 +218,20 @@ public class UserRoleService {
         }
         validateRoleKeys(normalizedKeys);
 
-        if (!membershipExists(targetUserId)) {
+        if (!membershipExists(targetUserId, tenantId)) {
             throw new ApiException("User not found or has no active organization membership", HttpStatus.NOT_FOUND);
         }
-        List<String> rolesBefore = assignedRoleKeys(targetUserId, defaultTenantId);
+        List<String> rolesBefore = assignedRoleKeys(targetUserId, tenantId);
 
-        boolean grantsRoleManagement = rolesGrantPermission(normalizedKeys, ROLE_MANAGE_PERMISSION);
+        boolean grantsRoleManagement = rolesGrantPermission(normalizedKeys, ROLE_ASSIGN_PERMISSION);
         if (targetUserId.equals(actorUserId) && !grantsRoleManagement) {
             throw new ApiException(
                     "You cannot remove your own role-management access",
                     HttpStatus.CONFLICT);
         }
-        if (hasPermission(targetUserId, ROLE_MANAGE_PERMISSION)
+        if (hasPermission(targetUserId, ROLE_ASSIGN_PERMISSION, tenantId)
                 && !grantsRoleManagement
-                && activeRoleManagerCount() <= 1) {
+                && activeRoleManagerCount(tenantId) <= 1) {
             throw new ApiException(
                     "The final role manager cannot lose role-management permission",
                     HttpStatus.CONFLICT);
@@ -247,13 +240,14 @@ public class UserRoleService {
         jdbcTemplate.update(
                 "DELETE FROM javara_user_role_assignments WHERE user_id = ? AND tenant_id = ?",
                 targetUserId,
-                defaultTenantId);
+                tenantId);
         for (String roleKey : normalizedKeys) {
-            insertRoleAssignment(targetUserId, defaultTenantId, actorUserId, roleKey);
+            insertRoleAssignment(targetUserId, tenantId, actorUserId, roleKey);
         }
-        bumpMembershipAuthorizationRevision(targetUserId);
+        bumpMembershipAuthorizationRevision(targetUserId, tenantId);
         roleAuditService.record(
                 EventType.USER_ROLE_ASSIGNMENT_REPLACED,
+                tenantId,
                 actorUserId,
                 targetUserId,
                 null,
@@ -263,12 +257,17 @@ public class UserRoleService {
 
     @Transactional
     public void assignInitialRoles(UUID userId, List<String> roleKeys) {
+        assignInitialRoles(userId, tenantScopeService.requireTenantId(), roleKeys);
+    }
+
+    @Transactional
+    public void assignInitialRoles(UUID userId, UUID tenantId, List<String> roleKeys) {
         LinkedHashSet<String> initialRoleKeys = new LinkedHashSet<>(roleKeys);
         initialRoleKeys.add("USER");
         List<String> normalizedKeys = initialRoleKeys.stream().sorted().toList();
         validateRoleKeys(normalizedKeys);
 
-        UUID defaultTenantId = lockDefaultTenant();
+        lockTenant(tenantId);
         jdbcTemplate.update(
                 """
                 INSERT INTO javara_tenant_memberships
@@ -276,12 +275,13 @@ public class UserRoleService {
                 VALUES (?, ?, 1)
                 """,
                 userId,
-                defaultTenantId);
+                tenantId);
         for (String roleKey : normalizedKeys) {
-            insertRoleAssignment(userId, defaultTenantId, null, roleKey);
+            insertRoleAssignment(userId, tenantId, null, roleKey);
         }
         roleAuditService.record(
                 EventType.USER_ROLE_ASSIGNMENT_INITIALIZED,
+                tenantId,
                 null,
                 userId,
                 null,
@@ -294,18 +294,34 @@ public class UserRoleService {
     }
 
     public Collection<SimpleGrantedAuthority> authoritiesForUser(UUID userId) {
-        return authorizationSnapshot(userId).authorities().stream()
-                .map(SimpleGrantedAuthority::new)
-                .toList();
+        List<SimpleGrantedAuthority> authorities = new ArrayList<>(
+                authorizationSnapshot(userId).authorities().stream()
+                        .map(SimpleGrantedAuthority::new)
+                        .toList());
+        Boolean platformAdministrator = jdbcTemplate.queryForObject(
+                """
+                SELECT EXISTS (
+                    SELECT 1
+                    FROM javara_platform_administrators
+                    WHERE user_id = ?
+                )
+                """,
+                Boolean.class,
+                userId);
+        if (Boolean.TRUE.equals(platformAdministrator)) {
+            authorities.add(new SimpleGrantedAuthority("platform:roles:manage"));
+        }
+        return List.copyOf(authorities);
     }
 
     @Transactional
     public void recordAuthorizationChange(UUID userId) {
-        lockDefaultTenant();
-        bumpMembershipAuthorizationRevision(userId);
+        UUID tenantId = lockCurrentTenant();
+        bumpMembershipAuthorizationRevision(userId, tenantId);
     }
 
     private UserAuthorizationSnapshot authorizationSnapshot(UUID userId) {
+        UUID tenantId = tenantScopeService.requireTenantId();
         TenantAuthorizationState tenant = jdbcTemplate.queryForObject(
                 """
                 SELECT tenant.id,
@@ -315,16 +331,16 @@ public class UserRoleService {
                 LEFT JOIN javara_tenant_memberships membership
                   ON membership.tenant_id = tenant.id
                  AND membership.user_id = ?
-                WHERE tenant.tenant_key = ? AND tenant.status = 'ACTIVE'
+                WHERE tenant.id = ? AND tenant.status = 'ACTIVE'
                 """,
                 (result, rowNumber) -> new TenantAuthorizationState(
                         result.getObject("id", UUID.class),
                         result.getLong("authorization_revision"),
                         result.getLong("membership_revision")),
                 userId,
-                DEFAULT_TENANT_KEY);
+                tenantId);
         if (tenant == null) {
-            throw new IllegalStateException("The default organization is unavailable");
+            throw new ApiException("Tenant not found", HttpStatus.NOT_FOUND);
         }
 
         String cacheKey = AUTHORIZATION_CACHE_KEY_PREFIX
@@ -334,7 +350,15 @@ public class UserRoleService {
                 + ":user:" + userId;
         UserAuthorizationSnapshot cachedSnapshot = readAuthorizationCache(cacheKey);
         if (cachedSnapshot != null) {
-            return cachedSnapshot;
+            if (!tenantScopeService.isSharedMode()) {
+                return cachedSnapshot;
+            }
+            return new UserAuthorizationSnapshot(
+                    cachedSnapshot.roles(),
+                    cachedSnapshot.authorities().stream()
+                            .filter(authority ->
+                                    !SHARED_UNAVAILABLE_PERMISSIONS.contains(authority))
+                            .toList());
         }
 
         UserAuthorizationSnapshot snapshot = loadAuthorizationSnapshot(userId, tenant.id());
@@ -375,7 +399,9 @@ public class UserRoleService {
         for (RolePermissionRow row : rows) {
             roles.add(row.roleKey());
             authorities.add("ROLE_" + row.roleKey());
-            if (row.permissionKey() != null) {
+            if (row.permissionKey() != null
+                    && !(tenantScopeService.isSharedMode()
+                            && SHARED_UNAVAILABLE_PERMISSIONS.contains(row.permissionKey()))) {
                 authorities.add(row.permissionKey());
             }
         }
@@ -448,11 +474,20 @@ public class UserRoleService {
                 tenantId);
         if (updated != 1) {
             throw new IllegalStateException(
-                    "Authorization revision could not be advanced for the default organization");
+                    "Authorization revision could not be advanced for the tenant");
         }
     }
 
-    private void bumpMembershipAuthorizationRevision(UUID userId) {
+    private void bumpAllTenantAuthorizationRevisions() {
+        jdbcTemplate.update(
+                """
+                UPDATE javara_tenants
+                SET authorization_revision = authorization_revision + 1
+                WHERE status = 'ACTIVE'
+                """);
+    }
+
+    private void bumpMembershipAuthorizationRevision(UUID userId, UUID tenantId) {
         int updated = jdbcTemplate.update(
                 """
                 UPDATE javara_tenant_memberships membership
@@ -460,10 +495,10 @@ public class UserRoleService {
                 FROM javara_tenants tenant
                 WHERE membership.tenant_id = tenant.id
                   AND membership.user_id = ?
-                  AND tenant.tenant_key = ?
+                  AND tenant.id = ?
                 """,
                 userId,
-                DEFAULT_TENANT_KEY);
+                tenantId);
         if (updated != 1) {
             throw new IllegalStateException(
                     "Authorization revision could not be advanced for the user's membership");
@@ -566,6 +601,12 @@ public class UserRoleService {
                     "Unknown permissions: " + String.join(", ", unknown),
                     HttpStatus.BAD_REQUEST);
         }
+        if (tenantScopeService.isSharedMode()
+                && permissionKeys.stream().anyMatch(SHARED_UNAVAILABLE_PERMISSIONS::contains)) {
+            throw new ApiException(
+                    "This permission is not available in shared tenancy until its operation is tenant-scoped",
+                    HttpStatus.BAD_REQUEST);
+        }
     }
 
     private void validateRoleKeys(List<String> roleKeys) {
@@ -602,23 +643,24 @@ public class UserRoleService {
         return count != null && count > 0;
     }
 
-    private boolean membershipExists(UUID userId) {
+    private boolean membershipExists(UUID userId, UUID tenantId) {
         Integer count = jdbcTemplate.queryForObject(
                 """
                 SELECT COUNT(*)
                 FROM javara_tenant_memberships membership
                 JOIN javara_tenants tenant ON tenant.id = membership.tenant_id
                 WHERE membership.user_id = ?
-                  AND tenant.tenant_key = 'default'
+                  AND membership.tenant_id = ?
                   AND membership.status = 'ACTIVE'
                   AND tenant.status = 'ACTIVE'
                 """,
                 Integer.class,
-                userId);
+                userId,
+                tenantId);
         return count != null && count > 0;
     }
 
-    private boolean hasPermission(UUID userId, String permission) {
+    private boolean hasPermission(UUID userId, String permission, UUID tenantId) {
         Boolean hasPermission = jdbcTemplate.queryForObject(
                 """
                 SELECT EXISTS (
@@ -632,7 +674,7 @@ public class UserRoleService {
                     JOIN javara_user_roles role ON role.id = assignment.role_id
                     JOIN javara_users user_record ON user_record.id = assignment.user_id
                     WHERE assignment.user_id = ?
-                      AND tenant.tenant_key = 'default'
+                      AND tenant.id = ?
                       AND membership.status = 'ACTIVE'
                       AND tenant.status = 'ACTIVE'
                       AND role.active = TRUE
@@ -643,11 +685,12 @@ public class UserRoleService {
                 """,
                 Boolean.class,
                 userId,
+                tenantId,
                 permission);
         return Boolean.TRUE.equals(hasPermission);
     }
 
-    private int activeRoleManagerCount() {
+    private int activeRoleManagerCount(UUID tenantId) {
         Integer count = jdbcTemplate.queryForObject(
                 """
                 SELECT COUNT(DISTINCT assignment.user_id)
@@ -659,7 +702,7 @@ public class UserRoleService {
                 JOIN javara_user_role_details detail ON detail.role_id = assignment.role_id
                 JOIN javara_user_roles role ON role.id = assignment.role_id
                 JOIN javara_users user_record ON user_record.id = assignment.user_id
-                WHERE tenant.tenant_key = 'default'
+                WHERE tenant.id = ?
                   AND tenant.status = 'ACTIVE'
                   AND membership.status = 'ACTIVE'
                   AND role.active = TRUE
@@ -668,7 +711,8 @@ public class UserRoleService {
                   AND detail.permission_key = ?
                 """,
                 Integer.class,
-                ROLE_MANAGE_PERMISSION);
+                tenantId,
+                ROLE_ASSIGN_PERMISSION);
         return count == null ? 0 : count;
     }
 
@@ -687,11 +731,77 @@ public class UserRoleService {
                 roleKey);
     }
 
-    private UUID lockDefaultTenant() {
-        return jdbcTemplate.queryForObject(
-                "SELECT id FROM javara_tenants WHERE tenant_key = ? FOR UPDATE",
+    private UUID lockCurrentTenant() {
+        UUID tenantId = tenantScopeService.requireTenantId();
+        lockTenant(tenantId);
+        return tenantId;
+    }
+
+    private void lockRoleCatalog() {
+        Integer settingId = jdbcTemplate.queryForObject(
+                """
+                SELECT setting_id
+                FROM javara_installation_settings
+                WHERE setting_id = 1
+                FOR UPDATE
+                """,
+                Integer.class);
+        if (settingId == null) {
+            throw new IllegalStateException("The installation settings row is unavailable");
+        }
+    }
+
+    private boolean wouldRemoveLastRoleManagerFromAnyTenant(UUID roleId) {
+        Boolean wouldLeaveTenantWithoutManager = jdbcTemplate.queryForObject(
+                """
+                SELECT EXISTS (
+                    SELECT tenant.id
+                    FROM javara_tenants tenant
+                    JOIN javara_user_role_assignments affected
+                      ON affected.tenant_id = tenant.id
+                    JOIN javara_tenant_memberships affected_membership
+                      ON affected_membership.user_id = affected.user_id
+                     AND affected_membership.tenant_id = affected.tenant_id
+                    WHERE affected.role_id = ?
+                      AND tenant.status = 'ACTIVE'
+                      AND affected_membership.status = 'ACTIVE'
+                      AND NOT EXISTS (
+                          SELECT 1
+                          FROM javara_user_role_assignments other_assignment
+                          JOIN javara_tenant_memberships other_membership
+                            ON other_membership.user_id = other_assignment.user_id
+                           AND other_membership.tenant_id = other_assignment.tenant_id
+                          JOIN javara_user_role_details other_detail
+                            ON other_detail.role_id = other_assignment.role_id
+                          JOIN javara_user_roles other_role
+                            ON other_role.id = other_assignment.role_id
+                          JOIN javara_users other_user
+                            ON other_user.id = other_assignment.user_id
+                          WHERE other_assignment.tenant_id = tenant.id
+                            AND other_assignment.role_id <> ?
+                            AND other_membership.status = 'ACTIVE'
+                            AND other_role.active = TRUE
+                            AND other_user.is_active = TRUE
+                            AND other_user.deleted_at IS NULL
+                            AND other_detail.permission_key = ?
+                      )
+                )
+                """,
+                Boolean.class,
+                roleId,
+                roleId,
+                ROLE_ASSIGN_PERMISSION);
+        return Boolean.TRUE.equals(wouldLeaveTenantWithoutManager);
+    }
+
+    private void lockTenant(UUID tenantId) {
+        List<UUID> locked = jdbcTemplate.queryForList(
+                "SELECT id FROM javara_tenants WHERE id = ? AND status = 'ACTIVE' FOR UPDATE",
                 UUID.class,
-                DEFAULT_TENANT_KEY);
+                tenantId);
+        if (locked.size() != 1) {
+            throw new ApiException("Tenant not found", HttpStatus.NOT_FOUND);
+        }
     }
 
     private record TenantAuthorizationState(

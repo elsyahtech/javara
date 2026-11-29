@@ -8,18 +8,22 @@ create temporary development services with Docker.
 
 1. [Getting started](getting-started.md) — install prerequisites, start the
    API, and create the first administrator.
-2. [Configuration](configuration.md) — adjust credentials, token transport,
+2. [Shared-mode tenant onboarding](shared-tenant-onboarding.md) — create the
+   first tenant, accept its invitation, and understand tenant/platform roles.
+3. [Configuration](configuration.md) — adjust credentials, token transport,
    CORS, rate limits, and proxy settings for your environment.
-3. [Database migrations and seed data](database-migrations-and-seeding.md) —
+4. [Database migrations and seed data](database-migrations-and-seeding.md) —
    add schema changes and optional development examples safely.
-4. [Service-to-service authentication](service-authentication.md) — provision
+5. [Service-to-service authentication](service-authentication.md) — provision
    OAuth client credentials, request service tokens, and authorize scopes.
-5. [API and access rules](api-usage.md) — understand endpoints, permissions,
+6. [API and access rules](api-usage.md) — understand endpoints, permissions,
    responses, and errors before connecting a client.
-6. [Production and business adoption](production-and-adoption.md) — check
+7. [Troubleshooting](troubleshooting.md) — diagnose common setup and runtime
+   failures and identify safe recovery steps.
+8. [Production and business adoption](production-and-adoption.md) — check
    whether the current feature set fits your use case and what must be added
    before production.
-7. [Optional database backups](getting-started.md#optional-database-backups) —
+9. [Optional database backups](getting-started.md#optional-database-backups) —
    configure scheduled database dumps and expired refresh-token cleanup.
 
 ## Who this guide is for

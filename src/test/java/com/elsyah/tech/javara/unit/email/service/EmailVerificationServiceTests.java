@@ -117,6 +117,7 @@ class EmailVerificationServiceTests {
                 mock(SessionRevocationService.class),
                 notifications,
                 settings(),
+                mock(com.elsyah.tech.javara.middleware.tenancy.TenantScopeService.class),
                 Clock.fixed(NOW, ZoneOffset.UTC));
     }
 

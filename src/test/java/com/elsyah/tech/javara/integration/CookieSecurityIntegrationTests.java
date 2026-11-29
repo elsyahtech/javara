@@ -189,6 +189,7 @@ class CookieSecurityIntegrationTests extends PostgresRedisTestSupport {
         user.setEmail(email);
         user.setPassword(passwordHashService.encode(password));
         userRepository.saveAndFlush(user);
+        userRoleService.assignInitialRoles(user.getId(), List.of("USER"));
 
         String refreshToken = authService.login(new LoginRequest(email, password)).refreshToken();
 

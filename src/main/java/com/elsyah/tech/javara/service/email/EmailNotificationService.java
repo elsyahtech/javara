@@ -48,6 +48,21 @@ public class EmailNotificationService {
                         + applicationIdentity.name() + " account:");
     }
 
+    public void tenantInvitation(
+            String recipient, String tenantName, String roleKey, String rawToken, Duration tokenTtl) {
+        publish(
+                EmailEventType.TENANT_INVITATION,
+                recipient,
+                "Invitation to join " + tenantName,
+                "You have been invited to join " + tenantName + " as " + roleKey + "."
+                        + "\n\nUse this single-use token with POST "
+                        + settings.publicBaseUrl()
+                        + "/api/v1/auth/invitations/accept to accept the invitation:\n"
+                        + rawToken
+                        + "\n\nThe invitation expires in " + tokenTtl + "."
+                        + "\n\nIf you did not expect this invitation, you can ignore this message.");
+    }
+
     public void emailChangeVerification(String recipient, String rawToken) {
         verification(
                 EmailEventType.EMAIL_CHANGE_VERIFICATION,

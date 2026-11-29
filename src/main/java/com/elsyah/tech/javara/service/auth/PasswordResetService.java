@@ -22,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.elsyah.tech.javara.entity.auth.AdminPasswordResetAuditEntity;
 import com.elsyah.tech.javara.entity.auth.PasswordResetTokenEntity;
 import com.elsyah.tech.javara.entity.user.UserEntity;
+import com.elsyah.tech.javara.middleware.tenancy.TenantScopeService;
 import com.elsyah.tech.javara.repository.auth.AdminPasswordResetAuditRepository;
 import com.elsyah.tech.javara.repository.auth.PasswordResetTokenRepository;
 import com.elsyah.tech.javara.repository.user.UserRepository;
@@ -51,6 +52,7 @@ public class PasswordResetService {
     private final EmailNotificationService emailNotificationService;
     private final SuspiciousAuthenticationService suspiciousAuthenticationService;
     private final Clock clock;
+    private final TenantScopeService tenantScopeService;
 
     public PasswordResetService(
             UserRepository userRepository,
@@ -61,7 +63,8 @@ public class PasswordResetService {
             PasswordPolicyService passwordPolicyService,
             EmailNotificationService emailNotificationService,
             SuspiciousAuthenticationService suspiciousAuthenticationService,
-            Clock clock) {
+            Clock clock,
+            TenantScopeService tenantScopeService) {
         this.userRepository = userRepository;
         this.tokenRepository = tokenRepository;
         this.auditRepository = auditRepository;
@@ -71,6 +74,7 @@ public class PasswordResetService {
         this.emailNotificationService = emailNotificationService;
         this.suspiciousAuthenticationService = suspiciousAuthenticationService;
         this.clock = clock;
+        this.tenantScopeService = tenantScopeService;
     }
 
     @Transactional
@@ -80,7 +84,8 @@ public class PasswordResetService {
             return acceptedRequest();
         }
 
-        Optional<UserEntity> optionalUser = userRepository.findByEmailForUpdate(email);
+        Optional<UserEntity> optionalUser = userRepository.findByEmailForUpdate(
+                email, tenantScopeService.identityTenantId());
         if (optionalUser.isPresent()) {
             UserEntity user = optionalUser.get();
             if (Boolean.TRUE.equals(user.getIsActive())
@@ -256,13 +261,21 @@ public class PasswordResetService {
             UUID actorUserId,
             UUID targetUserId,
             String currentPassword) {
+        if (tenantScopeService.isSharedMode()) {
+            return new ServiceResult<>(
+                    null,
+                    HttpStatus.FORBIDDEN,
+                    "Tenant administrators cannot reset a global account password");
+        }
+        UUID tenantId = tenantScopeService.requireTenantId();
         List<UUID> lockOrder = actorUserId.equals(targetUserId)
                 ? List.of(actorUserId)
                 : List.of(actorUserId, targetUserId).stream().sorted().toList();
         UserEntity actor = null;
         UserEntity target = null;
         for (UUID id : lockOrder) {
-            Optional<UserEntity> locked = userRepository.findByIdForUpdate(id);
+            Optional<UserEntity> locked =
+                    userRepository.findMemberByIdForUpdate(id, tenantId);
             if (locked.isEmpty()) {
                 if (id.equals(actorUserId)) {
                     return new ServiceResult<>(
@@ -278,7 +291,8 @@ public class PasswordResetService {
             }
         }
         if (!Boolean.TRUE.equals(actor.getIsActive())
-                || !userRepository.hasPermission(actor.getId(), "password-resets:manage")
+                || !userRepository.hasPermission(
+                        actor.getId(), "password-resets:manage", tenantId)
                 || !passwordHashService.matches(currentPassword, actor.getPassword())) {
             return new ServiceResult<>(
                     null, HttpStatus.UNAUTHORIZED, "Authentication is required");

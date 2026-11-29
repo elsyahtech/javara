@@ -23,6 +23,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.HttpStatus;
@@ -91,6 +92,9 @@ class SecurityAuthorizationIntegrationTests extends PostgresRedisTestSupport {
 
     @Autowired
     private StringRedisTemplate redisTemplate;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
 
     private final List<UUID> createdUserIds = new ArrayList<>();
     private final List<String> createdRoleKeys = new ArrayList<>();
@@ -196,6 +200,7 @@ class SecurityAuthorizationIntegrationTests extends PostgresRedisTestSupport {
     @Test
     void databaseRoleChangesImmediatelyUpdateExistingJwtAuthorization() throws Exception {
         UserEntity admin = createUser("role-manager-password", UserRole.ADMIN);
+        grantPlatformAdministration(admin);
         String adminToken = tokenFor(admin);
         UserEntity reader = createUser("reader-password");
         String readerToken = tokenFor(reader);
@@ -260,6 +265,7 @@ class SecurityAuthorizationIntegrationTests extends PostgresRedisTestSupport {
     @Test
     void roleManagementEndpointsRequirePermissionAndPreserveBaselineUserRole() throws Exception {
         UserEntity admin = createUser("role-api-admin-password", UserRole.ADMIN);
+        grantPlatformAdministration(admin);
         String adminToken = tokenFor(admin);
         UserEntity ordinaryUser = createUser("role-api-user-password");
         String userToken = tokenFor(ordinaryUser);
@@ -334,8 +340,9 @@ class SecurityAuthorizationIntegrationTests extends PostgresRedisTestSupport {
     }
 
     @Test
-    void roleAuditIsAdminOnlyPaginatedAndCapturesBeforeAndAfterStates() throws Exception {
+    void tenantAndPlatformRoleAuditsAreSeparateAndCaptureStateChanges() throws Exception {
         UserEntity admin = createUser("role-audit-admin-password", UserRole.ADMIN);
+        grantPlatformAdministration(admin);
         String adminToken = tokenFor(admin);
         UserEntity target = createUser("role-audit-target-password");
         String targetToken = tokenFor(target);
@@ -344,6 +351,9 @@ class SecurityAuthorizationIntegrationTests extends PostgresRedisTestSupport {
         createdRoleKeys.add(roleKey);
 
         mockMvc.perform(get("/api/v1/admin/role-audit")
+                        .header("Authorization", "Bearer " + targetToken))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/admin/platform/role-audit")
                         .header("Authorization", "Bearer " + targetToken))
                 .andExpect(status().isForbidden());
 
@@ -391,9 +401,14 @@ class SecurityAuthorizationIntegrationTests extends PostgresRedisTestSupport {
                 .andExpect(jsonPath("$.data[0].beforeState")
                         .value(org.hamcrest.Matchers.contains("USER")))
                 .andExpect(jsonPath("$.data[0].afterState")
-                        .value(org.hamcrest.Matchers.containsInAnyOrder("USER", roleKey)))
-                .andExpect(jsonPath("$.data[1].eventType").value("ROLE_CREATED"))
-                .andExpect(jsonPath("$.data[1].roleKey").value(roleKey));
+                        .value(org.hamcrest.Matchers.containsInAnyOrder("USER", roleKey)));
+
+        mockMvc.perform(get("/api/v1/admin/platform/role-audit?page=0&size=100")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].eventType").value("ROLE_CREATED"))
+                .andExpect(jsonPath("$.data[0].actorUserId").value(admin.getId().toString()))
+                .andExpect(jsonPath("$.data[0].roleKey").value(roleKey));
 
         String updateRoleRequest = """
                 {
@@ -409,7 +424,7 @@ class SecurityAuthorizationIntegrationTests extends PostgresRedisTestSupport {
                         .content(updateRoleRequest))
                 .andExpect(status().isOk());
 
-        mockMvc.perform(get("/api/v1/admin/role-audit?page=0&size=100")
+        mockMvc.perform(get("/api/v1/admin/platform/role-audit?page=0&size=100")
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[0].eventType").value("ROLE_UPDATED"))
@@ -429,7 +444,7 @@ class SecurityAuthorizationIntegrationTests extends PostgresRedisTestSupport {
                 .andExpect(status().isNoContent());
         createdRoleKeys.remove(roleKey);
 
-        mockMvc.perform(get("/api/v1/admin/role-audit?page=0&size=100")
+        mockMvc.perform(get("/api/v1/admin/platform/role-audit?page=0&size=100")
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[0].eventType").value("ROLE_DELETED"))
@@ -445,6 +460,40 @@ class SecurityAuthorizationIntegrationTests extends PostgresRedisTestSupport {
         mockMvc.perform(get("/api/v1/admin/role-audit?size=101")
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void tenantAdministratorCanSuspendAndReactivateMembershipWithoutChangingGlobalAccount() throws Exception {
+        UserEntity admin = createUser("membership-admin-password", UserRole.ADMIN);
+        UserEntity member = createUser("membership-member-password");
+        String adminToken = tokenFor(admin);
+        String memberToken = tokenFor(member);
+
+        mockMvc.perform(delete("/api/v1/admin/tenant/members/{userId}", member.getId())
+                .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").value("SUSPENDED"));
+        mockMvc.perform(get("/api/v1/auth/mfa")
+                .header("Authorization", "Bearer " + memberToken))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/admin/tenant/membership-audit")
+                .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].eventType").value("MEMBERSHIP_SUSPENDED"))
+                .andExpect(jsonPath("$.data[0].actorUserId").value(admin.getId().toString()))
+                .andExpect(jsonPath("$.data[0].targetUserId").value(member.getId().toString()))
+                .andExpect(jsonPath("$.data[0].beforeState.status").value("ACTIVE"))
+                .andExpect(jsonPath("$.data[0].afterState.status").value("SUSPENDED"));
+
+        mockMvc.perform(post(
+                        "/api/v1/admin/tenant/members/{userId}/reactivate",
+                        member.getId())
+                .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").value("ACTIVE"));
+        mockMvc.perform(get("/api/v1/auth/mfa")
+                .header("Authorization", "Bearer " + memberToken))
+                .andExpect(status().isOk());
     }
 
     @Test
@@ -676,6 +725,16 @@ class SecurityAuthorizationIntegrationTests extends PostgresRedisTestSupport {
 
     private UserEntity createUser(String password) {
         return createUser(password, UserRole.USER);
+    }
+
+    private void grantPlatformAdministration(UserEntity user) {
+        jdbcTemplate.update(
+                """
+                INSERT INTO javara_platform_administrators (user_id)
+                VALUES (?)
+                ON CONFLICT (user_id) DO NOTHING
+                """,
+                user.getId());
     }
 
     private UserEntity createUser(String password, UserRole role) {

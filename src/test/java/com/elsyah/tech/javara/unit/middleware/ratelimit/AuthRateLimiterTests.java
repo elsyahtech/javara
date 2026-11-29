@@ -11,6 +11,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Duration;
+import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.RedisConnectionFailureException;
@@ -20,6 +21,7 @@ import com.elsyah.tech.javara.middleware.ratelimit.RateLimitExceededException;
 import com.elsyah.tech.javara.middleware.ratelimit.LoginRateLimitProperties;
 import com.elsyah.tech.javara.middleware.ratelimit.RateLimitUnavailableException;
 import com.elsyah.tech.javara.middleware.store.RedisRateLimitStore;
+import com.elsyah.tech.javara.middleware.tenancy.TenantContextHolder;
 
 class AuthRateLimiterTests {
     private final RedisRateLimitStore store = mock(RedisRateLimitStore.class);
@@ -41,6 +43,26 @@ class AuthRateLimiterTests {
                 key.capture(), eq(10), eq(Duration.ofMinutes(1)));
         assertTrue(key.getValue().startsWith("test:login:ip:"));
         assertFalse(key.getValue().contains("192.0.2.10"));
+    }
+
+    @Test
+    void includesTenantInTheRateLimitKeyWhenTenantContextIsPresent() {
+        UUID tenantId = UUID.randomUUID();
+        TenantContextHolder.set(new TenantContextHolder.TenantContext(tenantId, "acme"));
+        when(store.incrementAndGetRetryAfterMillis(
+                        anyString(), eq(10), eq(Duration.ofMinutes(1))))
+                .thenReturn(0L);
+
+        try {
+            limiter.checkAllowed("192.0.2.10", properties);
+        } finally {
+            TenantContextHolder.clear();
+        }
+
+        org.mockito.ArgumentCaptor<String> key = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(store).incrementAndGetRetryAfterMillis(
+                key.capture(), eq(10), eq(Duration.ofMinutes(1)));
+        assertTrue(key.getValue().contains(":tenant:" + tenantId + ":"));
     }
 
     // Verifies that a blocked request reports the remaining retry duration in seconds.

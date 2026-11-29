@@ -20,7 +20,12 @@ public record CorsProperties(
     private static final List<String> DEFAULT_METHODS =
             List.of("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS");
     private static final List<String> DEFAULT_HEADERS =
-            List.of("Authorization", "Content-Type", "X-Request-ID", "X-XSRF-TOKEN");
+            List.of(
+                    "Authorization",
+                    "Content-Type",
+                    "X-Request-ID",
+                    "X-Tenant-Key",
+                    "X-XSRF-TOKEN");
     private static final List<String> DEFAULT_EXPOSED_HEADERS =
             List.of("X-Request-ID", "Retry-After");
 

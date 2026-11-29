@@ -31,7 +31,7 @@ public class RoleAuditController {
     }
 
     @GetMapping
-    @PreAuthorize("hasAuthority('roles:manage')")
+    @PreAuthorize("hasAuthority('roles:assign') or hasAuthority('platform:roles:manage')")
     public ApiResponse<List<RoleAuditEventResponse>> findEvents(
             @RequestParam(name = "page", defaultValue = "0") int page,
             @RequestParam(name = "size", defaultValue = "20") int size) {

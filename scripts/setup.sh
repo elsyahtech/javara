@@ -91,17 +91,29 @@ yaml_quote() {
 auth_api_enabled="$(read_yes_no 'Enable built-in user authentication API?' 'Y')"
 resource_server_enabled="$(read_yes_no 'Enable JWT resource-server token validation?' 'Y')"
 service_auth_enabled="$(read_yes_no 'Enable service-to-service authentication?' 'Y')"
-tenancy_mode_input="$(read_value 'Organization mode (single/shared)' 'single')"
+tenancy_mode_input="$(read_value 'Will this installation serve one organization (single) or multiple organizations (shared)?' 'single')"
 case "$(printf '%s' "$tenancy_mode_input" | tr '[:upper:]' '[:lower:]')" in
     single|satu|single-organization) tenancy_mode=SINGLE ;;
     shared|multi|multi-tenant) tenancy_mode=SHARED ;;
     *)
-        printf '%s\n' "Organization mode must be single or shared." >&2
+        printf '%s\n' "Enter 'single' for one organization or 'shared' for multiple organizations." >&2
         exit 1
         ;;
 esac
 if [[ "$tenancy_mode" == "SHARED" ]]; then
-    printf '%s\n' "Shared multi-tenant runtime is not ready yet; the generated configuration will fail fast at startup." >&2
+    if [[ "$auth_api_enabled" != "true" || "$resource_server_enabled" != "true" ]]; then
+        printf '%s\n' "SHARED mode requires both the built-in authentication API and resource-server validation." >&2
+        exit 1
+    fi
+    if [[ "$service_auth_enabled" == "true" ]]; then
+        printf '%s\n' "Service-client credentials are not tenant-scoped and cannot be enabled in SHARED mode." >&2
+        service_auth_enabled="$(read_yes_no 'Disable service-to-service authentication for SHARED mode?' 'Y')"
+        if [[ "$service_auth_enabled" != "false" ]]; then
+            printf '%s\n' "Cannot configure SHARED mode while service-to-service authentication is enabled." >&2
+            exit 1
+        fi
+    fi
+    printf '%s\n' "SHARED mode will use tenant-scoped built-in APIs; service-to-service authentication is disabled."
 fi
 rate_limiting_enabled=false
 if [[ "$auth_api_enabled" == "true" ]]; then
@@ -401,6 +413,7 @@ app:
         - Authorization
         - Content-Type
         - X-Request-ID
+        - X-Tenant-Key
         - X-XSRF-TOKEN
       exposed-headers:
         - X-Request-ID

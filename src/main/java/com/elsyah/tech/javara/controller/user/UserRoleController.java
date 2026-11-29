@@ -42,7 +42,7 @@ public class UserRoleController {
     }
 
     @GetMapping("/roles")
-    @PreAuthorize("hasAuthority('roles:manage')")
+    @PreAuthorize("hasAuthority('platform:roles:manage')")
     public ApiResponse<List<RoleResponse>> findAllRoles() {
         return ApiResponse.success(
                 HttpStatus.OK,
@@ -51,7 +51,7 @@ public class UserRoleController {
     }
 
     @GetMapping("/roles/permissions")
-    @PreAuthorize("hasAuthority('roles:manage')")
+    @PreAuthorize("hasAuthority('platform:roles:manage')")
     public ApiResponse<List<String>> findAllPermissions() {
         return ApiResponse.success(
                 HttpStatus.OK,
@@ -60,7 +60,7 @@ public class UserRoleController {
     }
 
     @PostMapping("/roles")
-    @PreAuthorize("hasAuthority('roles:manage')")
+    @PreAuthorize("hasAuthority('platform:roles:manage')")
     public ResponseEntity<ApiResponse<RoleResponse>> createRole(
             @Valid @RequestBody RoleRequest request,
             @AuthenticationPrincipal Jwt jwt) {
@@ -70,7 +70,7 @@ public class UserRoleController {
     }
 
     @PutMapping("/roles/{roleKey}")
-    @PreAuthorize("hasAuthority('roles:manage')")
+    @PreAuthorize("hasAuthority('platform:roles:manage')")
     public ApiResponse<RoleResponse> updateRole(
             @PathVariable String roleKey,
             @Valid @RequestBody RoleRequest request,
@@ -87,7 +87,7 @@ public class UserRoleController {
     }
 
     @DeleteMapping("/roles/{roleKey}")
-    @PreAuthorize("hasAuthority('roles:manage')")
+    @PreAuthorize("hasAuthority('platform:roles:manage')")
     public ResponseEntity<Void> deleteRole(
             @PathVariable String roleKey,
             @AuthenticationPrincipal Jwt jwt) {
@@ -105,7 +105,7 @@ public class UserRoleController {
     }
 
     @PutMapping("/users/{userId:[0-9a-fA-F-]+}/roles")
-    @PreAuthorize("hasAuthority('roles:manage')")
+    @PreAuthorize("hasAuthority('roles:assign')")
     public ApiResponse<List<String>> replaceUserRoles(
             @PathVariable UUID userId,
             @Valid @RequestBody UserRoleAssignmentRequest request,

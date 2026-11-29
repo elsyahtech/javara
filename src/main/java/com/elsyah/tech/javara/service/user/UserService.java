@@ -12,10 +12,11 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 
 import com.elsyah.tech.javara.entity.user.UserEntity;
+import com.elsyah.tech.javara.middleware.tenancy.TenantScopeService;
+import com.elsyah.tech.javara.middleware.tenancy.TenantRegistrationPolicy;
 import com.elsyah.tech.javara.projection.user.UserSelectColumn;
 import com.elsyah.tech.javara.repository.user.UserRepository;
 import com.elsyah.tech.javara.service.auth.SessionRevocationService;
@@ -60,6 +61,7 @@ public class UserService {
     private final EmailVerificationService emailVerificationService;
     private final SuspiciousAuthenticationService suspiciousAuthenticationService;
     private final Clock clock;
+    private final TenantScopeService tenantScopeService;
 
     /**
      * Constructs a new UserService with the specified UserRepository.
@@ -75,7 +77,8 @@ public class UserService {
             EmailNotificationService emailNotificationService,
             EmailVerificationService emailVerificationService,
             SuspiciousAuthenticationService suspiciousAuthenticationService,
-            Clock clock) {
+            Clock clock,
+            TenantScopeService tenantScopeService) {
         this.repository = repository;
         this.passwordHashService = passwordHashService;
         this.sessionRevocationService = sessionRevocationService;
@@ -85,6 +88,7 @@ public class UserService {
         this.emailVerificationService = emailVerificationService;
         this.suspiciousAuthenticationService = suspiciousAuthenticationService;
         this.clock = clock;
+        this.tenantScopeService = tenantScopeService;
     }
 
     /**
@@ -106,6 +110,14 @@ public class UserService {
 
     @Transactional
     public ServiceResult<UserEntity> registerUser(UserRequest request) {
+        if (tenantScopeService.isSharedMode()
+                && tenantScopeService.registrationPolicy()
+                        != TenantRegistrationPolicy.SELF_SERVICE_VERIFIED) {
+            return new ServiceResult<>(
+                    null,
+                    HttpStatus.FORBIDDEN,
+                    "Self-service registration is disabled for this tenant");
+        }
         if (!emailNotificationService.isEnabled()) {
             return new ServiceResult<>(
                     null,
@@ -124,7 +136,8 @@ public class UserService {
             return rejectedPassword();
         }
         /* Check if the email already exists */
-        if (repository.existsByEmail(request.email())) {
+        UUID identityTenantId = tenantScopeService.identityTenantId();
+        if (repository.existsByEmailInIdentityScope(request.email(), identityTenantId)) {
             return new ServiceResult<>(null, HttpStatus.CONFLICT, "Email already exists");
         }
 
@@ -134,6 +147,7 @@ public class UserService {
         /* Set the properties for the new user */
         userEntity.setId(UUID.randomUUID());
         userEntity.setEmail(request.email());
+        userEntity.setIdentityTenantId(identityTenantId);
         userEntity.setPassword(passwordHashService.encode(request.password()));
         userEntity.setIsActive(true);
         userEntity.setEmailVerified(emailVerified);
@@ -168,10 +182,9 @@ public class UserService {
         }
 
         Pageable orderedPageable = PageRequest.of(
-                pageable.getPageNumber(),
-                pageable.getPageSize(),
-                Sort.by(Sort.Order.desc("createdAt"), Sort.Order.asc("id")));
-        Page<UserSelectColumn> users = repository.findAllUsersPage(orderedPageable);
+                pageable.getPageNumber(), pageable.getPageSize());
+        Page<UserSelectColumn> users = repository.findAllTenantUsersPage(
+                tenantScopeService.requireTenantId(), orderedPageable);
         return new ServiceResult<>(users, HttpStatus.OK, "Users retrieved successfully");
     }
 
@@ -187,7 +200,7 @@ public class UserService {
      */
     @Transactional (readOnly = true)
     public ServiceResult<UserEntity> findUserById(UUID id) {
-        return repository.findById(id)
+        return repository.findMemberById(id, tenantScopeService.requireTenantId())
                 .map(user -> new ServiceResult<>(user, HttpStatus.OK, "User found"))
                 .orElseGet(() -> new ServiceResult<>(
                         null,
@@ -208,7 +221,8 @@ public class UserService {
      */
     @Transactional (readOnly = true)
     public ServiceResult<UserSelectColumn> findUserByIdWithSelectedColumns(UUID id) {
-        return repository.findUserByIdWithSelectedColumns(id)
+        return repository.findMemberByIdWithSelectedColumns(
+                        id, tenantScopeService.requireTenantId())
                 .map(user -> new ServiceResult<>(user, HttpStatus.OK, "User found"))
                 .orElseGet(() -> new ServiceResult<>(
                         null,
@@ -235,10 +249,17 @@ public class UserService {
                     HttpStatus.BAD_REQUEST,
                     "Use the dedicated password-change endpoint");
         }
-        if (request.isActive() != null) {
-            repository.lockDefaultTenantForUpdate();
+        UUID tenantId = tenantScopeService.requireTenantId();
+        if (tenantScopeService.isSharedMode() && request.isActive() != null) {
+            return new ServiceResult<>(
+                    null,
+                    HttpStatus.CONFLICT,
+                    "Account status is global; manage tenant membership instead");
         }
-        Optional<UserEntity> optionalUser = repository.findByIdForUpdate(id);
+        if (request.isActive() != null) {
+            repository.lockTenantForUpdate(tenantId);
+        }
+        Optional<UserEntity> optionalUser = repository.findMemberByIdForUpdate(id, tenantId);
         if (optionalUser.isPresent()) {
             UserEntity userEntity = optionalUser.get();
 
@@ -248,7 +269,8 @@ public class UserService {
                         HttpStatus.BAD_REQUEST,
                         "Use the dedicated email-change endpoint to update an email address");
             }
-            if (repository.existsByEmailAndIdNot(request.email(), id)) {
+            if (repository.existsByEmailAndIdNotInIdentityScope(
+                    request.email(), id, userEntity.getIdentityTenantId())) {
                 return new ServiceResult<>(null, HttpStatus.CONFLICT, "Email already exists");
             }
 
@@ -257,8 +279,8 @@ public class UserService {
             boolean accountStatusChanged = request.isActive() != null
                     && !request.isActive().equals(userEntity.getIsActive());
             if (accountDisabled) {
-                if (repository.hasPermission(id, "roles:manage")
-                        && repository.countActiveRoleManagers() <= 1) {
+                if (repository.hasPermission(id, "roles:assign", tenantId)
+                        && repository.countActiveRoleManagers(tenantId) <= 1) {
                     return new ServiceResult<>(
                             null,
                             HttpStatus.CONFLICT,
@@ -291,14 +313,16 @@ public class UserService {
             String currentPassword,
             String newEmail,
             boolean administratorRequest) {
-        Optional<UserEntity> actingUser = repository.findByIdForUpdate(actingUserId);
+        UUID tenantId = tenantScopeService.requireTenantId();
+        Optional<UserEntity> actingUser =
+                repository.findMemberByIdForUpdate(actingUserId, tenantId);
         if (actingUser.isEmpty()
                 || !Boolean.TRUE.equals(actingUser.get().getIsActive())
                 || currentPassword == null
                 || !passwordHashService.matches(
                         currentPassword, actingUser.get().getPassword())
                 || (administratorRequest
-                        ? !repository.hasPermission(actingUserId, "users:manage")
+                        ? !repository.hasPermission(actingUserId, "users:manage", tenantId)
                         : !actingUserId.equals(targetUserId))) {
             return new ServiceResult<>(
                     null, HttpStatus.UNAUTHORIZED, "Re-authentication failed");
@@ -310,19 +334,30 @@ public class UserService {
                     "Email change is temporarily unavailable because email delivery is not configured");
         }
 
-        Optional<UserEntity> targetUser = repository.findByIdForUpdate(targetUserId);
+        Optional<UserEntity> targetUser =
+                repository.findMemberByIdForUpdate(targetUserId, tenantId);
         if (targetUser.isEmpty()
                 || targetUser.get().getDeletedAt() != null
                 || !Boolean.TRUE.equals(targetUser.get().getIsActive())) {
             return new ServiceResult<>(null, HttpStatus.NOT_FOUND, "User not found");
         }
         UserEntity user = targetUser.get();
+        if (tenantScopeService.isSharedMode()
+                && administratorRequest
+                && user.getIdentityTenantId() == null) {
+            return new ServiceResult<>(
+                    null,
+                    HttpStatus.FORBIDDEN,
+                    "Tenant administrators cannot change a global account email");
+        }
         if (newEmail.equals(user.getEmail())) {
             return new ServiceResult<>(
                     null, HttpStatus.BAD_REQUEST, "New email must be different");
         }
-        if (repository.existsByEmailAndIdNot(newEmail, targetUserId)
-                || repository.existsByPendingEmailAndIdNot(newEmail, targetUserId)) {
+        if (repository.existsByEmailAndIdNotInIdentityScope(
+                        newEmail, targetUserId, user.getIdentityTenantId())
+                || repository.existsByPendingEmailAndIdNotInIdentityScope(
+                        newEmail, targetUserId, user.getIdentityTenantId())) {
             return new ServiceResult<>(
                     null, HttpStatus.CONFLICT, "Email is already in use");
         }
@@ -394,12 +429,19 @@ public class UserService {
      */
     @Transactional
     public ServiceResult<UserEntity> deleteUser(UUID id) {
-        repository.lockDefaultTenantForUpdate();
-        Optional<UserEntity> optionalUser = repository.findByIdForUpdate(id);
+        if (tenantScopeService.isSharedMode()) {
+            return new ServiceResult<>(
+                    null,
+                    HttpStatus.CONFLICT,
+                    "Global account deletion is not available in shared tenancy mode");
+        }
+        UUID tenantId = tenantScopeService.requireTenantId();
+        repository.lockTenantForUpdate(tenantId);
+        Optional<UserEntity> optionalUser = repository.findMemberByIdForUpdate(id, tenantId);
         if (optionalUser.isPresent()) {
             UserEntity deletedUser = optionalUser.get();
-            if (repository.hasPermission(id, "roles:manage")
-                    && repository.countActiveRoleManagers() <= 1) {
+            if (repository.hasPermission(id, "roles:assign", tenantId)
+                    && repository.countActiveRoleManagers(tenantId) <= 1) {
                 return new ServiceResult<>(
                         null,
                         HttpStatus.CONFLICT,
@@ -429,7 +471,8 @@ public class UserService {
      */
     @Transactional
     public ServiceResult<UserEntity> login(LoginRequest request) {
-        Optional<UserEntity> optionalUser = repository.findByEmailForUpdate(request.email());
+        Optional<UserEntity> optionalUser = repository.findByEmailForUpdate(
+                request.email(), tenantScopeService.identityTenantId());
         if (optionalUser.isEmpty()) {
             passwordHashService.matchesDummyPassword(request.password());
             return invalidCredentials();
@@ -441,7 +484,9 @@ public class UserService {
         if (!Boolean.TRUE.equals(user.getIsActive())
                 || !user.isEmailVerified()
                 || user.isPasswordResetRequired()
-                || !passwordMatches) {
+                || !passwordMatches
+                || !repository.hasActiveMembership(
+                        user.getId(), tenantScopeService.requireTenantId())) {
             return invalidCredentials();
         }
 

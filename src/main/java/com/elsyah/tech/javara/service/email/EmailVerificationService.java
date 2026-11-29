@@ -20,6 +20,7 @@ import com.elsyah.tech.javara.entity.auth.EmailVerificationPurpose;
 import com.elsyah.tech.javara.entity.auth.EmailVerificationTokenEntity;
 import com.elsyah.tech.javara.entity.user.UserEntity;
 import com.elsyah.tech.javara.middleware.email.EmailSettings;
+import com.elsyah.tech.javara.middleware.tenancy.TenantScopeService;
 import com.elsyah.tech.javara.repository.auth.EmailVerificationTokenRepository;
 import com.elsyah.tech.javara.repository.user.UserRepository;
 import com.elsyah.tech.javara.service.auth.SessionRevocationService;
@@ -39,6 +40,7 @@ public class EmailVerificationService {
     private final SessionRevocationService sessionRevocationService;
     private final EmailNotificationService emailNotificationService;
     private final EmailSettings settings;
+    private final TenantScopeService tenantScopeService;
     private final Clock clock;
 
     public EmailVerificationService(
@@ -47,12 +49,14 @@ public class EmailVerificationService {
             SessionRevocationService sessionRevocationService,
             EmailNotificationService emailNotificationService,
             EmailSettings settings,
+            TenantScopeService tenantScopeService,
             Clock clock) {
         this.tokenRepository = tokenRepository;
         this.userRepository = userRepository;
         this.sessionRevocationService = sessionRevocationService;
         this.emailNotificationService = emailNotificationService;
         this.settings = settings;
+        this.tenantScopeService = tenantScopeService;
         this.clock = clock;
     }
 
@@ -71,7 +75,8 @@ public class EmailVerificationService {
         if (!emailNotificationService.isEnabled()) {
             return;
         }
-        Optional<UserEntity> optionalUser = userRepository.findByEmailForUpdate(email);
+        Optional<UserEntity> optionalUser = userRepository.findByEmailForUpdate(
+                email, tenantScopeService.identityTenantId());
         if (optionalUser.isEmpty()) {
             return;
         }
@@ -114,7 +119,8 @@ public class EmailVerificationService {
             String newEmail = token.getTargetEmail();
             if (newEmail == null
                     || !newEmail.equals(user.getPendingEmail())
-                    || userRepository.existsByEmailAndIdNot(newEmail, user.getId())) {
+                    || userRepository.existsByEmailAndIdNotInIdentityScope(
+                            newEmail, user.getId(), user.getIdentityTenantId())) {
                 return invalidToken();
             }
             user.setEmail(newEmail);

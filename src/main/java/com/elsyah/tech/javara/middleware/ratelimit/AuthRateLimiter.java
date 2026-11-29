@@ -10,6 +10,7 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Component;
 
 import com.elsyah.tech.javara.middleware.store.RedisRateLimitStore;
+import com.elsyah.tech.javara.middleware.tenancy.TenantContextHolder;
 
 @Component
 @ConditionalOnProperty(
@@ -39,7 +40,10 @@ public class AuthRateLimiter {
 
         long retryAfterMillis;
         try {
-            String key = settings.keyPrefix() + ":ip:" + hash(clientIp);
+            String tenantScope = TenantContextHolder.current()
+                    .map(context -> ":tenant:" + context.tenantId())
+                    .orElse("");
+            String key = settings.keyPrefix() + tenantScope + ":ip:" + hash(clientIp);
             retryAfterMillis = store.incrementAndGetRetryAfterMillis(
                     key,
                     settings.maxRequests(),
