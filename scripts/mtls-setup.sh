@@ -10,6 +10,7 @@ cd "$ROOT_DIR"
 TLS_CONFIG="config/tls.yml"
 MTLS_CONFIG="config/mtls.yml"
 APPLICATION_CONFIG="config/application.yml"
+ensure_runtime_config_target "$MTLS_CONFIG"
 
 if [[ -f "$MTLS_CONFIG" ]]; then
     read -r -p "Replace existing $MTLS_CONFIG? [y/N] " overwrite
@@ -63,8 +64,7 @@ server:
     client-auth: none
 EOF
 fi
-chmod 600 "$temp_file"
-mv "$temp_file" "$MTLS_CONFIG"
+commit_runtime_config "$temp_file" "$MTLS_CONFIG"
 
 printf '\n%s\n' "Inbound mTLS configuration saved to $MTLS_CONFIG."
 if [[ "$mtls_enabled" == "true" ]]; then

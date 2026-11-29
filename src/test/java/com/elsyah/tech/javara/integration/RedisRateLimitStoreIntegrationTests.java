@@ -109,6 +109,23 @@ class RedisRateLimitStoreIntegrationTests extends PostgresRedisTestSupport {
         }
     }
 
+    @Test
+    void expiredWindowAllowsTheNextRequestToStartANewCounter() throws Exception {
+        String key = "test:login-rate-expiry:" + UUID.randomUUID();
+        Duration window = Duration.ofSeconds(1);
+
+        try {
+            assertThat(store.incrementAndGetRetryAfterMillis(key, 1, window)).isZero();
+            assertThat(store.incrementAndGetRetryAfterMillis(key, 1, window)).isPositive();
+
+            Thread.sleep(window.toMillis() + 200);
+
+            assertThat(store.incrementAndGetRetryAfterMillis(key, 1, window)).isZero();
+        } finally {
+            redisTemplate.delete(key);
+        }
+    }
+
     // Verifies that framework mode consumes a forwarded address; the proxy must sanitize it.
     @Test
     void loginEndpointUsesForwardedAddressWhenFrameworkStrategyIsEnabled() throws Exception {
@@ -141,6 +158,35 @@ class RedisRateLimitStoreIntegrationTests extends PostgresRedisTestSupport {
                         .header().exists("Retry-After"))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
                         .jsonPath("$.httpCode").value(429));
+    }
+
+    @Test
+    void differentForwardedClientAddressesUseIndependentLimitBuckets() throws Exception {
+        performInvalidLogin("192.0.2.90", "10.0.0.10")
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .status().isBadRequest());
+        performInvalidLogin("192.0.2.91", "10.0.0.10")
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .status().isBadRequest());
+        performInvalidLogin("192.0.2.90", "10.0.0.11")
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .status().isTooManyRequests());
+        performInvalidLogin("192.0.2.91", "10.0.0.12")
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .status().isTooManyRequests());
+    }
+
+    private org.springframework.test.web.servlet.ResultActions performInvalidLogin(
+            String forwardedAddress, String proxyAddress) throws Exception {
+        return mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .post("/api/v1/auth/login")
+                .header("X-Forwarded-For", forwardedAddress)
+                .with(request -> {
+                    request.setRemoteAddr(proxyAddress);
+                    return request;
+                })
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"\",\"password\":\"\"}"));
     }
 
     @Test

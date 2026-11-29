@@ -207,7 +207,8 @@ Never point tests at a database containing data you need.
 | `make mtls-setup` | Require trusted client certificates for inbound HTTPS |
 | `make security-setup` | Configure authentication threat detection and response separately |
 | `make run` | Start the Spring Boot API |
-| `make test` | Run unit and integration tests |
+| `make test` | Run setup-script regression, unit, and integration tests |
+| `make test-setup-scripts` | Run setup and configuration script regression tests only |
 | `make build` | Build the application package |
 | `make db-up` | Start the local Docker Compose services |
 | `make db-down` | Stop services and keep their data |

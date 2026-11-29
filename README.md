@@ -783,7 +783,8 @@ Concurrent requests against different rows can still proceed independently.
 
 ## Testing
 
-The test suite has separate unit and integration package areas.
+The test suite includes unit and integration tests, plus shell-based setup and
+configuration regression tests in `scripts/test-setup-scripts.sh`.
 
 ### Unit Tests
 
@@ -822,6 +823,12 @@ Run everything:
 
 ```bash
 make test
+```
+
+Run only the setup and configuration script regression tests:
+
+```bash
+make test-setup-scripts
 ```
 
 Integration tests use isolated PostgreSQL 16 and Redis 7 Testcontainers by default and require a running Docker daemon. `make install` can install Docker when it is unavailable. Test containers are temporary and do not use or modify the application's local database.

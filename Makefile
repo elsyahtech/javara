@@ -1,4 +1,4 @@
-.PHONY: install setup tenant-setup server-setup db-setup tls-setup mtls-setup security-setup run test build db-up db-down db-reset psql backup-setup backup-run backup-disable
+.PHONY: install setup tenant-setup server-setup db-setup tls-setup mtls-setup security-setup run test test-setup-scripts build db-up db-down db-reset psql backup-setup backup-run backup-disable
 
 install:
 	bash scripts/install.sh
@@ -29,7 +29,11 @@ run:
 	bash scripts/maven.sh spring-boot:run
 
 test:
+	bash scripts/test-setup-scripts.sh
 	bash scripts/maven.sh clean test
+
+test-setup-scripts:
+	bash scripts/test-setup-scripts.sh
 
 build:
 	bash scripts/maven.sh clean package

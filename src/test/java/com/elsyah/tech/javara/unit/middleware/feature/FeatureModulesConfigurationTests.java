@@ -3,6 +3,8 @@ package com.elsyah.tech.javara.unit.middleware.feature;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.beans.factory.BeanDefinitionStoreException;
 
@@ -66,6 +68,24 @@ class FeatureModulesConfigurationTests {
                         "app.features.resource-server=false",
                         "app.features.rate-limiting=false",
                         "app.security.service-auth.enabled=false")
+                .run(context -> assertThat(context).hasNotFailed());
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "true, true, true",
+        "true, true, false",
+        "false, true, true",
+        "false, true, false",
+        "false, false, false"
+    })
+    void acceptsEveryValidAuthenticationModuleDependencyCombination(
+            boolean authApi, boolean resourceServer, boolean serviceAuth) {
+        contextRunner
+                .withPropertyValues(
+                        "app.features.auth-api=" + authApi,
+                        "app.features.resource-server=" + resourceServer,
+                        "app.security.service-auth.enabled=" + serviceAuth)
                 .run(context -> assertThat(context).hasNotFailed());
     }
 

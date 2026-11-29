@@ -10,6 +10,7 @@ cd "$ROOT_DIR"
 TLS_CONFIG="config/tls.yml"
 MTLS_CONFIG="config/mtls.yml"
 APPLICATION_CONFIG="config/application.yml"
+ensure_runtime_config_target "$TLS_CONFIG"
 
 if [[ -f "$TLS_CONFIG" ]]; then
     read -r -p "Replace existing $TLS_CONFIG? [y/N] " overwrite
@@ -63,8 +64,7 @@ server:
     enabled: false
 EOF
 fi
-chmod 600 "$temp_file"
-mv "$temp_file" "$TLS_CONFIG"
+commit_runtime_config "$temp_file" "$TLS_CONFIG"
 
 printf '\n%s\n' "TLS configuration saved to $TLS_CONFIG."
 if [[ "$tls_enabled" == "true" ]]; then

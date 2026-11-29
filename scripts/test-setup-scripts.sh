@@ -1,0 +1,191 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+TEMP_DIR="$(mktemp -d)"
+trap 'rm -rf "$TEMP_DIR"' EXIT
+
+fail() {
+    printf 'FAIL: %s\n' "$1" >&2
+    exit 1
+}
+
+assert_file_equals() {
+    local expected=$1 actual=$2
+    cmp -s "$expected" "$actual" || fail "Files differ: $actual"
+}
+
+FIXTURE="$TEMP_DIR/project"
+mkdir -p "$FIXTURE/scripts" "$FIXTURE/config/security" "$FIXTURE/bin"
+cp "$ROOT_DIR/scripts/setup.sh" "$ROOT_DIR/scripts/configuration-support.sh" \
+    "$ROOT_DIR/scripts/seed-password-policy-samples.sh" "$FIXTURE/scripts/"
+cp "$ROOT_DIR/scripts/tls-setup.sh" "$ROOT_DIR/scripts/mtls-setup.sh" "$FIXTURE/scripts/"
+
+cat > "$FIXTURE/bin/nc" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+chmod +x "$FIXTURE/bin/nc"
+
+cat > "$FIXTURE/config/application.yml" <<'EOF'
+original application config
+EOF
+cat > "$FIXTURE/config/tls.yml" <<'EOF'
+TLS module sentinel
+EOF
+cat > "$FIXTURE/config/security.yml" <<'EOF'
+Security module sentinel
+EOF
+cp "$FIXTURE/config/application.yml" "$TEMP_DIR/application-before-cancel.yml"
+cp "$FIXTURE/config/tls.yml" "$TEMP_DIR/tls-before-setup.yml"
+cp "$FIXTURE/config/security.yml" "$TEMP_DIR/security-before-setup.yml"
+
+setup_input() {
+    local password=$1 replace=$2
+    printf 'n\nn\nn\n\n\n\n\n\n%s\n\n\n\n%s\n' "$password" "$replace"
+}
+
+if setup_input 'initial-secret' 'n' \
+        | PATH="$FIXTURE/bin:$PATH" bash "$FIXTURE/scripts/setup.sh" \
+            >"$TEMP_DIR/setup-cancel.log" 2>&1; then
+    :
+else
+    fail "Initial setup cancellation unexpectedly failed"
+fi
+assert_file_equals "$TEMP_DIR/application-before-cancel.yml" "$FIXTURE/config/application.yml"
+
+special_password="p'\$#:\\word"
+if setup_input "$special_password" 'y' \
+        | PATH="$FIXTURE/bin:$PATH" bash "$FIXTURE/scripts/setup.sh" \
+            >"$TEMP_DIR/setup-write.log" 2>&1; then
+    :
+else
+    fail "Initial setup with quoted password failed"
+fi
+grep -Fq "    password: 'p''\$#:\\word'" "$FIXTURE/config/application.yml" \
+    || fail "Password was not safely YAML-quoted"
+assert_file_equals "$TEMP_DIR/tls-before-setup.yml" "$FIXTURE/config/tls.yml"
+assert_file_equals "$TEMP_DIR/security-before-setup.yml" "$FIXTURE/config/security.yml"
+
+cat > "$FIXTURE/config/application.yml" <<'EOF'
+spring:
+  config:
+    import: optional:file:./config/database.yml , optional:file:./config/tls.yml
+EOF
+(
+    . "$FIXTURE/scripts/configuration-support.sh"
+    ensure_runtime_config_imports "$FIXTURE/config/application.yml" \
+        optional:file:./config/tls.yml optional:file:./config/mtls.yml
+    ensure_runtime_config_imports "$FIXTURE/config/application.yml" \
+        optional:file:./config/tls.yml optional:file:./config/mtls.yml
+)
+[[ "$(grep -o 'optional:file:./config/tls.yml' "$FIXTURE/config/application.yml" | wc -l | tr -d ' ')" == 1 ]] \
+    || fail "Existing import was duplicated"
+[[ "$(grep -o 'optional:file:./config/mtls.yml' "$FIXTURE/config/application.yml" | wc -l | tr -d ' ')" == 1 ]] \
+    || fail "Repeated import update was not idempotent"
+
+cat > "$FIXTURE/config/application.yml" <<'EOF'
+spring:
+  config:
+    import:
+      - optional:file:./config/database.yml
+EOF
+cp "$FIXTURE/config/application.yml" "$TEMP_DIR/malformed-before.yml"
+if (
+    . "$FIXTURE/scripts/configuration-support.sh"
+    ensure_runtime_config_imports "$FIXTURE/config/application.yml" \
+        optional:file:./config/tls.yml
+) >"$TEMP_DIR/malformed.log" 2>&1; then
+    fail "Malformed YAML import format was accepted"
+fi
+assert_file_equals "$TEMP_DIR/malformed-before.yml" "$FIXTURE/config/application.yml"
+
+cat > "$FIXTURE/bin/mv" <<'EOF'
+#!/usr/bin/env bash
+exit 1
+EOF
+chmod +x "$FIXTURE/bin/mv"
+printf 'original config\n' > "$TEMP_DIR/atomic-target.yml"
+printf 'replacement config\n' > "$TEMP_DIR/atomic-temp.yml"
+if (
+    export PATH="$FIXTURE/bin:$PATH"
+    . "$FIXTURE/scripts/configuration-support.sh"
+    commit_runtime_config "$TEMP_DIR/atomic-temp.yml" "$TEMP_DIR/atomic-target.yml"
+) >"$TEMP_DIR/write-failure.log" 2>&1; then
+    fail "Simulated atomic config write failure was accepted"
+fi
+[[ "$(cat "$TEMP_DIR/atomic-target.yml")" == 'original config' ]] \
+    || fail "Original configuration changed after failed write"
+[[ ! -e "$TEMP_DIR/atomic-temp.yml" ]] || fail "Temporary file was not cleaned after failed write"
+
+cat > "$FIXTURE/config/application.yml" <<'EOF'
+spring:
+  config:
+    import: optional:file:./config/database.yml,optional:file:./config/tls.yml,optional:file:./config/mtls.yml
+EOF
+cat > "$FIXTURE/config/database.yml" <<'EOF'
+Database module sentinel
+EOF
+cat > "$FIXTURE/config/tls.yml" <<'EOF'
+server:
+  ssl:
+    enabled: true
+    key-store: file:./config/test.p12
+EOF
+cat > "$FIXTURE/config/mtls.yml" <<'EOF'
+server:
+  ssl:
+    client-auth: need
+EOF
+cp "$FIXTURE/config/tls.yml" "$TEMP_DIR/tls-before-disable.yml"
+cp "$FIXTURE/config/mtls.yml" "$TEMP_DIR/mtls-before-disable.yml"
+cp "$FIXTURE/config/application.yml" "$TEMP_DIR/application-before-disable.yml"
+if printf 'y\nn\n' | bash "$FIXTURE/scripts/tls-setup.sh" \
+        >"$TEMP_DIR/tls-disable.log" 2>&1; then
+    fail "TLS was disabled while required mTLS remained configured"
+fi
+assert_file_equals "$TEMP_DIR/tls-before-disable.yml" "$FIXTURE/config/tls.yml"
+assert_file_equals "$TEMP_DIR/mtls-before-disable.yml" "$FIXTURE/config/mtls.yml"
+assert_file_equals "$TEMP_DIR/application-before-disable.yml" "$FIXTURE/config/application.yml"
+
+cat > "$FIXTURE/config/tls.yml" <<'EOF'
+server:
+  ssl:
+    enabled: false
+EOF
+cp "$FIXTURE/config/application.yml" "$TEMP_DIR/application-before-mtls.yml"
+cp "$FIXTURE/config/mtls.yml" "$TEMP_DIR/mtls-before-enable.yml"
+if printf 'y\ny\n' | bash "$FIXTURE/scripts/mtls-setup.sh" \
+        >"$TEMP_DIR/mtls-enable.log" 2>&1; then
+    fail "mTLS was enabled while TLS was disabled"
+fi
+assert_file_equals "$TEMP_DIR/mtls-before-enable.yml" "$FIXTURE/config/mtls.yml"
+assert_file_equals "$TEMP_DIR/application-before-mtls.yml" "$FIXTURE/config/application.yml"
+
+cat > "$FIXTURE/config/mtls.yml" <<'EOF'
+server:
+  ssl:
+    client-auth: none
+EOF
+cat > "$FIXTURE/config/tls.yml" <<'EOF'
+server:
+  ssl:
+    enabled: true
+    key-store: file:./config/test.p12
+EOF
+cp "$FIXTURE/config/application.yml" "$TEMP_DIR/application-before-valid-toggle.yml"
+cp "$FIXTURE/config/database.yml" "$TEMP_DIR/database-before-valid-toggle.yml"
+cp "$FIXTURE/config/security.yml" "$TEMP_DIR/security-before-valid-toggle.yml"
+if printf 'y\nn\n' | bash "$FIXTURE/scripts/tls-setup.sh" \
+        >"$TEMP_DIR/tls-valid-disable.log" 2>&1; then
+    :
+else
+    fail "TLS toggle to disabled failed with mTLS disabled"
+fi
+grep -Fq 'enabled: false' "$FIXTURE/config/tls.yml" \
+    || fail "TLS toggle did not write the disabled setting"
+assert_file_equals "$TEMP_DIR/application-before-valid-toggle.yml" "$FIXTURE/config/application.yml"
+assert_file_equals "$TEMP_DIR/database-before-valid-toggle.yml" "$FIXTURE/config/database.yml"
+assert_file_equals "$TEMP_DIR/security-before-valid-toggle.yml" "$FIXTURE/config/security.yml"
+
+printf '%s\n' "Setup script regression tests passed."

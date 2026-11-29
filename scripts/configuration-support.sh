@@ -7,6 +7,25 @@ validate_database_user() {
     }
 }
 
+ensure_runtime_config_target() {
+    local target=$1
+    if [[ -L "$target" || ( -e "$target" && ! -f "$target" ) ]]; then
+        printf 'Configuration target must be a regular, non-symlink file: %s\n' "$target" >&2
+        return 1
+    fi
+}
+
+commit_runtime_config() {
+    local temp_file=$1 target=$2
+    if ! ensure_runtime_config_target "$target" \
+            || ! chmod 600 "$temp_file" \
+            || ! mv "$temp_file" "$target"; then
+        rm -f "$temp_file"
+        printf 'Could not safely write configuration file: %s\n' "$target" >&2
+        return 1
+    fi
+}
+
 ensure_runtime_config_imports() {
     local application_config=$1
     shift
@@ -16,6 +35,7 @@ ensure_runtime_config_imports() {
         printf '%s\n' "Run 'make setup' or 'make install' before configuring runtime settings." >&2
         return 1
     fi
+    ensure_runtime_config_target "$application_config" || return 1
 
     for import_path in "$@"; do
         if ! awk -v wanted="$import_path" '
@@ -112,8 +132,7 @@ ensure_runtime_config_imports() {
         rm -f "$temp_file"
         return 1
     fi
-    chmod 600 "$temp_file"
-    mv "$temp_file" "$application_config"
+    commit_runtime_config "$temp_file" "$application_config"
 }
 
 read_setup_value() {

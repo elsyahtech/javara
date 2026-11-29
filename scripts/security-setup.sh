@@ -9,6 +9,7 @@ cd "$ROOT_DIR"
 
 SECURITY_CONFIG="config/security.yml"
 APPLICATION_CONFIG="config/application.yml"
+ensure_runtime_config_target "$SECURITY_CONFIG"
 
 read_value() {
     local prompt=$1 default_value=$2 value
@@ -237,8 +238,7 @@ app:
         action: ${security_change_action}
         lock-duration: ${security_change_lock_duration}
 EOF
-chmod 600 "$temp_file"
-mv "$temp_file" "$SECURITY_CONFIG"
+commit_runtime_config "$temp_file" "$SECURITY_CONFIG"
 
 printf '\n%s\n' "Security configuration saved to $SECURITY_CONFIG."
 printf '%s\n' "Restart the application for changes to take effect."

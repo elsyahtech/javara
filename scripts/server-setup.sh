@@ -9,6 +9,7 @@ cd "$ROOT_DIR"
 
 SERVER_CONFIG="config/server.yml"
 APPLICATION_CONFIG="config/application.yml"
+ensure_runtime_config_target "$SERVER_CONFIG"
 
 if [[ ! -f "$APPLICATION_CONFIG" ]]; then
     printf '%s\n' "Run 'make setup' or 'make install' before 'make server-setup'." >&2
@@ -61,8 +62,7 @@ server:
       forwarded:
         strategy: ${forwarded_strategy}
 EOF
-chmod 600 "$temp_file"
-mv "$temp_file" "$SERVER_CONFIG"
+commit_runtime_config "$temp_file" "$SERVER_CONFIG"
 
 printf '\n%s\n' "Server configuration saved to $SERVER_CONFIG."
 printf 'Forwarded-header strategy: %s\n' "$forwarded_strategy"

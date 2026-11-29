@@ -333,6 +333,7 @@ EOF
 fi
 
 mkdir -p config
+ensure_runtime_config_target "config/application.yml"
 if [[ -f config/application.yml ]]; then
     read -r -p "Replace existing config/application.yml? [y/N] " overwrite
     if [[ "$overwrite" != "y" && "$overwrite" != "Y" ]]; then
@@ -439,8 +440,7 @@ $(printf '%s\n' "$jwt_config")
 $(printf '%s\n' "$bootstrap_config")
 $(printf '%s\n' "$rate_limit_config")
 EOF
-chmod 600 "$temp_file"
-mv "$temp_file" config/application.yml
+commit_runtime_config "$temp_file" config/application.yml
 
 if [[ "$auth_api_enabled" == "true" ]]; then
     bash scripts/seed-password-policy-samples.sh

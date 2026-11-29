@@ -9,6 +9,7 @@ cd "$ROOT_DIR"
 
 DATABASE_CONFIG="config/database.yml"
 APPLICATION_CONFIG="config/application.yml"
+ensure_runtime_config_target "$DATABASE_CONFIG"
 
 validate_host() {
     [[ "$1" =~ ^[A-Za-z0-9.-]+$ ]] || {
@@ -130,8 +131,7 @@ spring:
       idle-timeout: ${idle_timeout_ms}
       max-lifetime: ${max_lifetime_ms}
 EOF
-chmod 600 "$temp_file"
-mv "$temp_file" "$DATABASE_CONFIG"
+commit_runtime_config "$temp_file" "$DATABASE_CONFIG"
 
 printf '\n%s\n' "Database configuration saved to $DATABASE_CONFIG."
 printf 'Pool size: maximum=%s, minimum-idle=%s\n' "$maximum_pool_size" "$minimum_idle"
