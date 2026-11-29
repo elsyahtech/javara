@@ -45,7 +45,7 @@ drivers need vendor-specific DDL while preserving the same model and behavior.
    format:
 
    ```text
-   V9__create_products.sql
+   V10__create_products.sql
    ```
 
    Use two underscores between the version and description. Keep the
@@ -62,9 +62,9 @@ local JAVARA checkout, copy it into the migration directory and then start the
 application:
 
 ```bash
-test ! -e src/main/resources/db/migration/V9__create_products.sql
+test ! -e src/main/resources/db/migration/V10__create_products.sql
 cp examples/postgres/products/V4__create_products.sql \
-  src/main/resources/db/migration/V9__create_products.sql
+  src/main/resources/db/migration/V10__create_products.sql
 make run
 ```
 
@@ -170,6 +170,13 @@ intended. To model a client application's own capabilities, add a reviewed
 permission to its database catalog and enforce that permission in the
 application endpoint; creating a role or permission string alone does not
 grant endpoint access.
+
+Use the role-management API for changes to active role assignments and active
+role permissions. Direct SQL is intended for provisioning unassigned sample
+roles or controlled migrations, not runtime authorization changes. If a
+migration changes permissions granted to an already-assigned role, increment
+`javara_tenants.authorization_revision` in the same transaction so cached
+authority snapshots cannot outlive the policy change.
 
 ## Safety rules for seed data
 

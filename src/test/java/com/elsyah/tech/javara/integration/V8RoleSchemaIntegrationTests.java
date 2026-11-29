@@ -70,6 +70,37 @@ class V8RoleSchemaIntegrationTests extends PostgresRedisTestSupport {
                                     + ".javara_user_roles WHERE role_key IN ('USER', 'ADMIN')",
                             Integer.class));
             assertEquals(
+                    2,
+                    jdbc.queryForObject(
+                            """
+                            SELECT COUNT(*)
+                            FROM information_schema.columns
+                            WHERE table_schema = ?
+                              AND column_name = 'authorization_revision'
+                              AND table_name IN ('javara_tenants', 'javara_tenant_memberships')
+                              AND is_nullable = 'NO'
+                              AND column_default = '0'
+                            """,
+                            Integer.class,
+                            schema));
+            assertEquals(
+                    2,
+                    jdbc.queryForObject(
+                            """
+                            SELECT COUNT(*)
+                            FROM pg_constraint constraint_definition
+                            JOIN pg_class table_definition
+                              ON table_definition.oid = constraint_definition.conrelid
+                            JOIN pg_namespace schema_definition
+                              ON schema_definition.oid = table_definition.relnamespace
+                            WHERE schema_definition.nspname = ?
+                              AND constraint_definition.contype = 'c'
+                              AND pg_get_constraintdef(constraint_definition.oid)
+                                  LIKE '%authorization_revision >= 0%'
+                            """,
+                            Integer.class,
+                            schema));
+            assertEquals(
                     7,
                     jdbc.queryForObject(
                             "SELECT COUNT(*) FROM " + qualifiedSchema
@@ -170,6 +201,47 @@ class V8RoleSchemaIntegrationTests extends PostgresRedisTestSupport {
                             WHERE role_definition.role_key = 'ACCOUNT_READER'
                             """.formatted(qualifiedSchema, qualifiedSchema),
                             Integer.class));
+        } finally {
+            jdbc.execute("DROP SCHEMA IF EXISTS " + qualifiedSchema + " CASCADE");
+        }
+    }
+
+    @Test
+    void v9CreatesIndexedRoleAuditEventTable() {
+        String schema = "role_audit_test_" + UUID.randomUUID().toString().replace("-", "");
+        String qualifiedSchema = "\"" + schema + "\"";
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+
+        try {
+            migrate(schema, "9");
+
+            assertEquals(
+                    9,
+                    jdbc.queryForObject(
+                            """
+                            SELECT COUNT(*)
+                            FROM information_schema.columns
+                            WHERE table_schema = ?
+                              AND table_name = 'javara_role_audit_events'
+                            """,
+                            Integer.class,
+                            schema));
+            assertEquals(
+                    4,
+                    jdbc.queryForObject(
+                            """
+                            SELECT COUNT(*)
+                            FROM pg_indexes
+                            WHERE schemaname = ?
+                              AND tablename = 'javara_role_audit_events'
+                            """,
+                            Integer.class,
+                            schema));
+            assertNull(
+                    jdbc.queryForObject(
+                            "SELECT to_regclass(?)",
+                            String.class,
+                            schema + ".role_audit_events"));
         } finally {
             jdbc.execute("DROP SCHEMA IF EXISTS " + qualifiedSchema + " CASCADE");
         }

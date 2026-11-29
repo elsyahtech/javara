@@ -119,7 +119,7 @@ and query adaptation; changing SQL column types alone is not sufficient.
 
 ## Fresh-install baseline
 
-The current PostgreSQL baseline is the ordered `V1` through `V8` migration set
+The current PostgreSQL baseline is the ordered `V1` through `V9` migration set
 under `src/main/resources/db/migration/`. It is designed to create this schema
 on a fresh database. These files are PostgreSQL-specific and do not make a
 database with an older Flyway history compatible with the new baseline.

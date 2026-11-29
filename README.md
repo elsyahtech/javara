@@ -287,7 +287,8 @@ src/main/resources/db/migration
 | `V5__add_admin_password_reset.sql` | Creates administrator password recovery and audit records |
 | `V6__track_compromised_password_hashes.sql` | Tracks invalidated credentials |
 | `V7__create_mfa_support.sql` | Creates MFA methods, password-bound challenges, and passkey storage |
-| `V8__create_tenant_and_role_foundation.sql` | Adds organization and database-backed role foundations |
+| `V8__create_tenant_and_role_foundation.sql` | Adds tenant/role foundations and authorization revisions |
+| `V9__create_role_audit_events.sql` | Records role definition and assignment changes for administrator review |
 
 JAVARA migrations do not insert demo users or other example business data.
 Flyway applies versioned files in this directory at application startup.

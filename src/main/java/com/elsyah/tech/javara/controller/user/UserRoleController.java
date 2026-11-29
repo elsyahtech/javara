@@ -62,8 +62,9 @@ public class UserRoleController {
     @PostMapping("/roles")
     @PreAuthorize("hasAuthority('roles:manage')")
     public ResponseEntity<ApiResponse<RoleResponse>> createRole(
-            @Valid @RequestBody RoleRequest request) {
-        RoleResponse role = userRoleService.createRole(request);
+            @Valid @RequestBody RoleRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+        RoleResponse role = userRoleService.createRole(request, actorUserId(jwt));
         return ResponseEntity.status(HttpStatus.CREATED).body(
                 ApiResponse.success(HttpStatus.CREATED, "Role created successfully", role));
     }
@@ -72,7 +73,8 @@ public class UserRoleController {
     @PreAuthorize("hasAuthority('roles:manage')")
     public ApiResponse<RoleResponse> updateRole(
             @PathVariable String roleKey,
-            @Valid @RequestBody RoleRequest request) {
+            @Valid @RequestBody RoleRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
         if (!roleKey.equals(request.key())) {
             throw new ApiException(
                     "Role key cannot be changed",
@@ -81,13 +83,15 @@ public class UserRoleController {
         return ApiResponse.success(
                 HttpStatus.OK,
                 "Role updated successfully",
-                userRoleService.updateRole(roleKey, request));
+                userRoleService.updateRole(roleKey, request, actorUserId(jwt)));
     }
 
     @DeleteMapping("/roles/{roleKey}")
     @PreAuthorize("hasAuthority('roles:manage')")
-    public ResponseEntity<Void> deleteRole(@PathVariable String roleKey) {
-        userRoleService.deleteRole(roleKey);
+    public ResponseEntity<Void> deleteRole(
+            @PathVariable String roleKey,
+            @AuthenticationPrincipal Jwt jwt) {
+        userRoleService.deleteRole(roleKey, actorUserId(jwt));
         return ResponseEntity.noContent().build();
     }
 
@@ -106,16 +110,22 @@ public class UserRoleController {
             @PathVariable UUID userId,
             @Valid @RequestBody UserRoleAssignmentRequest request,
             @AuthenticationPrincipal Jwt jwt) {
-        UUID actorUserId;
-        try {
-            actorUserId = UUID.fromString(jwt.getSubject());
-        } catch (IllegalArgumentException exception) {
-            throw new ApiException("User authentication is required", HttpStatus.UNAUTHORIZED);
-        }
+        UUID actorUserId = actorUserId(jwt);
         userRoleService.replaceUserRoles(userId, actorUserId, request.roles());
         return ApiResponse.success(
                 HttpStatus.OK,
                 "User roles updated successfully",
                 userRoleService.rolesForUser(userId));
+    }
+
+    private UUID actorUserId(Jwt jwt) {
+        if (jwt == null || jwt.getSubject() == null) {
+            throw new ApiException("User authentication is required", HttpStatus.UNAUTHORIZED);
+        }
+        try {
+            return UUID.fromString(jwt.getSubject());
+        } catch (IllegalArgumentException exception) {
+            throw new ApiException("User authentication is required", HttpStatus.UNAUTHORIZED);
+        }
     }
 }

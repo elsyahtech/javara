@@ -2,10 +2,12 @@ package com.elsyah.tech.javara.integration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -145,7 +147,7 @@ class SecurityAuthorizationIntegrationTests extends PostgresRedisTestSupport {
         }
         createdUserIds.clear();
         for (String roleKey : createdRoleKeys) {
-            userRoleService.deleteRole(roleKey);
+            userRoleService.deleteRole(roleKey, null);
         }
         createdRoleKeys.clear();
     }
@@ -253,6 +255,196 @@ class SecurityAuthorizationIntegrationTests extends PostgresRedisTestSupport {
         mockMvc.perform(get("/api/v1/users")
                         .header("Authorization", "Bearer " + readerToken))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void roleManagementEndpointsRequirePermissionAndPreserveBaselineUserRole() throws Exception {
+        UserEntity admin = createUser("role-api-admin-password", UserRole.ADMIN);
+        String adminToken = tokenFor(admin);
+        UserEntity ordinaryUser = createUser("role-api-user-password");
+        String userToken = tokenFor(ordinaryUser);
+        String readerRoleKey = "API_READER_" + UUID.randomUUID().toString()
+                .replace("-", "").substring(0, 10).toUpperCase();
+
+        mockMvc.perform(get("/api/v1/roles")
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/roles")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/v1/users/{userId}/roles", ordinaryUser.getId())
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0]").value("USER"));
+        mockMvc.perform(get("/api/v1/users/{userId}/roles", admin.getId())
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(put("/api/v1/users/{userId}/roles", ordinaryUser.getId())
+                        .header("Authorization", "Bearer " + userToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"roles\":[\"USER\"]}"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(post("/api/v1/roles")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "key": "%s",
+                                  "displayName": "API reader",
+                                  "description": "Read user accounts",
+                                  "permissions": ["users:read"]
+                                }
+                                """.formatted(readerRoleKey)))
+                .andExpect(status().isCreated());
+        createdRoleKeys.add(readerRoleKey);
+
+        mockMvc.perform(put("/api/v1/users/{userId}/roles", ordinaryUser.getId())
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"roles\":[\"" + readerRoleKey + "\"]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").value(org.hamcrest.Matchers.containsInAnyOrder(
+                        "USER", readerRoleKey)));
+        assertTrue(userRoleService.rolesForUser(ordinaryUser.getId()).contains("USER"));
+        mockMvc.perform(get("/api/v1/users")
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(put("/api/v1/users/{userId}/roles", admin.getId())
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"roles\":[\"USER\"]}"))
+                .andExpect(status().isConflict());
+
+        mockMvc.perform(put("/api/v1/roles/USER")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "key": "USER",
+                                  "displayName": "Changed user",
+                                  "description": "Should be rejected",
+                                  "permissions": ["auth:self"]
+                                }
+                                """))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void roleAuditIsAdminOnlyPaginatedAndCapturesBeforeAndAfterStates() throws Exception {
+        UserEntity admin = createUser("role-audit-admin-password", UserRole.ADMIN);
+        String adminToken = tokenFor(admin);
+        UserEntity target = createUser("role-audit-target-password");
+        String targetToken = tokenFor(target);
+        String roleKey = "AUDIT_READER_" + UUID.randomUUID().toString()
+                .replace("-", "").substring(0, 10).toUpperCase();
+        createdRoleKeys.add(roleKey);
+
+        mockMvc.perform(get("/api/v1/admin/role-audit")
+                        .header("Authorization", "Bearer " + targetToken))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/v1/admin/role-audit?page=0&size=1")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].eventType")
+                        .value("USER_ROLE_ASSIGNMENT_INITIALIZED"))
+                .andExpect(jsonPath("$.data[0].actorType").value("SYSTEM"))
+                .andExpect(jsonPath("$.data[0].actorUserId")
+                        .value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.data[0].targetUserId").value(target.getId().toString()))
+                .andExpect(jsonPath("$.size").value(1))
+                .andExpect(jsonPath("$.totalElements").isNumber())
+                .andExpect(jsonPath("$.hasNext").value(true));
+
+        String createRoleRequest = """
+                {
+                  "key": "%s",
+                  "displayName": "Audit reader",
+                  "description": "Role audit integration test",
+                  "permissions": ["users:read"]
+                }
+                """.formatted(roleKey);
+        mockMvc.perform(post("/api/v1/roles")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(createRoleRequest))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(put("/api/v1/users/{userId}/roles", target.getId())
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"roles\":[\"" + roleKey + "\"]}"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/v1/admin/role-audit?page=0&size=100")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].eventType")
+                        .value("USER_ROLE_ASSIGNMENT_REPLACED"))
+                .andExpect(jsonPath("$.data[0].actorType").value("USER"))
+                .andExpect(jsonPath("$.data[0].actorUserId").value(admin.getId().toString()))
+                .andExpect(jsonPath("$.data[0].targetUserId").value(target.getId().toString()))
+                .andExpect(jsonPath("$.data[0].beforeState")
+                        .value(org.hamcrest.Matchers.contains("USER")))
+                .andExpect(jsonPath("$.data[0].afterState")
+                        .value(org.hamcrest.Matchers.containsInAnyOrder("USER", roleKey)))
+                .andExpect(jsonPath("$.data[1].eventType").value("ROLE_CREATED"))
+                .andExpect(jsonPath("$.data[1].roleKey").value(roleKey));
+
+        String updateRoleRequest = """
+                {
+                  "key": "%s",
+                  "displayName": "Updated audit reader",
+                  "description": "Updated audit integration test",
+                  "permissions": ["users:read"]
+                }
+                """.formatted(roleKey);
+        mockMvc.perform(put("/api/v1/roles/{roleKey}", roleKey)
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(updateRoleRequest))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/v1/admin/role-audit?page=0&size=100")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].eventType").value("ROLE_UPDATED"))
+                .andExpect(jsonPath("$.data[0].actorUserId").value(admin.getId().toString()))
+                .andExpect(jsonPath("$.data[0].roleKey").value(roleKey))
+                .andExpect(jsonPath("$.data[0].beforeState.displayName").value("Audit reader"))
+                .andExpect(jsonPath("$.data[0].afterState.displayName")
+                        .value("Updated audit reader"));
+
+        mockMvc.perform(put("/api/v1/users/{userId}/roles", target.getId())
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"roles\":[\"USER\"]}"))
+                .andExpect(status().isOk());
+        mockMvc.perform(delete("/api/v1/roles/{roleKey}", roleKey)
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isNoContent());
+        createdRoleKeys.remove(roleKey);
+
+        mockMvc.perform(get("/api/v1/admin/role-audit?page=0&size=100")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].eventType").value("ROLE_DELETED"))
+                .andExpect(jsonPath("$.data[0].actorUserId").value(admin.getId().toString()))
+                .andExpect(jsonPath("$.data[0].roleKey").value(roleKey))
+                .andExpect(jsonPath("$.data[0].beforeState.key").value(roleKey))
+                .andExpect(jsonPath("$.data[0].afterState")
+                        .value(org.hamcrest.Matchers.nullValue()));
+
+        mockMvc.perform(get("/api/v1/admin/role-audit?page=-1")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/v1/admin/role-audit?size=101")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isBadRequest());
     }
 
     @Test

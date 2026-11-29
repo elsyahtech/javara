@@ -106,6 +106,7 @@ with the `roles:manage` permission:
 | `DELETE /api/v1/roles/{key}` | Delete an unassigned custom role |
 | `GET /api/v1/users/{id}/roles` | Read a user's roles |
 | `PUT /api/v1/users/{id}/roles` | Replace a user's role assignments |
+| `GET /api/v1/admin/role-audit` | Read paginated role and assignment audit events |
 
 Built-in `USER` and `ADMIN` roles cannot be changed or deleted. A user always
 retains the baseline `USER` assignment. Custom roles can use only permission
@@ -132,6 +133,15 @@ fails, JAVARA uses PostgreSQL; if PostgreSQL cannot provide the authoritative
 revision or role data, the request does not gain access from an old JWT claim.
 This cache fallback is separate from authentication rate limiting, which has
 its own Redis availability policy.
+
+At runtime, change role definitions and assignments through the authenticated
+role-management API so the authorization revision advances in the same
+transaction. Direct SQL edits to an assigned role's permissions, assignments,
+or membership while the application is running are unsupported because they
+can bypass revision advancement. Use the API for operational changes. A
+deployment migration that changes permissions granted to active roles must
+advance `javara_tenants.authorization_revision` in the same migration
+transaction; run migrations as a controlled deployment operation.
 
 If `resource-server` is disabled, the API filter chain does not validate bearer
 tokens and unmatched routes are public. Method-level `@PreAuthorize` checks

@@ -21,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 import com.elsyah.tech.javara.exception.ApiException;
 import com.elsyah.tech.javara.request.user.RoleRequest;
 import com.elsyah.tech.javara.response.user.RoleResponse;
+import com.elsyah.tech.javara.service.user.RoleAuditService.EventType;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
@@ -38,14 +39,17 @@ public class UserRoleService {
     private final JdbcTemplate jdbcTemplate;
     private final StringRedisTemplate redisTemplate;
     private final ObjectMapper objectMapper;
+    private final RoleAuditService roleAuditService;
 
     public UserRoleService(
             JdbcTemplate jdbcTemplate,
             StringRedisTemplate redisTemplate,
-            ObjectMapper objectMapper) {
+            ObjectMapper objectMapper,
+            RoleAuditService roleAuditService) {
         this.jdbcTemplate = jdbcTemplate;
         this.redisTemplate = redisTemplate;
         this.objectMapper = objectMapper;
+        this.roleAuditService = roleAuditService;
     }
 
     public List<RoleResponse> findAllRoles() {
@@ -94,7 +98,7 @@ public class UserRoleService {
     }
 
     @Transactional
-    public RoleResponse createRole(RoleRequest request) {
+    public RoleResponse createRole(RoleRequest request, UUID actorUserId) {
         lockDefaultTenant();
         if (roleExists(request.key())) {
             throw new ApiException("Role key already exists", HttpStatus.CONFLICT);
@@ -111,11 +115,19 @@ public class UserRoleService {
                 request.displayName(),
                 request.description());
         insertRolePermissions(roleId, request.permissions());
-        return findRole(request.key());
+        RoleResponse createdRole = findRole(request.key());
+        roleAuditService.record(
+                EventType.ROLE_CREATED,
+                actorUserId,
+                null,
+                createdRole.key(),
+                null,
+                createdRole);
+        return createdRole;
     }
 
     @Transactional
-    public RoleResponse updateRole(String roleKey, RoleRequest request) {
+    public RoleResponse updateRole(String roleKey, RoleRequest request, UUID actorUserId) {
         UUID defaultTenantId = lockDefaultTenant();
         RoleResponse current = findRole(roleKey);
         if (current.systemManaged()) {
@@ -142,12 +154,20 @@ public class UserRoleService {
         jdbcTemplate.update("DELETE FROM javara_user_role_details WHERE role_id = ?", roleId);
         insertRolePermissions(roleId, request.permissions());
         bumpTenantAuthorizationRevision(defaultTenantId);
-        return findRole(roleKey);
+        RoleResponse updatedRole = findRole(roleKey);
+        roleAuditService.record(
+                EventType.ROLE_UPDATED,
+                actorUserId,
+                null,
+                roleKey,
+                current,
+                updatedRole);
+        return updatedRole;
     }
 
     @Transactional
-    public void deleteRole(String roleKey) {
-        UUID defaultTenantId = lockDefaultTenant();
+    public void deleteRole(String roleKey, UUID actorUserId) {
+        lockDefaultTenant();
         RoleResponse role = findRole(roleKey);
         if (role.systemManaged()) {
             throw new ApiException("Built-in roles cannot be deleted", HttpStatus.CONFLICT);
@@ -175,6 +195,13 @@ public class UserRoleService {
                     "Assigned roles cannot be deleted; remove their user assignments first",
                     HttpStatus.CONFLICT);
         }
+        roleAuditService.record(
+                    EventType.ROLE_DELETED,
+                    actorUserId,
+                    null,
+                    roleKey,
+                    role,
+                    null);
     }
 
     @Transactional
@@ -201,6 +228,7 @@ public class UserRoleService {
         if (!membershipExists(targetUserId)) {
             throw new ApiException("User not found or has no active organization membership", HttpStatus.NOT_FOUND);
         }
+        List<String> rolesBefore = assignedRoleKeys(targetUserId, defaultTenantId);
 
         boolean grantsRoleManagement = rolesGrantPermission(normalizedKeys, ROLE_MANAGE_PERMISSION);
         if (targetUserId.equals(actorUserId) && !grantsRoleManagement) {
@@ -224,6 +252,13 @@ public class UserRoleService {
             insertRoleAssignment(targetUserId, defaultTenantId, actorUserId, roleKey);
         }
         bumpMembershipAuthorizationRevision(targetUserId);
+        roleAuditService.record(
+                EventType.USER_ROLE_ASSIGNMENT_REPLACED,
+                actorUserId,
+                targetUserId,
+                null,
+                rolesBefore,
+                normalizedKeys);
     }
 
     @Transactional
@@ -245,6 +280,13 @@ public class UserRoleService {
         for (String roleKey : normalizedKeys) {
             insertRoleAssignment(userId, defaultTenantId, null, roleKey);
         }
+        roleAuditService.record(
+                EventType.USER_ROLE_ASSIGNMENT_INITIALIZED,
+                null,
+                userId,
+                null,
+                null,
+                normalizedKeys);
     }
 
     public List<String> rolesForUser(UUID userId) {
@@ -482,6 +524,20 @@ public class UserRoleService {
                 tenantId,
                 roleId,
                 actorUserId);
+    }
+
+    private List<String> assignedRoleKeys(UUID userId, UUID tenantId) {
+        return jdbcTemplate.queryForList(
+                """
+                SELECT role.role_key
+                FROM javara_user_role_assignments assignment
+                JOIN javara_user_roles role ON role.id = assignment.role_id
+                WHERE assignment.user_id = ? AND assignment.tenant_id = ?
+                ORDER BY role.role_key
+                """,
+                String.class,
+                userId,
+                tenantId);
     }
 
     private void validatePermissions(List<String> permissionKeys) {

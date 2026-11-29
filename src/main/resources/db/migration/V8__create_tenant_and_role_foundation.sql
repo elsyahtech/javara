@@ -4,6 +4,8 @@ CREATE TABLE javara_tenants (
     display_name VARCHAR(120) NOT NULL,
     status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE'
         CHECK (status IN ('ACTIVE', 'SUSPENDED')),
+    authorization_revision BIGINT NOT NULL DEFAULT 0
+        CHECK (authorization_revision >= 0),
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -22,6 +24,8 @@ CREATE TABLE javara_tenant_memberships (
     tenant_id UUID NOT NULL REFERENCES javara_tenants(id) ON DELETE CASCADE,
     status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE'
         CHECK (status IN ('ACTIVE', 'SUSPENDED')),
+    authorization_revision BIGINT NOT NULL DEFAULT 0
+        CHECK (authorization_revision >= 0),
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (user_id, tenant_id)
 );

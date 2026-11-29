@@ -162,6 +162,7 @@ For browser cookies and CSRF, see the
 | `POST /api/v1/auth/sessions/{sessionId}/terminate` | Same USER | Requires current password; terminates the selected session |
 | `POST /api/v1/auth/sessions/terminate-all` | Same USER | Requires current password; terminates all sessions |
 | `POST /api/v1/admin/users/{userId}/sessions/terminate` | ADMIN | Requires the administrator's current password; terminates the target user's sessions |
+| `GET /api/v1/admin/role-audit?page=0&size=20` | `roles:manage` permission | Reads paginated role definition and assignment audit events |
 | `GET /api/v1/auth/csrf` | Public in cookie mode | Gets a CSRF token; not found in Bearer mode |
 | `GET /api/v1/users?page=0&size=20` | `users:read` permission | Lists users; built-in ADMIN has this permission by default |
 | `POST /api/v1/users` | `users:manage` permission | Creates a USER; built-in ADMIN has this permission by default |
@@ -198,6 +199,106 @@ authentication rate limiting, not for role lookup or authorization. In the
 current `SINGLE` tenancy mode, roles are associated with the internal default
 organization. `SHARED` multi-organization runtime is not yet supported; see
 the [tenant and role security model](../security/assessment/tenant-model.md).
+
+### Create and assign a custom role
+
+The following example uses Bearer tokens. Keep tokens in environment
+variables and do not paste them into documentation, shell history, or support
+messages. In cookie transport mode, send the authenticated cookies and the
+required CSRF token instead.
+
+For a local installation, set the base URL and provide these values from your
+local API client:
+
+```bash
+export BASE_URL=http://localhost:8080
+# Set ADMIN_TOKEN, USER_ID, and USER_ACCESS_TOKEN in your local client.
+```
+
+First, an administrator can inspect the permissions that are currently
+enforced by the API:
+
+```bash
+curl -sS "$BASE_URL/api/v1/roles/permissions" \
+  -H "Authorization: Bearer $ADMIN_TOKEN"
+```
+
+Create a role with the existing `users:read` permission:
+
+```bash
+curl -sS -X POST "$BASE_URL/api/v1/roles" \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "key": "LOCAL_ACCOUNT_READER",
+    "displayName": "Local account reader",
+    "description": "May read user accounts",
+    "permissions": ["users:read"]
+  }'
+```
+
+The endpoint returns `201 Created`. Assign it to a test user; JAVARA retains
+the baseline `USER` role even when it is omitted from the request:
+
+```bash
+curl -sS -X PUT "$BASE_URL/api/v1/users/$USER_ID/roles" \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"roles":["LOCAL_ACCOUNT_READER"]}'
+```
+
+The response contains both `USER` and `LOCAL_ACCOUNT_READER`. With an
+already-issued access token for that user, `GET /api/v1/users` should now
+return `200`. Remove the custom permission by replacing the assignments with
+the baseline role, then retry with that same access token:
+
+```bash
+curl -sS -X PUT "$BASE_URL/api/v1/users/$USER_ID/roles" \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"roles":["USER"]}'
+
+curl -i "$BASE_URL/api/v1/users" \
+  -H "Authorization: Bearer $USER_ACCESS_TOKEN"
+```
+
+After revocation, the final request should return `403 Forbidden`, without
+refreshing or signing in again. This demonstrates that current authorization
+comes from PostgreSQL and its revision-matched cache, not a role claim frozen
+in the JWT. Perform this check with a disposable development user.
+
+### Review role audit events
+
+Users with `roles:manage` can read paginated role audit events. The endpoint
+records role creation, update, and deletion, assignment replacement, and
+system-created initial role assignments. Use `page` (zero-based) and `size`
+(1-100); results are newest first:
+
+```bash
+curl -sS "$BASE_URL/api/v1/admin/role-audit?page=0&size=20" \
+  -H "Authorization: Bearer $ADMIN_TOKEN"
+```
+
+Each event includes `eventType`, `actorType`, `actorUserId`, `targetUserId`,
+`roleKey`, `beforeState`, `afterState`, and `occurredAt`. Initial assignments
+use `actorType: "SYSTEM"` with a null `actorUserId`; changes requested by an
+authenticated user include that user's ID. Role snapshots and assignment
+snapshots are structured JSON; a missing before/after state is `null`.
+Pagination metadata (`page`, `size`, `totalElements`, `totalPages`, `hasNext`,
+and `hasPrevious`) is returned alongside `data`.
+
+The application only exposes event creation as part of the role/assignment
+transactions and provides no update or delete API for audit records. No
+automatic retention or purge policy is configured; database retention and
+backup policies apply.
+
+`401 Unauthorized` means the request did not have an accepted authenticated
+session (for example, a missing, expired, or revoked token). `403 Forbidden`
+means the caller authenticated but lacks the required permission. Therefore,
+an ADMIN request to `GET /api/v1/users/{id}` should return `200` for an
+existing user while the ADMIN token/session is valid; if it returns `401`,
+check which access token or cookie the client actually sent and whether that
+session is still active.
 
 ### MFA login and enrollment
 

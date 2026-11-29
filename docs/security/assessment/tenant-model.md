@@ -48,6 +48,8 @@ Role management is available when the built-in authentication API is enabled:
 - `POST /api/v1/roles`, `PUT /api/v1/roles/{key}`, and
   `DELETE /api/v1/roles/{key}`
 - `GET /api/v1/users/{id}/roles` and `PUT /api/v1/users/{id}/roles`
+- `GET /api/v1/admin/role-audit` reads paginated role-definition and role-assignment
+  audit events for callers with `roles:manage`.
 
 Role creation, changes, deletion, and assignment require the
 `roles:manage` permission. Built-in roles and the final role manager are
