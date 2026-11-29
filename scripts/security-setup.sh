@@ -4,9 +4,11 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
+# shellcheck source=scripts/configuration-support.sh
+. "$ROOT_DIR/scripts/configuration-support.sh"
+
 SECURITY_CONFIG="config/security.yml"
 APPLICATION_CONFIG="config/application.yml"
-SECURITY_CONFIG_IMPORT="optional:file:./config/security.yml"
 
 read_value() {
     local prompt=$1 default_value=$2 value
@@ -68,76 +70,6 @@ validate_action() {
         printf '%s\n' "Action must be NOTIFY, TEMPORARY_LOCK, or LOCK_AND_NOTIFY." >&2
         exit 1
     }
-}
-
-ensure_security_config_import() {
-    local temp_file spring_config_exists
-    if grep -Fq "$SECURITY_CONFIG_IMPORT" "$APPLICATION_CONFIG"; then
-        return
-    fi
-
-    if awk '
-        /^spring:[[:space:]]*(#.*)?$/ { in_spring = 1; next }
-        in_spring && /^[^[:space:]#]/ { in_spring = 0 }
-        in_spring && /^  config:[[:space:]]*(#.*)?$/ { found = 1 }
-        END { exit !found }
-    ' "$APPLICATION_CONFIG"; then
-        spring_config_exists=true
-    else
-        spring_config_exists=false
-    fi
-
-    if awk '
-        /^spring:[[:space:]]*(#.*)?$/ { in_spring = 1; next }
-        in_spring && /^[^[:space:]#]/ { in_spring = 0 }
-        in_spring && /^  config:.*\{/ { found = 1 }
-        END { exit !found }
-    ' "$APPLICATION_CONFIG"; then
-        printf '%s\n' \
-            "spring.config uses inline YAML and cannot be safely updated automatically." \
-            "Add $SECURITY_CONFIG_IMPORT to spring.config.import, then run make security-setup again." >&2
-        exit 1
-    fi
-
-    if awk '
-        /^spring:[[:space:]]*(#.*)?$/ { in_spring = 1; next }
-        in_spring && /^[^[:space:]#]/ { in_spring = 0 }
-        in_spring && /^  config:[[:space:]]*(#.*)?$/ { in_config = 1; next }
-        in_spring && in_config && /^  [^[:space:]#]/ { in_config = 0 }
-        in_spring && in_config && /^    import:/ { found = 1 }
-        END { exit !found }
-    ' "$APPLICATION_CONFIG"; then
-        printf '%s\n' \
-            "spring.config.import is already configured without the JAVARA security file." \
-            "Add $SECURITY_CONFIG_IMPORT to that import list, then run make security-setup again." >&2
-        exit 1
-    fi
-
-    temp_file="$(mktemp config/application.yml.XXXXXX)"
-    if [[ "$spring_config_exists" == true ]]; then
-        awk -v import="$SECURITY_CONFIG_IMPORT" '
-            /^spring:[[:space:]]*(#.*)?$/ { in_spring = 1 }
-            in_spring && /^[^[:space:]#]/ { in_spring = 0 }
-            in_spring && /^  config:[[:space:]]*(#.*)?$/ {
-                print
-                print "    import: " import
-                next
-            }
-            { print }
-        ' "$APPLICATION_CONFIG" > "$temp_file"
-    else
-        awk -v import="$SECURITY_CONFIG_IMPORT" '
-            /^spring:[[:space:]]*(#.*)?$/ {
-                print
-                print "  config:"
-                print "    import: " import
-                next
-            }
-            { print }
-        ' "$APPLICATION_CONFIG" > "$temp_file"
-    fi
-    chmod 600 "$temp_file"
-    mv "$temp_file" "$APPLICATION_CONFIG"
 }
 
 if [[ ! -f "$APPLICATION_CONFIG" ]]; then
@@ -266,7 +198,8 @@ if [[ "$confirm" != "y" && "$confirm" != "Y" ]]; then
     exit 0
 fi
 
-ensure_security_config_import
+ensure_runtime_config_imports "$APPLICATION_CONFIG" \
+    optional:file:./config/security.yml
 
 mkdir -p config
 temp_file="$(mktemp config/security.yml.XXXXXX)"
