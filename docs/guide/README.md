@@ -11,7 +11,8 @@ create temporary development services with Docker.
 2. [Shared-mode tenant onboarding](shared-tenant-onboarding.md) — create the
    first tenant, accept its invitation, and understand tenant/platform roles.
 3. [Configuration](configuration.md) — adjust credentials, token transport,
-   CORS, rate limits, and proxy settings for your environment.
+   CORS, rate limits, and reverse-proxy forwarded-header handling with
+   `make server-setup`.
 4. [Database migrations and seed data](database-migrations-and-seeding.md) —
    add schema changes and optional development examples safely.
 5. [Service-to-service authentication](service-authentication.md) — provision

@@ -356,7 +356,7 @@ server:
     min-response-size: 1KB
 spring:
   config:
-    import: optional:file:./config/security.yml,optional:file:./config/database.yml,optional:file:./config/tls.yml,optional:file:./config/mtls.yml
+    import: optional:file:./config/security.yml,optional:file:./config/database.yml,optional:file:./config/tls.yml,optional:file:./config/mtls.yml,optional:file:./config/server.yml
   profiles:
     active: local
 $(printf '%s\n' "$spring_mail_config")

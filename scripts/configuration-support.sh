@@ -69,9 +69,9 @@ ensure_runtime_config_imports() {
             }
             return value
         }
-        /^spring:[[:space:]]*(#.*)?$/ { in_spring = 1; next }
+        /^spring:[[:space:]]*(#.*)?$/ { in_spring = 1; print; next }
         in_spring && /^[^[:space:]#]/ { in_spring = 0 }
-        in_spring && /^  config:[[:space:]]*(#.*)?$/ { in_config = 1; next }
+        in_spring && /^  config:[[:space:]]*(#.*)?$/ { in_config = 1; print; next }
         in_spring && in_config && /^  [^[:space:]#]/ { in_config = 0 }
         in_spring && in_config && /^    import:[[:space:]]*/ {
             value = substr($0, index($0, ":") + 1)

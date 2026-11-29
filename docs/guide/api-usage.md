@@ -205,10 +205,16 @@ Users can list their active sessions with `GET /api/v1/auth/sessions`. The
 session termination endpoints require the user's current password; terminating
 all sessions also invalidates the session used to make the request.
 Session termination endpoints are limited to five requests per 15 minutes per
-client address by default. When deployed behind a proxy, configure trusted
-client-address handling in the servlet container so unrelated users are not
-grouped under the proxy address; do not trust arbitrary forwarded headers. The
-policy is configurable under `app.middleware.rate-limit.session-reauth`.
+server-resolved client address by default (the direct network peer). Behind a
+reverse proxy, requests share the proxy's address unless forwarded-header
+handling is explicitly enabled. Run `make server-setup` to enable it; this
+configures Spring to honor forwarded headers but does not verify the proxy
+identity or enforce a trusted-proxy allowlist. Enable it only when the
+application port is private to the proxy and the proxy removes client-supplied
+forwarding headers and writes canonical values. See the
+[proxy configuration guide](configuration.md#reverse-proxies-and-client-ips).
+The policy is configurable under
+`app.middleware.rate-limit.session-reauth`.
 
 For browser cookies and CSRF, see the
 [cookie authentication tutorial](../tutorial/browser-cookie-authentication.md).

@@ -96,8 +96,11 @@ in deployment YAML. Review these settings against support and availability
 requirements: account locks can be abused for denial of service, especially if
 configured for new-source or security-change events. Source detection compares
 only the latest successful network address and is not device identification.
-Configure trusted proxy handling before using source detection behind a proxy,
-and verify SMTP alert delivery in the target environment.
+Run `make server-setup` before using source detection behind a proxy. Proxy
+mode only makes Spring honor forwarded headers; it does not authenticate the
+proxy or enforce a trusted-proxy allowlist. Keep the application port private
+to the proxy and configure the proxy to overwrite client-supplied forwarding
+headers. Verify SMTP alert delivery in the target environment.
 
 ### Password policy datasets
 
@@ -179,9 +182,10 @@ password.
 
 - Serve traffic over HTTPS.
 - Keep `server.request.header.forwarded.strategy: none` for direct
-  connections. Set it to `framework` only behind a trusted proxy that
-  overwrites client-supplied forwarding headers, and block public access to
-  the application port.
+  connections. Use `make server-setup` to select `framework` only when the
+  application is private to a proxy that overwrites client-supplied forwarding
+  headers; JAVARA does not validate the proxy identity or enforce a trusted
+  proxy allowlist.
 - Test that changing `X-Forwarded-For` cannot bypass rate limits at the edge
   proxy, not only in application-level tests.
 - Keep Redis available before starting JAVARA. It is a required service even

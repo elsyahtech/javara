@@ -1,4 +1,4 @@
-.PHONY: install setup tenant-setup db-setup tls-setup mtls-setup security-setup run test build db-up db-down db-reset psql backup-setup backup-run backup-disable
+.PHONY: install setup tenant-setup server-setup db-setup tls-setup mtls-setup security-setup run test build db-up db-down db-reset psql backup-setup backup-run backup-disable
 
 install:
 	bash scripts/install.sh
@@ -9,6 +9,9 @@ setup:
 
 tenant-setup:
 	bash scripts/tenant-setup.sh
+
+server-setup:
+	bash scripts/server-setup.sh
 
 db-setup:
 	bash scripts/database-setup.sh

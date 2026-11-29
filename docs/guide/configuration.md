@@ -534,8 +534,9 @@ app:
         key-prefix: javara:local:refresh
 ```
 
-The counters use the client IP and a fixed time window. Use distinct key
-prefixes for environments sharing Redis. Exceeded limits return `429` with a
+The counters use the network address resolved for the request (the direct
+network peer by default) and a fixed time window. Use distinct key prefixes
+for environments sharing Redis. Exceeded limits return `429` with a
 `Retry-After` header. When any auth limiter is enabled, JAVARA checks Redis
 connectivity and performs a rate-limit operation before accepting requests.
 If Redis becomes unavailable after startup, a limited request returns `503`;
@@ -613,10 +614,11 @@ source is compared.
 
 Treat lockout settings as a risk decision: locking on a new source or security
 change can block legitimate users and can be abused to deny service. Configure
-trusted proxy handling before relying on client addresses behind a proxy; with
-the default forwarded-header strategy, the direct peer address is used. SMTP
-must be configured for email alerts. The user lock expires automatically;
-the application does not permanently deactivate the account.
+proxy handling with `make server-setup` before relying on client addresses
+behind a proxy; with the default forwarded-header strategy, the direct peer
+address is used. SMTP must be configured for email alerts. The user lock
+expires automatically; the application does not permanently deactivate the
+account.
 
 ## TLS and mutual TLS
 
@@ -666,6 +668,18 @@ On Spring Boot 4.2, configure forwarded headers with
 `server.request.header.forwarded.strategy`. The older
 `server.forward-headers-strategy` property is deprecated.
 
+Run `make server-setup` to choose direct or proxy mode. The command writes
+`config/server.yml` and adds it as an optional import to
+`config/application.yml`; both files are local and excluded from Git. Run
+`make setup` or `make install` first. Choose `direct` to ignore forwarded
+headers; this is the default. Choose `proxy` to enable framework handling; the
+wizard shows a warning and asks for confirmation. Declining leaves the
+configuration unchanged. Re-running the command asks before replacing
+`config/server.yml`, so you can switch modes deliberately. The environment
+variable `SERVER_REQUEST_HEADER_FORWARDED_STRATEGY`, when set, overrides the
+YAML value. This command configures forwarded-header handling only; it does
+not create a proxy, change the server bind address, or restrict network access.
+
 The generated local configuration binds the API to loopback and does not
 trust forwarded headers:
 
@@ -682,8 +696,8 @@ the safe default for a directly exposed application. If a reverse proxy is in
 front, requests will share the proxy's address until proxy handling is
 explicitly enabled.
 
-Set the following only when the application is reachable exclusively through
-a trusted reverse proxy or load balancer:
+Choose proxy mode only when the application is reachable exclusively through
+a reverse proxy or load balancer that you control:
 
 ```yaml
 server:
@@ -700,9 +714,14 @@ SERVER_REQUEST_HEADER_FORWARDED_STRATEGY=framework
 ```
 
 `framework` makes Spring honor forwarded headers; it does not verify which
-proxy sent them. Restrict network access to the application port so only the
-proxy can connect, and configure the public-facing proxy to discard
+proxy sent them. `make server-setup` displays this warning and asks for
+confirmation before enabling proxy mode. Keep the application port private so
+only the proxy can connect, and configure the public-facing proxy to discard
 client-supplied forwarding headers and write canonical ones.
+JAVARA does not configure a trusted-proxy IP/CIDR allowlist; the deployment
+owner chooses and maintains these network controls. If the application is
+reachable directly, a client can supply those headers and influence the
+forwarded request information Spring uses.
 
 ### Nginx at the public edge
 
@@ -742,7 +761,8 @@ entryPoints:
 ```
 
 Do not set `insecure: true`. Keep JAVARA's backend port private so clients
-cannot bypass Traefik and send their own headers directly.
+cannot bypass Traefik and send their own headers directly. `trustedIPs` is a
+Traefik-side control; JAVARA itself does not validate proxy source addresses.
 
 ## Browser CORS and cookies
 

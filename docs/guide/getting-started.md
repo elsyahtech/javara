@@ -127,7 +127,10 @@ This configures the PostgreSQL connection and pool in
 configure TLS first and then run `make mtls-setup`. These commands write
 separate ignored configuration files and do not replace the rest of the
 runtime settings. When HTTPS terminates at a reverse proxy, application TLS
-can remain disabled.
+can remain disabled. If JAVARA is behind that proxy, run `make server-setup`
+to opt in to forwarded-header handling; direct mode remains the secure
+default. Proxy mode does not validate the proxy's identity, so follow the
+[proxy network requirements](configuration.md#reverse-proxies-and-client-ips).
 
 `make setup` only writes local runtime configuration; it does not reset the
 database or apply migrations. Flyway creates the schema when `make run` starts
@@ -198,6 +201,7 @@ Never point tests at a database containing data you need.
 |---|---|
 | `make install` | Install/check local prerequisites and start local services |
 | `make setup` | Create the initial runtime configuration and select modules |
+| `make server-setup` | Choose direct or reverse-proxy forwarded-header handling |
 | `make db-setup` | Configure PostgreSQL connection and HikariCP pool settings |
 | `make tls-setup` | Configure application-terminated HTTPS or leave it disabled |
 | `make mtls-setup` | Require trusted client certificates for inbound HTTPS |

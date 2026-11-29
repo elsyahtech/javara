@@ -117,7 +117,8 @@ These items are intentionally not represented as implemented in this guide.
 
 ```text
 config/
-└── application.yml   # Local runtime configuration created by make setup/install
+├── application.yml   # Local runtime configuration created by make setup/install
+└── server.yml        # Optional forwarded-header configuration from make server-setup
 src/
 ├── main/
 │   ├── java/com/elsyah/tech/javara/
@@ -207,6 +208,11 @@ configures suspicious-authentication detection and response in
 The file is imported by `config/application.yml`, excluded from Git, and
 written with restricted file permissions. See the [security configuration
 guide](docs/guide/configuration.md#suspicious-authentication-and-temporary-account-locks).
+
+Use `make server-setup` to choose direct or reverse-proxy forwarded-header
+handling. Direct mode is the secure default; proxy mode honors forwarded
+headers and requires the operator to secure the proxy-to-application boundary.
+See the [reverse proxy configuration guide](docs/guide/configuration.md#reverse-proxies-and-client-ips).
 
 The setup check confirms that the host and port are reachable; the application verifies database and Redis credentials when it starts.
 
@@ -483,7 +489,7 @@ The initial ADMIN is created from `app.security.bootstrap-admin.email` and `.pas
 
 Invalid credentials and inactive accounts return the same `401 Unauthorized` message. If a stored password uses an older supported format, it is upgraded to the configured algorithm after successful login.
 
-Too many login requests from one client IP return `429 Too Many Requests` with a `Retry-After` header. Redis is required at startup even when all authentication limiters are disabled. JAVARA verifies Redis connectivity before accepting requests and also verifies the rate-limit operation when a limiter is enabled. If Redis becomes unavailable later, limited requests fail closed with `503 Service Unavailable`.
+Too many login requests from one server-resolved network address return `429 Too Many Requests` with a `Retry-After` header. By default, that address is the direct network peer. For reverse-proxy deployments, use `make server-setup` to opt in to forwarded-header handling and follow the proxy trust requirements in the [configuration guide](docs/guide/configuration.md#reverse-proxies-and-client-ips). Redis is required at startup even when all authentication limiters are disabled. JAVARA verifies Redis connectivity before accepting requests and also verifies the rate-limit operation when a limiter is enabled. If Redis becomes unavailable later, limited requests fail closed with `503 Service Unavailable`.
 
 ### Find All Users
 
@@ -703,9 +709,9 @@ Legacy formats remain verifiable for compatibility, but:
 
 ## Redis Authentication Rate Limiting
 
-The login, registration, and refresh endpoints use independent Redis fixed-window counters per client IP. Redis stores only short-lived counters; PostgreSQL remains the source of truth for application data. The limiter runs before request validation and password hashing, so malformed requests also count toward the limit.
+The login, registration, and refresh endpoints use independent Redis fixed-window counters per server-resolved client address (the direct network peer by default). Redis stores only short-lived counters; PostgreSQL remains the source of truth for application data. The limiter runs before request validation and password hashing, so malformed requests also count toward the limit.
 
-Defaults allow 10 login requests per IP per minute, 5 registrations per IP per hour, and 30 refresh requests per IP per minute. Configure each policy independently:
+Defaults allow 10 login requests per address per minute, 5 registrations per address per hour, and 30 refresh requests per address per minute. Configure each policy independently:
 
 ```yaml
 app:
@@ -729,7 +735,7 @@ app:
 
 Each endpoint accepts `enabled`, `max-requests`, `window`, and `key-prefix`. Spring environment variable equivalents use the `APP_MIDDLEWARE_RATE_LIMIT_<LOGIN|REGISTER|REFRESH>_` prefix, for example `APP_MIDDLEWARE_RATE_LIMIT_REGISTER_MAX_REQUESTS`. Use distinct key prefixes for environments sharing a Redis server. Redis connection settings use Spring Boot's `SPRING_DATA_REDIS_HOST`, `SPRING_DATA_REDIS_PORT`, `SPRING_DATA_REDIS_USERNAME`, and `SPRING_DATA_REDIS_PASSWORD` properties.
 
-The counter increment and expiration are performed atomically in Redis. Redis is a required application dependency: startup verifies it is reachable before the application accepts requests, regardless of whether authentication limiters are enabled. When a limiter is enabled, startup also verifies the rate-limit operation. If Redis becomes unavailable after startup, affected requests return `503` rather than bypassing the limiter. The generated configuration uses `server.request.header.forwarded.strategy: none`, so limits use the direct network peer and client-supplied forwarding headers are ignored. Set it to `framework` only when the application is reachable exclusively through a trusted reverse proxy/load balancer that removes incoming forwarding headers and writes canonical ones. Spring does not validate the proxy identity itself; keep the application port private. The setup scripts bind the local app to loopback. See the [proxy configuration guide](docs/guide/configuration.md#reverse-proxies-and-client-ips) for Nginx and Traefik examples. Exceeded limits return `429` with `Retry-After`.
+The counter increment and expiration are performed atomically in Redis. Redis is a required application dependency: startup verifies it is reachable before the application accepts requests, regardless of whether authentication limiters are enabled. When a limiter is enabled, startup also verifies the rate-limit operation. If Redis becomes unavailable after startup, affected requests return `503` rather than bypassing the limiter. The generated configuration uses `server.request.header.forwarded.strategy: none`, so limits use the direct network peer and client-supplied forwarding headers are ignored. Run `make server-setup` to opt in to `framework` handling behind a reverse proxy. This makes Spring honor forwarded headers; it does not verify the proxy identity or enforce a trusted-proxy allowlist. Only enable it when the application port is private to the proxy and the proxy removes client-supplied forwarding headers and writes canonical values. The setup scripts bind the local app to loopback. See the [proxy configuration guide](docs/guide/configuration.md#reverse-proxies-and-client-ips) for Nginx and Traefik examples. Exceeded limits return `429` with `Retry-After`.
 
 ## Concurrency and Data Safety
 
@@ -897,7 +903,7 @@ registration policy.
 ## Known Limitations
 
 - Access-token revocation depends on a database-backed session check on protected requests; its production load and database-outage behavior have not been load-tested.
-- Authentication rate limiting uses fixed windows keyed by the proxy-resolved client IP and, in `SHARED` mode, the active tenant.
+- Authentication rate limiting uses fixed windows keyed by the server-resolved client address (the direct peer by default; proxy-forwarded only when enabled) and, in `SHARED` mode, the active tenant.
 - The application returns `503` for limited authentication requests if Redis becomes unavailable after startup; Redis is required at startup in every configuration.
 - Create ignores `request.isActive()` and always creates an active user.
 - Concurrent HTTP behavior should also be tested through MockMvc or a running HTTP server.
