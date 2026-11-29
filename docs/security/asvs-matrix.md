@@ -264,7 +264,7 @@ It is not endorsed by OWASP.
 | `v5.0.0-V6.3.2` | L1 | Pending | Not assessed |  |  |
 | `v5.0.0-V6.3.3` | L2 | In scope | Fail | [AUTH-05](assessment/authentication-session-review.md#auth-05) | Local Email OTP enrollment/login and session revocation manually verified; verify production WebAuthn policy, authenticators, and phishing resistance. |
 | `v5.0.0-V6.3.4` | L2 | Pending | Not assessed |  |  |
-| `v5.0.0-V6.3.5` | L3 | In scope | Pending | [AUTH-06](assessment/authentication-session-review.md#auth-06) | Local retest confirms generic failures, lock-alert emails, rejection during an active lock, and recovery after 15 minutes. A local unit test verifies A-A-B source-change decision logic; security-change notifications, staging client-address/proxy behavior, and requirement review remain. |
+| `v5.0.0-V6.3.5` | L3 | In scope | Pending | [AUTH-06](assessment/authentication-session-review.md#auth-06) | Failed-authentication thresholds now trigger a bounded risk window and MFA/email step-up rather than an unauthenticated hard account lock. Retest this behavior, source/security-change notifications, staging client-address/proxy handling, and the complete requirement. |
 | `v5.0.0-V6.3.6` | L3 | Pending | Not assessed |  |  |
 | `v5.0.0-V6.3.7` | L3 | In scope | Pending | [AUTH-07](assessment/authentication-session-review.md#auth-07) | Email notifications implemented; verify all event delivery and failure/retry handling. |
 | `v5.0.0-V6.3.8` | L3 | In scope | Pending | [AUTH-08](assessment/authentication-session-review.md#auth-08) | Registration returns the same generic response for new and existing addresses; automated checks and local retest pass. Complete requirement review, including timing considerations, remains. |

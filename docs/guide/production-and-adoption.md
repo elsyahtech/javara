@@ -17,8 +17,8 @@ your product before using real accounts or sensitive data.
 - Redis-based per-IP limits for login, registration, and refresh
 - SMTP email verification for public registrations and security notifications
 - Optional email OTP and WebAuthn passkey MFA with deployment-wide policy
-- Configurable suspicious-authentication detection, email alerts, and temporary
-  account locks
+- Configurable suspicious-authentication detection, email alerts, and risk-based
+  login step-up
 - Configurable common and compromised-password checks using operator-managed
   offline datasets
 - Unit and isolated PostgreSQL/Redis integration tests
@@ -85,22 +85,31 @@ recovery process. Login MFA currently does not provide step-up verification
 for sensitive operations. Do not claim Level 3 MFA compliance based only on
 the presence of these code paths.
 
-### Suspicious authentication and temporary account locks
+### Suspicious authentication and risk-based login step-up
 
 The application enables configurable detection for repeated password/MFA
 failures, a changed successful network source, and password/MFA security
-changes. Defaults temporarily lock accounts after repeated password or MFA
-failures and send notifications for changed sources and security settings.
-Thresholds, windows, lock durations, and actions are configurable at setup and
-in deployment YAML. Review these settings against support and availability
-requirements: account locks can be abused for denial of service, especially if
-configured for new-source or security-change events. Source detection compares
-only the latest successful network address and is not device identification.
-Run `make server-setup` before using source detection behind a proxy. Proxy
-mode only makes Spring honor forwarded headers; it does not authenticate the
-proxy or enforce a trusted-proxy allowlist. Keep the application port private
-to the proxy and configure the proxy to overwrite client-supplied forwarding
-headers. Verify SMTP alert delivery in the target environment.
+changes. Failed password/MFA thresholds do not hard-lock the account:
+`TEMPORARY_LOCK` and `LOCK_AND_NOTIFY` mark an elevated-risk window, and a
+correct password during that window requires the user's enrolled MFA or, when
+none is enrolled, a one-time code to the verified email address. Failed MFA
+attempts consume only their challenge's bounded attempts. The risk window
+cannot be extended by further failures and clears after successful step-up or
+verified password recovery.
+
+Hard account locks remain available for configured new-source/security-change
+events; emergency password reset has a separate support-authorized recovery
+flow. These explicit hard locks can block legitimate sign-in, so review their
+durations against support and availability requirements. Step-up fails closed
+if its configured delivery method is unavailable; verify MFA enrollment,
+verified email, and SMTP delivery before production. Thresholds, windows,
+durations, and actions are configurable at setup and in deployment YAML.
+Source detection compares only the latest successful network address and is
+not device identification. Run `make server-setup` before using source
+detection behind a proxy. Proxy mode only makes Spring honor forwarded headers;
+it does not authenticate the proxy or enforce a trusted-proxy allowlist. Keep
+the application port private to the proxy and configure the proxy to overwrite
+client-supplied forwarding headers.
 
 ### Password policy datasets
 

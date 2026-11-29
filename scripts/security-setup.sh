@@ -88,6 +88,9 @@ fi
 
 printf '%s\n' "Configure session policy and authentication threat detection."
 printf '%s\n' "Choose NOTIFY, TEMPORARY_LOCK, or LOCK_AND_NOTIFY for each signal."
+printf '%s\n' \
+    "Failed-login and failed-MFA lock actions require step-up verification; they do not hard-lock the account." \
+    "New-source and security-change lock actions still temporarily lock the account."
 printf '%s\n' "The maximum session duration is counted from sign-in and is not extended by refresh."
 printf '%s\n' "If disabled, refresh-token-ttl sets the fixed maximum session duration instead."
 

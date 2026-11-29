@@ -560,7 +560,7 @@ JAVARA does not silently bypass the limit. Redis is not required when all
 limiters are disabled or `auth-api` is off. Redis connection and command
 timeouts should be bounded; the generated setup uses two-second timeouts.
 
-## Suspicious authentication and temporary account locks
+## Suspicious authentication and risk-based step-up
 
 Suspicious-authentication controls are enabled by default. Configure them
 separately with `make security-setup`; this writes only to the ignored
@@ -620,21 +620,32 @@ app:
 
 Each signal can be disabled independently, or all can be disabled with the
 top-level `enabled` switch. `action` accepts `NOTIFY`, `TEMPORARY_LOCK`, or
-`LOCK_AND_NOTIFY`. Thresholds, time windows, and temporary-lock durations are
-configurable; windows are limited to 24 hours and locks to 7 days. The default
-locks the account temporarily after repeated password or MFA failures, while
-new-source and security-change events only notify. The successful source is
-stored as a keyed hash, not as a raw IP address, and currently represents the
-network address—not a device fingerprint. Only the most recent successful
-source is compared.
+`LOCK_AND_NOTIFY`. Thresholds, time windows, and risk-step-up durations are
+configurable; windows are limited to 24 hours and durations to 7 days.
 
-Treat lockout settings as a risk decision: locking on a new source or security
-change can block legitimate users and can be abused to deny service. Configure
-proxy handling with `make server-setup` before relying on client addresses
-behind a proxy; with the default forwarded-header strategy, the direct peer
-address is used. SMTP must be configured for email alerts. The user lock
-expires automatically; the application does not permanently deactivate the
-account.
+Failed password and MFA attempts do not hard-lock an account. With
+`TEMPORARY_LOCK` or `LOCK_AND_NOTIFY`, reaching the configured threshold marks
+the account for additional verification for the configured duration. A correct
+password during that period must complete the user's enrolled MFA; if none is
+enrolled, JAVARA sends a one-time code to the account's verified email address.
+The failed-authentication risk window is not extended by more failures, and
+successful step-up or verified password recovery clears its failure counters
+and risk state. Each MFA challenge still has its own attempt limit. If the
+required step-up delivery method is unavailable or disallowed, sign-in fails
+closed with a service-unavailable response until an operator restores the
+configured method or the risk window expires.
+
+`NOTIFY` reports failed-authentication patterns without requiring step-up.
+By contrast, `TEMPORARY_LOCK` and `LOCK_AND_NOTIFY` for new-source or
+security-change events still apply a temporary hard account lock. Administrative
+emergency password reset is separately protected by the support-authorized
+recovery flow. A hard lock can block legitimate sign-in, so configure its
+duration deliberately. Configure proxy handling with `make server-setup`
+before relying on client addresses behind a proxy; the default uses the direct
+peer address. SMTP must be configured for alerts and email step-up. The
+successful source is stored as a keyed hash, not a raw IP address, and
+represents the network address rather than a device fingerprint. Only the most
+recent successful source is compared.
 
 ## TLS and mutual TLS
 

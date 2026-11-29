@@ -93,7 +93,7 @@ Supported operations include:
 - USER/ADMIN roles with user ownership checks
 - Public user registration and configurable initial ADMIN bootstrap
 - Optional or required email OTP and WebAuthn passkey MFA
-- Configurable suspicious-authentication detection and temporary account locks
+- Configurable suspicious-authentication detection and risk-based login step-up
 - Redis-backed authentication rate limiting
 - Standard success and error response wrapper
 - Selected-column projection queries

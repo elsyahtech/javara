@@ -12,7 +12,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import javax.crypto.Mac;
@@ -119,7 +118,7 @@ public class MfaService {
         this.passwordHashService = passwordHashService;
         this.emailNotificationService = emailNotificationService;
         this.otpChannels = otpChannels.stream().collect(Collectors.toUnmodifiableMap(
-                MfaOtpDeliveryChannel::method, Function.identity()));
+                channel -> channel.method(), channel -> channel));
         this.webAuthnUserRepository = webAuthnUserRepository;
         this.webAuthnCredentialRepository = webAuthnCredentialRepository;
         this.webAuthnOperations = webAuthnOperations;
@@ -176,6 +175,26 @@ public class MfaService {
             return issuePasskeyChallenge(user, purpose, availableMethods, action);
         }
         return issueOtpChallenge(user, method, purpose, availableMethods, action);
+    }
+
+    @Transactional
+    public ServiceResult<MfaChallengeResponse> beginRiskStepUp(UserEntity user) {
+        List<MfaMethod> enrolled = enrolledMethods(user.getId());
+        if (properties.enabled() && (!enrolled.isEmpty() || properties.required())) {
+            return beginLogin(user, null);
+        }
+        if (!user.isEmailVerified()
+                || !properties.allowedMethods().contains(MfaMethod.EMAIL_OTP)) {
+            return failure(
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    "Risk step-up requires a verified email OTP delivery method");
+        }
+        return issueOtpChallenge(
+                user,
+                MfaMethod.EMAIL_OTP,
+                MfaChallengePurpose.LOGIN,
+                List.of(MfaMethod.EMAIL_OTP),
+                "VERIFY");
     }
 
     @Transactional
@@ -779,13 +798,13 @@ public class MfaService {
     }
 
     private MfaMethod preferredMethodOrNull(UUID userId, List<MfaMethod> enrolled) {
-        return methodRepository.findAllByUserIdAndEnabledTrueOrderByCreatedAtAsc(userId)
-                .stream()
-                .filter(UserMfaMethodEntity::isPreferred)
-                .map(UserMfaMethodEntity::getMethod)
-                .filter(enrolled::contains)
-                .findFirst()
-                .orElse(null);
+        for (UserMfaMethodEntity entry :
+                methodRepository.findAllByUserIdAndEnabledTrueOrderByCreatedAtAsc(userId)) {
+            if (entry.isPreferred() && enrolled.contains(entry.getMethod())) {
+                return entry.getMethod();
+            }
+        }
+        return null;
     }
 
     private boolean hasPasskeys(UUID userId) {

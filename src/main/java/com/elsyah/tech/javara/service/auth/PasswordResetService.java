@@ -26,7 +26,6 @@ import com.elsyah.tech.javara.middleware.tenancy.TenantScopeService;
 import com.elsyah.tech.javara.repository.auth.AdminPasswordResetAuditRepository;
 import com.elsyah.tech.javara.repository.auth.PasswordResetTokenRepository;
 import com.elsyah.tech.javara.repository.user.UserRepository;
-import com.elsyah.tech.javara.service.auth.SessionRevocationService;
 import com.elsyah.tech.javara.service.common.ServiceResult;
 import com.elsyah.tech.javara.service.email.EmailNotificationService;
 import com.elsyah.tech.javara.service.user.PasswordPolicyService;
@@ -246,6 +245,7 @@ public class PasswordResetService {
         user.setPassword(passwordHashService.encode(newPassword));
         user.setPasswordResetRequired(false);
         user.setPasswordResetSupportRequired(false);
+        suspiciousAuthenticationService.resetFailedAuthentication(user);
         user.setUpdatedAt(now);
         userRepository.saveAndFlush(user);
         sessionRevocationService.revokeAllForUser(userId, now);
@@ -290,7 +290,8 @@ public class PasswordResetService {
                 target = locked.get();
             }
         }
-        if (!Boolean.TRUE.equals(actor.getIsActive())
+        if (actor == null
+                || !Boolean.TRUE.equals(actor.getIsActive())
                 || !userRepository.hasPermission(
                         actor.getId(), "password-resets:manage", tenantId)
                 || !passwordHashService.matches(currentPassword, actor.getPassword())) {

@@ -54,7 +54,7 @@ class SuspiciousAuthenticationServiceTests {
     }
 
     @Test
-    void repeatedPasswordFailuresLockTemporarilyAtConfiguredThreshold() {
+    void repeatedPasswordFailuresRequireStepUpWithoutHardLockingTheAccount() {
         UserRepository userRepository = mock(UserRepository.class);
         EmailNotificationService emailService = mock(EmailNotificationService.class);
         UserEntity user = user();
@@ -75,14 +75,36 @@ class SuspiciousAuthenticationServiceTests {
 
         assertEquals(0, user.getFailedLoginAttempts());
         assertNull(user.getLoginFailureWindowStartedAt());
-        assertEquals(NOW.plus(Duration.ofMinutes(20)), user.getAccountLockedUntil());
-        assertTrue(service.isLocked(user));
+        assertNull(user.getAccountLockedUntil());
+        assertEquals(
+                NOW.plus(Duration.ofMinutes(20)),
+                user.getFailedAuthenticationRiskUntil());
+        assertTrue(service.requiresStepUp(user));
+        assertFalse(service.isLocked(user));
         verify(emailService).suspiciousAuthentication(
                 "user@example.com",
                 "Repeated unsuccessful sign-in attempts were detected. "
-                        + "Sign-in is temporarily locked until "
-                        + NOW.plus(Duration.ofMinutes(20)) + ".");
+                        + "Additional verification will be required for the next sign-in.");
         verify(userRepository).save(user);
+    }
+
+    @Test
+    void failedAttemptsDoNotExtendAnActiveStepUpWindow() {
+        UserEntity user = user();
+        user.setFailedLoginAttempts(5);
+        user.setLoginFailureWindowStartedAt(NOW.minus(Duration.ofMinutes(1)));
+        user.setFailedAuthenticationRiskUntil(NOW.plus(Duration.ofMinutes(15)));
+        EmailNotificationService emailService = mock(EmailNotificationService.class);
+        UserRepository userRepository = mock(UserRepository.class);
+        SuspiciousAuthenticationService service = service(
+                userRepository, emailService, properties(null, event(Action.NOTIFY)));
+
+        service.recordFailedPassword(user);
+
+        assertEquals(5, user.getFailedLoginAttempts());
+        assertEquals(NOW.plus(Duration.ofMinutes(15)), user.getFailedAuthenticationRiskUntil());
+        verifyNoInteractions(emailService);
+        verifyNoInteractions(userRepository);
     }
 
     @Test
@@ -156,7 +178,57 @@ class SuspiciousAuthenticationServiceTests {
     }
 
     @Test
-    void failedMfaAttemptsUseTheirOwnConfiguredLockPolicy() {
+    void failedMfaAttemptsDoNotExtendAnActiveStepUpWindow() {
+        UserEntity user = user();
+        user.setFailedMfaAttempts(0);
+        user.setFailedAuthenticationRiskUntil(NOW.plus(Duration.ofMinutes(15)));
+        UserRepository userRepository = mock(UserRepository.class);
+        EmailNotificationService emailService = mock(EmailNotificationService.class);
+        when(userRepository.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(user));
+        SuspiciousAuthenticationService service = service(
+                userRepository,
+                emailService,
+                properties(
+                        new FailureSignal(
+                                true,
+                                1,
+                                Duration.ofMinutes(5),
+                                Duration.ofMinutes(30),
+                                Action.LOCK_AND_NOTIFY),
+                        event(Action.NOTIFY)));
+
+        service.recordFailedMfa(USER_ID);
+
+        assertEquals(NOW.plus(Duration.ofMinutes(15)), user.getFailedAuthenticationRiskUntil());
+        assertNull(user.getAccountLockedUntil());
+        assertEquals(0, user.getFailedMfaAttempts());
+        verify(userRepository).save(user);
+    }
+
+    @Test
+    void clearingFailedAuthenticationDoesNotClearAnExplicitHardLock() {
+        UserEntity user = user();
+        Instant hardLockUntil = NOW.plus(Duration.ofMinutes(10));
+        user.setAccountLockedUntil(hardLockUntil);
+        user.setFailedLoginAttempts(5);
+        user.setFailedMfaAttempts(3);
+        user.setFailedAuthenticationRiskUntil(NOW.plus(Duration.ofMinutes(15)));
+        SuspiciousAuthenticationService service = service(
+                mock(UserRepository.class),
+                mock(EmailNotificationService.class),
+                properties(null, event(Action.NOTIFY)));
+
+        service.resetFailedAuthentication(user);
+
+        assertEquals(hardLockUntil, user.getAccountLockedUntil());
+        assertNull(user.getFailedAuthenticationRiskUntil());
+        assertEquals(0, user.getFailedLoginAttempts());
+        assertEquals(0, user.getFailedMfaAttempts());
+        assertTrue(service.isLocked(user));
+    }
+
+    @Test
+    void repeatedMfaFailuresRequireStepUpWithoutHardLockingTheAccount() {
         UserRepository userRepository = mock(UserRepository.class);
         EmailNotificationService emailService = mock(EmailNotificationService.class);
         UserEntity user = user();
@@ -176,12 +248,13 @@ class SuspiciousAuthenticationServiceTests {
         service.recordFailedMfa(USER_ID);
 
         assertEquals(0, user.getFailedMfaAttempts());
-        assertEquals(NOW.plus(Duration.ofMinutes(7)), user.getAccountLockedUntil());
+        assertNull(user.getAccountLockedUntil());
+        assertEquals(NOW.plus(Duration.ofMinutes(7)), user.getFailedAuthenticationRiskUntil());
+        assertTrue(service.requiresStepUp(user));
         verify(emailService).suspiciousAuthentication(
                 "user@example.com",
                 "Repeated unsuccessful multi-factor verification attempts were detected. "
-                        + "Sign-in is temporarily locked until "
-                        + NOW.plus(Duration.ofMinutes(7)) + ".");
+                        + "Additional verification will be required for the next sign-in.");
     }
 
     @Test

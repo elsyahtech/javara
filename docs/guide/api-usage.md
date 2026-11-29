@@ -461,9 +461,10 @@ issues tokens only after verification or enrollment succeeds.
 An incorrect code on a valid OTP challenge returns the generic `401` challenge
 error. The user can retry while the challenge remains valid, until
 `max-attempts` is reached (five by default); failed login MFA attempts also
-count toward the configured suspicious-authentication threshold and may
-trigger its configured action. A correct code before expiry or the attempt
-limit completes authentication and returns tokens.
+count toward the configured suspicious-authentication threshold. That threshold
+can require step-up on the next sign-in, but does not hard-lock the account;
+each challenge remains limited to its own configured attempts. A correct code
+before expiry or the attempt limit completes authentication and returns tokens.
 
 An authenticated user can inspect policy and enrolled factors with
 `GET /api/v1/auth/mfa`. Email enrollment starts at

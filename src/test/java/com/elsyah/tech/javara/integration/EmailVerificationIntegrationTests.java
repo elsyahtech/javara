@@ -13,7 +13,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -55,7 +54,6 @@ import com.elsyah.tech.javara.service.auth.AuthServiceResult;
 import com.elsyah.tech.javara.service.email.EmailDelivery;
 import com.elsyah.tech.javara.service.email.EmailEventType;
 import com.elsyah.tech.javara.service.email.EmailMessageEvent;
-import com.elsyah.tech.javara.service.email.EmailVerificationService;
 import com.elsyah.tech.javara.service.user.UserService;
 import com.elsyah.tech.javara.service.user.UserRoleService;
 import com.elsyah.tech.javara.testsupport.PostgresRedisTestSupport;
@@ -204,6 +202,51 @@ class EmailVerificationIntegrationTests extends PostgresRedisTestSupport {
                 HttpStatus.UNAUTHORIZED,
                 authService.verifyMfaOtpLogin(
                         pending.mfaChallenge().challengeId(), code).status());
+    }
+
+    @Test
+    void distributedPasswordFailuresRequireStepUpWithoutLockingOutTheAccount()
+            throws Exception {
+        UserEntity target = createVerifiedUser("target-current-password-123");
+
+        for (int source = 1; source <= 5; source++) {
+            String sourceAddress = "192.0.2." + source;
+            mockMvc.perform(post("/api/v1/auth/login")
+                            .with(request -> {
+                                request.setRemoteAddr(sourceAddress);
+                                return request;
+                            })
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"email":"%s","password":"wrong-password"}
+                                    """.formatted(target.getEmail())))
+                    .andExpect(status().isUnauthorized());
+        }
+
+        UserEntity riskFlagged = userRepository.findById(target.getId()).orElseThrow();
+        assertNull(riskFlagged.getAccountLockedUntil());
+        assertTrue(riskFlagged.getFailedAuthenticationRiskUntil()
+                .isAfter(java.time.Instant.now()));
+
+        AuthServiceResult pending = authService.login(
+                new LoginRequest(target.getEmail(), "target-current-password-123"));
+        assertEquals(HttpStatus.ACCEPTED, pending.status());
+        assertEquals(MfaMethod.EMAIL_OTP, pending.mfaChallenge().method());
+        assertNull(pending.accessToken());
+        assertNull(pending.refreshToken());
+
+        EmailMessageEvent codeEmail = emailDelivery.last(EmailEventType.MFA_ONE_TIME_CODE);
+        String marker = "complete sign-in or MFA setup: ";
+        int codeStart = codeEmail.body().indexOf(marker) + marker.length();
+        String code = codeEmail.body().substring(codeStart, codeStart + 8);
+        AuthServiceResult authenticated = authService.verifyMfaOtpLogin(
+                pending.mfaChallenge().challengeId(), code);
+
+        assertEquals(HttpStatus.OK, authenticated.status());
+        UserEntity recovered = userRepository.findById(target.getId()).orElseThrow();
+        assertNull(recovered.getFailedAuthenticationRiskUntil());
+        assertNull(recovered.getAccountLockedUntil());
+        assertEquals(0, recovered.getFailedLoginAttempts());
     }
 
     @Test
@@ -504,6 +547,10 @@ class EmailVerificationIntegrationTests extends PostgresRedisTestSupport {
         UserEntity target = createVerifiedUser("target-current-password-123");
         var targetLogin = authService.login(
                 new LoginRequest(target.getEmail(), "target-current-password-123"));
+        target.setFailedLoginAttempts(5);
+        target.setLoginFailureWindowStartedAt(java.time.Instant.now().minusSeconds(60));
+        target.setFailedAuthenticationRiskUntil(java.time.Instant.now().plusSeconds(600));
+        userRepository.saveAndFlush(target);
 
         mockMvc.perform(post("/api/v1/auth/password/reset/request")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -517,10 +564,11 @@ class EmailVerificationIntegrationTests extends PostgresRedisTestSupport {
         mockMvc.perform(get("/api/v1/auth/sessions")
                         .header("Authorization", "Bearer " + targetLogin.accessToken()))
                 .andExpect(status().isOk());
-        assertEquals(
-                HttpStatus.OK,
-                authService.login(new LoginRequest(
-                        target.getEmail(), "target-current-password-123")).status());
+        AuthServiceResult pendingStepUp = authService.login(new LoginRequest(
+                target.getEmail(), "target-current-password-123"));
+        assertEquals(HttpStatus.ACCEPTED, pendingStepUp.status());
+        assertNull(pendingStepUp.accessToken());
+        assertNull(pendingStepUp.refreshToken());
 
         String token = tokenFromBody(
                 emailDelivery.last(EmailEventType.PASSWORD_RESET_REQUESTED).body());
@@ -529,6 +577,9 @@ class EmailVerificationIntegrationTests extends PostgresRedisTestSupport {
                         .param("token", token)
                         .param("newPassword", "target-new-password-456"))
                 .andExpect(status().isOk());
+        UserEntity recoveredUser = userRepository.findById(target.getId()).orElseThrow();
+        assertNull(recoveredUser.getFailedAuthenticationRiskUntil());
+        assertEquals(0, recoveredUser.getFailedLoginAttempts());
         mockMvc.perform(get("/api/v1/auth/sessions")
                         .header("Authorization", "Bearer " + targetLogin.accessToken()))
                 .andExpect(status().isUnauthorized());

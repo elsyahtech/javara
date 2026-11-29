@@ -52,24 +52,28 @@ is thereby marked `Pass`.
 
 ### AUTH-06 local retest checklist
 
-Use a disposable verified account, not an account needed for ongoing work.
-Temporarily lower the lock policy in the ignored `config/security.yml`,
-restart the application, and restore the desired configuration afterward:
+Use disposable verified accounts, not accounts needed for ongoing work.
+Temporarily lower the failed-authentication thresholds in the ignored
+`config/security.yml`, restart the application, and restore the desired
+configuration afterward:
 
-1. Run `make security-setup`, then set failed-login `threshold: 2`,
-   `window: 5m`, `lock-duration: 1m`, and
-   `action: LOCK_AND_NOTIFY`. Submit two incorrect passwords, confirm both
-   responses remain generic, and check for the security-alert email. A correct
-   password should remain rejected during the temporary lock; sign-in should
-   work again after expiry.
-2. Set the failed-MFA threshold to `2` and its action to `LOCK_AND_NOTIFY`.
-   Keep `app.security.mfa.max-attempts` above `2` so the challenge remains
-   available long enough to exercise the account-level lock. Submit two
-   incorrect OTPs, confirm the alert and temporary lock, then verify the
-   account can sign in after the lock expires.
-3. Perform a password change and an MFA enrollment/preference change, then
+1. Set failed-login `threshold: 2`, `window: 5m`, `lock-duration: 1m`, and
+   `action: LOCK_AND_NOTIFY`. Submit incorrect passwords from two client
+   addresses. Confirm generic failures and the alert; verify the account has
+   risk-step-up state, not a hard account lock. A correct password must receive
+   an MFA/email step-up challenge, and completing it must issue tokens and
+   clear the failed-authentication risk state.
+2. Set failed-MFA `threshold: 2` and its action to `LOCK_AND_NOTIFY`.
+   Keep `app.security.mfa.max-attempts` above `2` to observe the threshold
+   before the individual challenge is consumed. Confirm the alert and that
+   failed OTPs do not set or extend the hard account lock. After the challenge
+   expires, a correct password must be able to start a fresh step-up challenge.
+3. Keep submitting wrong passwords while a risk window is active. Confirm
+   further failures do not extend its expiry; verify the risk state expires
+   and a successful recovery clears it earlier.
+4. Perform a password change and an MFA enrollment/preference change, then
    confirm the configured security-change notification behavior.
-4. Verify source-change decision logic with a service unit test: a first source
+5. Verify source-change decision logic with a service unit test: a first source
    and repeated sign-ins from that source should not notify; a different source
    should notify once. Verify actual client-address extraction from different
    networks in staging after configuring a trusted reverse proxy. Do not spoof
@@ -78,6 +82,10 @@ restart the application, and restore the desired configuration afterward:
 Record only outcomes and status codes, not passwords, OTPs, tokens, or raw
 network addresses. Keep AUTH-06 `Pending` until these local checks and the
 requirement-specific review are completed.
+
+The following 2026-11-27 manual results are historical evidence for the
+previous hard-lock behavior and are not the current expected behavior. Retest
+using the step-up checklist above before relying on them.
 
 #### Partial local manual retest — 2026-11-27
 
@@ -507,7 +515,7 @@ Only `Pass` can indicate a verified requirement; none is claimed here.
 | AUTH-03 | V6.2.4 | The baseline had no disallowed-password dataset check. | `Pending` — policy is applied at registration, password change, and bootstrap; production requires at least 3,000 entries. Only illustrative local data is present, so approved dataset evidence is outstanding. |
 | AUTH-04 | V6.2.12 | The baseline had no breached-password check in password creation or update. | `Pending` — offline hash lookup is implemented and tested; the sample hash file is not a production breach corpus. Source, license, coverage, freshness, and production deployment evidence are outstanding. |
 | AUTH-05 | V6.3.3 | The initial production guide listed multi-factor authentication as unavailable. Level 3 requires a phishing-resistant hardware-based factor unless an accepted rationale and comprehensive mitigations apply. See [production boundaries](../../guide/production-and-adoption.md). | `Fail` — login supports WebAuthn passkeys and email OTP, but MFA is optional by default, email OTP is not phishing-resistant, and no production authenticator or WebAuthn-only policy has been independently verified. |
-| AUTH-06 | V6.3.5 | No mechanism was found to detect and notify users of suspicious successful or unsuccessful authentication attempts. | `Pending` — deployment-configurable detectors cover repeated failed password/MFA checks, a changed successful network source, and security-setting changes. Automated tests passed; local retest confirmed generic failure responses, alert/temporary-lock emails on the fifth password and MFA failures, rejection of the correct password during an active lock, and successful sign-in after waiting 15 minutes. Source-change and security-change paths, trusted-proxy review, and complete requirement-specific assessment remain. |
+| AUTH-06 | V6.3.5 | No mechanism was found to detect and notify users of suspicious successful or unsuccessful authentication attempts. | `Pending` — deployment-configurable detectors cover repeated failed password/MFA checks, a changed successful network source, and security-setting changes. Failed-authentication thresholds now trigger a bounded risk window and MFA/email step-up instead of an unauthenticated hard account lock; verified step-up or password recovery clears that state. Automated and local retests, source-change/security-change paths, trusted-proxy review, and the complete requirement-specific assessment remain. |
 | AUTH-07 | V6.3.7 | The baseline had no notification flow for authentication-detail changes. | `Pending` — verification, email-change, new-session, and password-change messages were received locally; emergency-reset and recovery email paths have automated coverage. An SMTP failure was caught and logged without message contents. Durable retry/outbox and production operational evidence remain outstanding. |
 | AUTH-08 | V6.3.8 | Login uses a generic invalid-credentials message, but duplicate public registration returned HTTP 409 and `"Email already exists"`. | `Pending` — public registration now returns the same generic `202` response for new and existing addresses, including database uniqueness races. Automated response-equivalence checks and local retest passed; complete requirement-specific review, including timing considerations, remains. |
 | AUTH-09 | V6.4.3 | Users can request password recovery through a generic-response endpoint; reset tokens go only to the verified email address and users choose their own new password. | `Pending` — hashed single-use tokens, expiry, password policy enforcement, and session revocation are implemented. Local recovery succeeded with a new password; the previously invalidated password was rejected without consuming the recovery link. Requirement-specific recovery review remains. |

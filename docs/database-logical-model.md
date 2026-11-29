@@ -48,7 +48,7 @@ client identifiers.
 
 | Table | Primary key | Responsibility and important relationships |
 |---|---|---|
-| `javara_users` | `id` | User identity, credentials, account state, verification state, and lockout state. Nullable `identity_tenant_id` distinguishes global identities (`NULL`) from tenant-local identities. Active email and pending-email uniqueness is global for global identities and scoped to the identity tenant for tenant-local identities. There is no stored role column. |
+| `javara_users` | `id` | User identity, credentials, account state, verification state, failed-authentication counters/risk window, and explicit account-lock state. Nullable `identity_tenant_id` distinguishes global identities (`NULL`) from tenant-local identities. Active email and pending-email uniqueness is global for global identities and scoped to the identity tenant for tenant-local identities. There is no stored role column. |
 | `javara_user_sessions` | `id` | User-owned session lifetime, activity, revocation, and authentication-method metadata. |
 | `javara_refresh_tokens` | `token_hash` | Hashed refresh-token records, each belonging to one session. Session and token lifetimes are distinct. |
 | `javara_email_verification_tokens` | `id` | Hashed, purpose-bound registration and email-change tokens for a user. |

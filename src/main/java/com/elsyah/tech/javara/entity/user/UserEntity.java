@@ -78,6 +78,9 @@ public class UserEntity {
     @Column(name = "account_locked_until")
     private Instant accountLockedUntil;
 
+    @Column(name = "failed_authentication_risk_until")
+    private Instant failedAuthenticationRiskUntil;
+
     @Column(name = "last_successful_source_hash", length = 64)
     private String lastSuccessfulSourceHash;
 
@@ -165,6 +168,13 @@ public class UserEntity {
     public Instant getAccountLockedUntil() { return accountLockedUntil; }
     public void setAccountLockedUntil(Instant accountLockedUntil) {
         this.accountLockedUntil = accountLockedUntil;
+    }
+
+    public Instant getFailedAuthenticationRiskUntil() {
+        return failedAuthenticationRiskUntil;
+    }
+    public void setFailedAuthenticationRiskUntil(Instant failedAuthenticationRiskUntil) {
+        this.failedAuthenticationRiskUntil = failedAuthenticationRiskUntil;
     }
 
     public String getLastSuccessfulSourceHash() { return lastSuccessfulSourceHash; }

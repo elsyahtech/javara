@@ -161,6 +161,31 @@ class RedisRateLimitStoreIntegrationTests extends PostgresRedisTestSupport {
     }
 
     @Test
+    void oneClientAddressSharesLoginLimitAcrossDifferentAccountIdentifiers() throws Exception {
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .post("/api/v1/auth/login")
+                        .with(request -> {
+                            request.setRemoteAddr("10.0.0.90");
+                            return request;
+                        })
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"first@example.com\",\"password\":\"wrong\"}"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .status().isUnauthorized());
+
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .post("/api/v1/auth/login")
+                        .with(request -> {
+                            request.setRemoteAddr("10.0.0.90");
+                            return request;
+                        })
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"second@example.com\",\"password\":\"wrong\"}"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .status().isTooManyRequests());
+    }
+
+    @Test
     void differentForwardedClientAddressesUseIndependentLimitBuckets() throws Exception {
         performInvalidLogin("192.0.2.90", "10.0.0.10")
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers

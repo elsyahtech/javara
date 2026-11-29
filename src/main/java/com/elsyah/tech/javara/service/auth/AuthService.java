@@ -119,7 +119,15 @@ public class AuthService {
                     HttpStatus.UNAUTHORIZED,
                     "Invalid email or password");
         }
-        suspiciousAuthenticationService.resetPasswordFailures(lockedUser.get());
+        if (suspiciousAuthenticationService.requiresStepUp(lockedUser.get())) {
+            ServiceResult<MfaChallengeResponse> stepUp =
+                    mfaService.beginRiskStepUp(lockedUser.get());
+            if (stepUp.isError()) {
+                return AuthServiceResult.failure(stepUp.status(), stepUp.message());
+            }
+            return AuthServiceResult.challenge(stepUp.data(), stepUp.message());
+        }
+        suspiciousAuthenticationService.resetFailedAuthentication(lockedUser.get());
 
         ServiceResult<MfaChallengeResponse> mfa =
                 mfaService.beginLogin(lockedUser.get(), request.mfaMethod());
@@ -363,7 +371,7 @@ public class AuthService {
                     HttpStatus.UNAUTHORIZED,
                     "MFA challenge is invalid, expired, or has already been used");
         }
-        suspiciousAuthenticationService.resetMfaFailures(optionalUser.get());
+        suspiciousAuthenticationService.resetFailedAuthentication(optionalUser.get());
         String method = completion.method() == MfaMethod.WEBAUTHN ? "hwk" : "otp";
         return issueLoginTokens(optionalUser.get(), List.of("pwd", method), remoteAddress);
     }

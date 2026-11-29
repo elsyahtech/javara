@@ -58,8 +58,16 @@ public class SuspiciousAuthenticationService {
                 && user.getAccountLockedUntil().isAfter(clock.instant());
     }
 
+    public boolean requiresStepUp(UserEntity user) {
+        return user.getFailedAuthenticationRiskUntil() != null
+                && user.getFailedAuthenticationRiskUntil().isAfter(clock.instant());
+    }
+
     public void recordFailedPassword(UserEntity user) {
-        if (!properties.enabled() || !properties.failedLogin().enabled() || isLocked(user)) {
+        if (!properties.enabled()
+                || !properties.failedLogin().enabled()
+                || isLocked(user)
+                || requiresStepUp(user)) {
             return;
         }
         SuspiciousAuthenticationProperties.FailureSignal signal = properties.failedLogin();
@@ -79,7 +87,7 @@ public class SuspiciousAuthenticationService {
         if (attempts >= signal.threshold() && !thresholdWasReached) {
             LOGGER.warn("Suspicious authentication event=FAILED_PASSWORD userId={}",
                     user.getId());
-            applyEventAction(
+            applyFailureAction(
                     user,
                     "Repeated unsuccessful sign-in attempts were detected.",
                     signal.action(),
@@ -120,7 +128,7 @@ public class SuspiciousAuthenticationService {
         if (attempts >= signal.threshold() && !thresholdWasReached) {
             LOGGER.warn("Suspicious authentication event=FAILED_MFA userId={}",
                     user.getId());
-            applyEventAction(
+            applyFailureAction(
                     user,
                     "Repeated unsuccessful multi-factor verification attempts were detected.",
                     signal.action(),
@@ -140,6 +148,12 @@ public class SuspiciousAuthenticationService {
     public void resetMfaFailures(UserEntity user) {
         user.setFailedMfaAttempts(0);
         user.setMfaFailureWindowStartedAt(null);
+    }
+
+    public void resetFailedAuthentication(UserEntity user) {
+        resetPasswordFailures(user);
+        resetMfaFailures(user);
+        user.setFailedAuthenticationRiskUntil(null);
     }
 
     public boolean recordSuccessfulSource(UserEntity user, String remoteAddress) {
@@ -203,6 +217,20 @@ public class SuspiciousAuthenticationService {
                     user.getEmail(),
                     detail + " Sign-in is temporarily locked until "
                             + user.getAccountLockedUntil() + ".");
+        } else if (action == Action.NOTIFY) {
+            emailNotificationService.suspiciousAuthentication(user.getEmail(), detail);
+        }
+    }
+
+    private void applyFailureAction(
+            UserEntity user, String detail, Action action, Duration lockDuration) {
+        if (locks(action) && !requiresStepUp(user)) {
+            user.setFailedAuthenticationRiskUntil(clock.instant().plus(lockDuration));
+        }
+        if (action == Action.LOCK_AND_NOTIFY) {
+            emailNotificationService.suspiciousAuthentication(
+                    user.getEmail(),
+                    detail + " Additional verification will be required for the next sign-in.");
         } else if (action == Action.NOTIFY) {
             emailNotificationService.suspiciousAuthentication(user.getEmail(), detail);
         }

@@ -1,7 +1,6 @@
 package com.elsyah.tech.javara.unit.auth.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -196,6 +195,51 @@ class AuthServiceTests {
         assertEquals(challenge, result.mfaChallenge());
         assertNull(result.accessToken());
         assertNull(result.refreshToken());
+        verify(refreshRepository, never()).save(any());
+        verifyNoInteractions(accessTokenService);
+    }
+
+    @Test
+    void successfulPasswordRequiresStepUpWhenAuthenticationRiskIsElevated() {
+        UserService userService = mock(UserService.class);
+        UserRepository userRepository = mock(UserRepository.class);
+        RefreshTokenRepository refreshRepository = mock(RefreshTokenRepository.class);
+        AccessTokenService accessTokenService = mock(AccessTokenService.class);
+        MfaService mfaService = mock(MfaService.class);
+        SuspiciousAuthenticationService suspiciousAuthenticationService =
+                mock(SuspiciousAuthenticationService.class);
+        AuthService service = service(
+                userService,
+                userRepository,
+                refreshRepository,
+                accessTokenService,
+                mfaService,
+                suspiciousAuthenticationService);
+        UserEntity user = user(uuid("risk-user"));
+        UUID challengeId = uuid("risk-step-up-challenge");
+        LoginRequest request = new LoginRequest("user@example.com", "password123");
+        MfaChallengeResponse challenge = new MfaChallengeResponse(
+                challengeId,
+                MfaMethod.EMAIL_OTP,
+                List.of(MfaMethod.EMAIL_OTP),
+                "VERIFY",
+                null,
+                NOW.plus(Duration.ofMinutes(5)));
+        when(userService.login(request)).thenReturn(
+                new ServiceResult<>(user, HttpStatus.OK, "Login successful"));
+        when(userRepository.findByIdForUpdate(user.getId())).thenReturn(Optional.of(user));
+        when(suspiciousAuthenticationService.requiresStepUp(user)).thenReturn(true);
+        when(mfaService.beginRiskStepUp(user)).thenReturn(
+                new ServiceResult<>(challenge, HttpStatus.ACCEPTED, "Step-up required"));
+
+        AuthServiceResult result = service.login(request);
+
+        assertEquals(HttpStatus.ACCEPTED, result.status());
+        assertEquals(challenge, result.mfaChallenge());
+        assertNull(result.accessToken());
+        assertNull(result.refreshToken());
+        verify(mfaService, never()).beginLogin(any(UserEntity.class), any());
+        verify(suspiciousAuthenticationService, never()).resetFailedAuthentication(user);
         verify(refreshRepository, never()).save(any());
         verifyNoInteractions(accessTokenService);
     }
