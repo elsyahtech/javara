@@ -26,6 +26,14 @@ import com.elsyah.tech.javara.repository.user.UserRepository;
 import com.elsyah.tech.javara.service.auth.SessionRevocationService;
 import com.elsyah.tech.javara.service.common.ServiceResult;
 
+/**
+ * Service for managing email verification tokens and handling email verification processes.
+ *
+ * author: Elmansyah
+ * version: 1.0.0
+ * since: 2026-11-29
+ * contact: https://www.linkedin.com/in/elmansyah
+ */
 @Service
 @ConditionalOnProperty(
         prefix = "app.features",

@@ -13,6 +13,14 @@ import org.springframework.stereotype.Component;
 import com.elsyah.tech.javara.middleware.config.ApplicationIdentityProperties;
 import com.elsyah.tech.javara.middleware.store.RedisRateLimitStore;
 
+/**
+ * RedisStartupCheck performs a startup check to ensure Redis is available for rate limiting.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-30
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 @Component
 @ConditionalOnProperty(
         prefix = "app.features",

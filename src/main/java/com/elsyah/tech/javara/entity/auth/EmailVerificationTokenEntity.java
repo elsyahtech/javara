@@ -10,6 +10,14 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
+/**
+ * EmailVerificationTokenEntity represents an email verification token.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-30
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 @Entity
 @Table(name = "javara_email_verification_tokens")
 public class EmailVerificationTokenEntity {

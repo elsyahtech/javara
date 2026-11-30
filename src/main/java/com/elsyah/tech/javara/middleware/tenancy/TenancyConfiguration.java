@@ -11,6 +11,14 @@ import org.springframework.core.annotation.Order;
 import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+/**
+ * TenancyConfiguration is a configuration class for setting up tenancy.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-30
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(TenancyProperties.class)
 public class TenancyConfiguration {
@@ -31,12 +39,15 @@ public class TenancyConfiguration {
                         environment.getProperty("app.features.auth-api", Boolean.class, true);
                 boolean resourceServerEnabled =
                         environment.getProperty("app.features.resource-server", Boolean.class, true);
+                boolean identityManagementEnabled = environment.getProperty(
+                        "app.features.identity-management", Boolean.class, false);
                 boolean serviceAuthEnabled =
                         environment.getProperty("app.security.service-auth.enabled", Boolean.class, true);
-                if (!authApiEnabled || !resourceServerEnabled) {
+                if (!resourceServerEnabled
+                        || (!authApiEnabled && !identityManagementEnabled)) {
                     throw new BeanDefinitionStoreException(
-                            "Tenancy mode 'SHARED' requires both auth-api and resource-server "
-                                    + "features to be enabled.");
+                            "Tenancy mode 'SHARED' requires resource-server and either auth-api "
+                                    + "or identity-management to be enabled.");
                 }
                 if (serviceAuthEnabled) {
                     throw new BeanDefinitionStoreException(

@@ -24,7 +24,7 @@ is changed. The helper recognizes whitespace around commas in scalar import
 lists, but inline comments or other nonstandard scalar syntax are not
 supported. If you have customized `spring.config.import`, normalize it to the
 generated scalar format before running `make db-setup`, `make security-setup`,
-`make tls-setup`, `make mtls-setup`, or `make server-setup`; alternatively,
+`make jwt-setup`, `make tls-setup`, `make mtls-setup`, or `make server-setup`; alternatively,
 add the required `optional:file:./config/<area>.yml` entry manually. Review
 the import list after editing it. The helper does not rewrite formats it
 cannot safely match.
@@ -53,11 +53,17 @@ The dependency rules are:
 
 - `auth-api` requires `resource-server`. In production-like profiles, it also
   requires email delivery for verification, MFA, and recovery messages.
+- `identity-management` requires `resource-server` and enables JAVARA's user,
+  tenant-membership, role, and external-identity administration APIs when the
+  built-in `auth-api` is disabled.
 - `service-auth` (`app.security.service-auth.enabled`) requires
   `resource-server`.
 - Authentication rate limiting applies to JAVARA's built-in auth routes and
   requires Redis only when at least one limiter is enabled. It is inactive when
   `auth-api` is off.
+- External IdP mode requires `auth-api: false`, `resource-server: true`,
+  `identity-management: true`, and `service-auth: false`. These settings are
+  validated at startup; contradictory combinations fail fast.
 
 To keep JWT protection while removing JAVARA's registration, login, account,
 and service-client management APIs, use:
@@ -73,18 +79,124 @@ app:
       enabled: false
     jwt:
       transport: BEARER
-      signing-key: "<base64 key with at least 32 decoded bytes>"
   email:
     enabled: false
 ```
 
-With `auth-api` disabled, its built-in routes return `404`; JWT-protected
-application routes still require a valid JAVARA-compatible token. The current
-resource server validates JAVARA's token claims and active user sessions or
-registered service clients; it is not a general-purpose external-issuer/JWKS
-integration. This profile does not issue user tokens, so another trusted
-JAVARA-compatible identity deployment must issue them and share the required
-active session data.
+For a JAVARA-issued token, configure the public issuer, API audience, and RSA
+keypair with `make jwt-setup`. The command writes `config/jwt.yml`, which is
+Git-ignored, and generates a local RSA keypair if one does not already exist.
+Use that same key configuration whether built-in login or service credentials
+issue tokens. Do not copy the private key to child APIs.
+
+With `auth-api` disabled, JAVARA does not provide its own login, MFA, password
+recovery, or token issuance endpoints. With `resource-server` enabled and
+`external-idp.enabled: false`, it continues to accept only JAVARA-compatible
+tokens. To validate access tokens from Keycloak, Entra ID, Auth0, or another
+OIDC provider, enable the external IdP integration and configure each trusted
+issuer explicitly:
+
+```yaml
+app:
+  features:
+    auth-api: false
+    resource-server: true
+    identity-management: true
+    rate-limiting: false
+  security:
+    service-auth:
+      enabled: false
+    jwt:
+      transport: BEARER
+    external-idp:
+      enabled: true
+      providers:
+        - id: company-idp
+          issuer-uri: https://identity.example.com/tenant
+          # Optional. If omitted, JAVARA uses OIDC issuer discovery.
+          jwk-set-uri: https://identity.example.com/tenant/keys
+          audiences:
+            - javara-api
+          authorization-mode: JAVARA_ROLES
+          provisioning-mode: INVITATION
+          email-claim: email
+          email-verified-claim: email_verified
+```
+
+`issuer-uri` must exactly match the JWT `iss` claim. Provider and JWKS URLs
+must use HTTPS; HTTP is accepted only for localhost development. The optional
+`jwk-set-uri` may be omitted when the issuer exposes standard OIDC discovery.
+The decoder verifies the signature, issuer, expiry, subject, and at least one
+configured audience; configured JWKS decoding currently accepts RS256. The
+unverified issuer is used only to select a decoder from the configured
+allowlist, and the selected decoder still validates the signed issuer and
+token. Keep the provider list narrow and do not accept arbitrary issuer URLs
+or unverified tokens.
+
+The external identity key is the verified pair `(iss, sub)`, never the email
+address. JAVARA stores an explicit link from that pair to a local user and
+requires an active tenant membership before granting access. Email is only
+used for an administrator-directed invitation or account-linking workflow.
+There is no automatic just-in-time account creation or email-based account
+linking.
+
+Authorization defaults to `JAVARA_ROLES`: role assignments and permissions
+remain in JAVARA's database and are evaluated in the selected tenant. To use
+IdP role claims instead, configure `authorization-mode: CLAIMS`,
+`authorities-claim`, and explicit `authority-mappings`; unmapped claim values
+grant nothing. Claim mapping does not bypass the required identity link or
+active local tenant membership.
+
+Provisioning is a separate choice:
+
+- `provisioning-mode: ADMIN` lets an authorized JAVARA administrator create
+  or link a specific `(issuer, subject)` through the external identity
+  administration API. Existing accounts are linked only by explicit local
+  user ID; email matching never links accounts automatically.
+- `provisioning-mode: INVITATION` sends a single-use invitation bound to the
+  configured issuer. Acceptance requires a valid token from that issuer with
+  a matching email and `email_verified: true`. Invitations expire after 24
+  hours. In SHARED mode, `make tenant-setup` uses this mode to invite the first
+  tenant administrator.
+
+For a SINGLE installation, an optional explicit bootstrap identity can create
+the first external administrator on the existing `default` tenant:
+
+```yaml
+app:
+  security:
+    external-idp:
+      bootstrap-admin:
+        enabled: true
+        issuer-uri: https://identity.example.com/tenant
+        subject: "<exact-sub-claim-from-the-IdP>"
+        email: administrator@example.com
+        tenant-key: default
+        platform-administrator: false
+```
+
+Bootstrap is tied to the configured issuer and subject, fails rather than
+linking an existing user by email, and is idempotent for that exact identity.
+For SHARED mode, create the first tenant using `make tenant-setup` and the
+issuer's invitation provisioning mode. A bootstrap identity can also be
+configured for an already-existing active tenant by setting its tenant key.
+After bootstrap succeeds, disable it. Protect these settings as deployment
+configuration; never use email as the identity key.
+
+JAVARA validates the external JWT and applies local tenant membership and
+authorization; the identity provider remains responsible for user
+authentication, its MFA policy, and its own account recovery. JAVARA's local
+Email OTP and WebAuthn MFA settings apply only to the built-in authentication
+API and are not an MFA guarantee for externally authenticated users. Use the
+identity provider's MFA and recovery policies for those accounts.
+
+The `identity-management` module provides explicit external identity
+provisioning, linking, revocation, invitations, and local role administration.
+Revoking an identity link blocks its subsequent authentication; have a
+separately authorized administrator re-link the intended identity after
+recovery. SCIM provisioning and automatic JIT provisioning are not included.
+See [External IdP operations](api-usage.md#external-identity-provider) for the
+available routes and acceptance flow.
 
 ## Organization mode and roles
 
@@ -98,19 +210,22 @@ app:
 ```
 
 `SINGLE` is the default and stores an internal default organization.
-`SHARED` enables tenant-scoped built-in user and role APIs. It requires both
-`auth-api` and `resource-server`, and requires
+`SHARED` requires `resource-server` and either `auth-api` or
+`identity-management`. External IdP deployments use `identity-management`
+with `auth-api` disabled. In either mode, set
 `app.security.service-auth.enabled=false`: service-client credentials are
 global and are rejected in shared mode. `X-Tenant-Key` selects an active
 tenant; it is not proof of membership or authorization. User authorities and
 user-data queries are resolved within that tenant.
 
-With `SHARED` selected and SMTP enabled, `make tenant-setup` interactively
-creates a tenant, asks for its identity model (`GLOBAL` by default) and
-registration policy (`ADMIN_INVITE` by default), then emails an invitation to
-the initial `TENANT_ADMIN`. The first platform administrator is not
-automatically a member of that tenant. To use that account there, invite the
-same email address and accept the invitation with its existing password.
+With built-in auth and SMTP enabled, `make tenant-setup` interactively creates
+a tenant, asks for its identity model (`GLOBAL` by default) and registration
+policy (`ADMIN_INVITE` by default), then emails an invitation to the initial
+`TENANT_ADMIN`. With external IdP mode and SMTP enabled, the same command
+requires an `INVITATION`-mode provider, asks which configured provider to use,
+and creates an external invitation. External recipients accept with a signed
+provider access token; no local password is created. See the
+[shared-mode onboarding guide](shared-tenant-onboarding.md) for both flows.
 
 The `app.features.*` switches in `make setup` apply to the whole installation.
 JAVARA does not currently provide per-tenant feature toggles; a tenant-level
@@ -170,6 +285,12 @@ deployment migration that changes permissions granted to active roles must
 advance `javara_tenants.authorization_revision` in the same migration
 transaction; run migrations as a controlled deployment operation.
 
+With `auth-api` disabled and `resource-server` enabled, JAVARA does not handle
+user login or MFA. If external IdP mode is enabled, it validates configured
+external JWTs and resolves the linked JAVARA identity, membership, and
+authorities. Otherwise it accepts only JAVARA-compatible tokens.
+`@PreAuthorize` authorizes the authenticated principal and authorities
+provided by a validated token; it does not authenticate a user by itself.
 If `resource-server` is disabled, the API filter chain does not validate bearer
 tokens and unmatched routes are public. Method-level `@PreAuthorize` checks
 remain active, so routes that require an authenticated principal may still
@@ -352,20 +473,22 @@ app:
   security:
     jwt:
       transport: COOKIE
-      signing-key: "<use-a-unique-secret-from-your-secret-manager>"
       access-token-ttl: 15m
       refresh-token-ttl: 30d
       refresh-token-rotation-enabled: true
 ```
 
-Use a strong, unique signing key for each environment. Do not copy the example
-value above into a real deployment. The key must be Base64-encoded and decode
-to at least 32 bytes. `make setup` and `make install` generate one for local
-use. To generate a key for manual local configuration, run:
+JAVARA signs issued tokens with RS256 when asymmetric key locations are
+configured. `make setup` and `make install` create a local RSA keypair;
+`make jwt-setup` configures the public issuer URL and audience in
+`config/jwt.yml`. The private key is used only by JAVARA. Child APIs retrieve
+the public key set from `/.well-known/jwks.json`; see the
+[cross-service JWT integration guide](jwt-integration.md).
 
-```bash
-openssl rand -base64 32
-```
+The legacy Base64 HMAC `signing-key` remains available for development
+compatibility. Production, staging, and prod profiles reject HMAC signing.
+Migrate existing deployments to RSA before relying on JAVARA as a central
+issuer.
 
 `refresh-token-ttl` is the lifetime of a refresh token, but the session policy
 can impose a shorter total lifetime:
@@ -473,10 +596,18 @@ describes what clients should do for each outcome.
 
 ## Multi-factor authentication
 
-MFA is enabled but optional by default. JAVARA currently supports email
-one-time codes and WebAuthn passkeys. The deployment-wide `allowed-methods`
-setting limits which factors users can enroll or select at login; there is no
-tenant-specific policy model.
+MFA is enabled but optional by default when the built-in `auth-api` is enabled.
+JAVARA currently supports email one-time codes and WebAuthn passkeys. The
+deployment-wide `allowed-methods` setting limits which factors users can enroll
+or select at login; there is no tenant-specific policy model. When `auth-api`
+is disabled, JAVARA does not run its built-in MFA or login flows. A deployment
+may enable `resource-server` to validate tokens and apply `@PreAuthorize`
+authorization rules. If the external IdP integration is enabled, JAVARA
+validates the explicitly configured provider tokens and resolves linked local
+permissions. Otherwise, the built-in decoder accepts only JAVARA-compatible
+tokens. For external users, configure MFA and recovery at the identity
+provider; JAVARA's Email OTP and WebAuthn settings do not enforce the IdP's
+MFA policy.
 
 ```yaml
 app:
@@ -484,6 +615,7 @@ app:
     mfa:
       enabled: true
       required: false
+      profile: STANDARD
       default-method: EMAIL_OTP
       allowed-methods:
         - EMAIL_OTP
@@ -495,11 +627,56 @@ app:
         - https://app.example.com
 ```
 
-Set `required: true` to require MFA for all accounts. Accounts without an
-enrolled factor must enroll the configured default factor during their next
-login before tokens are issued. Set `allowed-methods` to only `WEBAUTHN` and
-`default-method: WEBAUTHN` when deployment policy requires passkeys. WebAuthn
-requires the correct relying-party ID and exact browser origins; production,
+`STANDARD` is the general-purpose profile. It allows Email OTP and WebAuthn;
+Email OTP is the default method, and MFA remains optional unless
+`required: true` is selected. This mode does not meet ASVS Level 3's prohibition
+on email authentication.
+
+Select `PHISHING_RESISTANT` when the deployment requires WebAuthn-only login
+MFA:
+
+```yaml
+app:
+  security:
+    mfa:
+      enabled: true
+      required: true
+      profile: PHISHING_RESISTANT
+      default-method: WEBAUTHN
+      allowed-methods:
+        - WEBAUTHN
+      challenge-ttl: 5m
+      max-attempts: 5
+      relying-party-id: auth.example.com
+      allowed-origins:
+        - https://app.example.com
+```
+
+JAVARA rejects a `PHISHING_RESISTANT` configuration at startup unless MFA is
+enabled and required, `WEBAUTHN` is the default method, and it is the only
+allowed method. This prevents Email OTP from being selected or used as a
+risk-step-up fallback. WebAuthn user verification is required for registration
+and authentication. Accounts without an enrolled factor can complete the
+restricted required-enrollment flow before receiving tokens. If an account is
+already risk-flagged and has no usable WebAuthn factor, login is denied and
+JAVARA publishes `MfaRecoveryRequiredEvent`; a client integration can listen
+for this event and invoke its independently verified recovery process. Client
+integrations may also call `MfaService.requestRecovery(userId)` after they
+independently verify a recovery request. Event listeners are hooks only:
+JAVARA does not verify the client's recovery proof or provide an email-based
+recovery bypass. Encourage users to register a backup authenticator.
+
+The profile enforces WebAuthn and user verification, but does not attest or
+certify that a credential is a physical hardware security key. Clients must
+provide compatible authenticators and define which authenticator types are
+acceptable for their assurance requirements. Choosing this profile alone does
+not establish ASVS Level 3 compliance; validate the real authenticators,
+deployment, all authentication paths, and recovery process.
+
+Set `required: true` in `STANDARD` to require MFA for all accounts. Accounts
+without an enrolled factor must enroll the configured default factor during
+their next login before tokens are issued. WebAuthn requires the correct
+relying-party ID and exact browser origins; production,
 staging, and `prod` profiles reject `localhost` relying-party IDs and
 non-HTTPS origins. Use HTTPS for deployed applications.
 

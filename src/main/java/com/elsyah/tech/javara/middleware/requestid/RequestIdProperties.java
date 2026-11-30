@@ -5,6 +5,14 @@ import java.util.regex.Pattern;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
+/**
+ * RequestIdProperties holds the configuration for the request ID filter.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-30
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 @ConfigurationProperties(prefix = "app.web.request-id")
 public record RequestIdProperties(
         @DefaultValue("true") boolean enabled,

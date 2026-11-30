@@ -262,10 +262,10 @@ It is not endorsed by OWASP.
 | `v5.0.0-V6.2.12` | L2 | In scope | Pending | [AUTH-04](assessment/authentication-session-review.md#auth-04) | Offline hash lookup implemented; approved corpus and deployment evidence remain. |
 | `v5.0.0-V6.3.1` | L1 | Pending | Not assessed |  |  |
 | `v5.0.0-V6.3.2` | L1 | Pending | Not assessed |  |  |
-| `v5.0.0-V6.3.3` | L2 | In scope | Fail | [AUTH-05](assessment/authentication-session-review.md#auth-05) | Local Email OTP enrollment/login and session revocation manually verified; verify production WebAuthn policy, authenticators, and phishing resistance. |
+| `v5.0.0-V6.3.3` | L2 | In scope | Fail | [AUTH-05](assessment/authentication-session-review.md#auth-05) | `PHISHING_RESISTANT` requires WebAuthn-only MFA and user verification; verify the client's approved hardware authenticators and every production authentication/recovery path before changing disposition. |
 | `v5.0.0-V6.3.4` | L2 | Pending | Not assessed |  |  |
 | `v5.0.0-V6.3.5` | L3 | In scope | Pending | [AUTH-06](assessment/authentication-session-review.md#auth-06) | Failed-authentication thresholds now trigger a bounded risk window and MFA/email step-up rather than an unauthenticated hard account lock. Retest this behavior, source/security-change notifications, staging client-address/proxy handling, and the complete requirement. |
-| `v5.0.0-V6.3.6` | L3 | Pending | Not assessed |  |  |
+| `v5.0.0-V6.3.6` | L3 | In scope | Pending | [AUTH-11](assessment/authentication-session-review.md#auth-11) | `STANDARD` supports Email OTP; `PHISHING_RESISTANT` rejects email factors and fallback. Test all production authentication and recovery paths before changing disposition. |
 | `v5.0.0-V6.3.7` | L3 | In scope | Pending | [AUTH-07](assessment/authentication-session-review.md#auth-07) | Email notifications implemented; verify all event delivery and failure/retry handling. |
 | `v5.0.0-V6.3.8` | L3 | In scope | Pending | [AUTH-08](assessment/authentication-session-review.md#auth-08) | Registration returns the same generic response for new and existing addresses; automated checks and local retest pass. Complete requirement review, including timing considerations, remains. |
 | `v5.0.0-V6.4.1` | L1 | Pending | Not assessed |  |  |

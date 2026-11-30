@@ -14,6 +14,14 @@ import com.elsyah.tech.javara.middleware.ratelimit.RefreshRateLimitProperties;
 import com.elsyah.tech.javara.middleware.ratelimit.RegisterRateLimitProperties;
 import com.elsyah.tech.javara.middleware.ratelimit.SessionReauthRateLimitProperties;
 
+/**
+ * AuthRateLimitInterceptor is a handler interceptor for applying rate limiting to authentication endpoints.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-30
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 @Component
 @ConditionalOnProperty(
         prefix = "app.features",

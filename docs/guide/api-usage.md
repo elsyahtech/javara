@@ -11,6 +11,133 @@ token determines its tenant.
 
 ## Authentication
 
+### JAVARA-issued tokens
+
+When JAVARA is the central issuer, use its built-in login flow for user tokens
+or the service client-credentials flow for backend services. Child APIs
+validate signatures using `/.well-known/jwks.json` and enforce the configured
+issuer, audience, and scopes. See the
+[cross-service JWT integration guide](jwt-integration.md) for the claim
+contract, key rotation, and current limitations.
+
+### External identity provider
+
+When `app.security.external-idp.enabled=true`, obtain an access token from the
+configured identity provider; JAVARA does not expose its built-in login,
+refresh, logout, password-recovery, or MFA endpoints in this mode. Send the
+provider's signed access token as a bearer token. In `SHARED` mode, include
+the tenant key as a separate header:
+
+```http
+GET /api/v1/users
+X-Tenant-Key: <tenant-key>
+Authorization: Bearer <external-access-token>
+```
+
+JAVARA validates the configured issuer, signature, expiry, subject, and
+audience, then resolves the exact `(iss, sub)` identity link and active tenant
+membership. The token email is not used to select or link an account.
+`@PreAuthorize` checks the resulting JAVARA authorities; the identity provider
+performs sign-in and supplies the external token.
+
+An administrator with `users:manage` can use one of the configured
+provisioning workflows. In `ADMIN` mode, explicitly provision a new external
+identity:
+
+```http
+POST /api/v1/external-identities/provision
+X-Tenant-Key: <tenant-key>
+Authorization: Bearer <linked-administrator-access-token>
+Content-Type: application/json
+
+{
+  "issuerUri": "https://identity.example.com/tenant",
+  "subject": "<exact-sub-claim>",
+  "email": "user@example.com",
+  "roleKeys": ["USER"]
+}
+```
+
+To link an existing JAVARA account, use its local user ID rather than matching
+by email:
+
+```http
+POST /api/v1/external-identities/link
+X-Tenant-Key: <tenant-key>
+Authorization: Bearer <linked-administrator-access-token>
+Content-Type: application/json
+
+{
+  "userId": "<local-user-uuid>",
+  "issuerUri": "https://identity.example.com/tenant",
+  "subject": "<exact-sub-claim>"
+}
+```
+
+Provisioning and linking require an `ADMIN`-mode provider. Assigning a role
+other than `USER` additionally requires `roles:assign`. The external identity
+must be the exact issuer and subject from a signed token. Linking changes that
+account to external authentication; its local password is removed.
+
+For `INVITATION` mode, invite a new address or explicitly target an existing
+local account:
+
+```http
+POST /api/v1/external/invitations
+X-Tenant-Key: <tenant-key>
+Authorization: Bearer <linked-administrator-access-token>
+Content-Type: application/json
+
+{
+  "email": "user@example.com",
+  "issuerUri": "https://identity.example.com/tenant",
+  "roleKey": "USER",
+  "targetUserId": "<optional-local-user-uuid>"
+}
+```
+
+The recipient completes sign-in with that issuer and sends the single-use
+invitation token together with an access token from the same provider:
+
+```http
+POST /api/v1/external/invitations/accept
+Authorization: Bearer <external-access-token>
+Content-Type: application/json
+
+{"token": "<single-use-invitation-token>"}
+```
+
+Do not send `X-Tenant-Key` on acceptance; the invitation identifies the
+tenant. The token must have the configured issuer, subject, matching email,
+and a Boolean `email_verified: true` claim. If the invitation targets an
+existing account, the account must be named explicitly by `targetUserId`;
+acceptance never links by email alone. The invitation expires after 24 hours.
+
+To revoke a link, use
+`DELETE /api/v1/external-identities/{identityId}` with an authorized linked
+administrator token and the tenant header. The external user's subsequent
+requests are denied. Relinking is an explicit administrative recovery action;
+retrieve the `identityId` from the administrator-only link listing:
+
+```http
+GET /api/v1/external-identities?userId=<local-user-uuid>
+X-Tenant-Key: <tenant-key>
+Authorization: Bearer <linked-administrator-access-token>
+```
+
+The listing contains configured provider and link status but does not expose
+the raw IdP subject. After an identity is revoked, its historical link remains
+available for audit and the same `(iss, sub)` can be linked again only through
+an explicit authorized provisioning, link, or invitation workflow. JAVARA
+does not provide external IdP password or MFA recovery. Configure MFA and
+account recovery at the identity provider.
+
+In `SHARED` mode, configure at least one `INVITATION`-mode provider and SMTP,
+then run `make tenant-setup` to create the first tenant and invite its initial
+`TENANT_ADMIN`. See [shared tenant onboarding](shared-tenant-onboarding.md)
+and [external IdP configuration](configuration.md#runtime-modules) for the
+complete setup and trust requirements.
+
 In `BEARER` mode, sign in at `POST /api/v1/auth/login`. If MFA is not required
 for the account, the response contains `data.accessToken` and
 `data.refreshToken`. When MFA is enabled for the account, login instead returns
@@ -291,6 +418,17 @@ role can also receive catalogued permissions. The code defines which
 permission protects each endpoint; creating a role cannot invent new
 endpoint capabilities.
 
+When `auth-api=false` and `identity-management=true`, `GET /api/v1/users` and
+`GET /api/v1/users/{id}` remain available for tenant-scoped user discovery and
+administration. They require the same `users:read` permission as in built-in
+authentication mode. User creation and account mutations remain unavailable
+without `auth-api`. When external IdP support is enabled, use the configured
+identity provider and JAVARA's invitation, membership, role, and
+external-identity management endpoints instead. Other identity-provider
+integrations must provide their own provisioning and linking workflow. If both
+`auth-api` and `identity-management` are disabled, the user routes are not
+registered.
+
 Role definitions, assignments, and permissions are stored in PostgreSQL and
 resolved from the database for each authenticated request. Redis caches the
 effective authorization snapshot using tenant and revision-specific keys;
@@ -465,6 +603,10 @@ count toward the configured suspicious-authentication threshold. That threshold
 can require step-up on the next sign-in, but does not hard-lock the account;
 each challenge remains limited to its own configured attempts. A correct code
 before expiry or the attempt limit completes authentication and returns tokens.
+When the `PHISHING_RESISTANT` profile is active, email is not an allowed factor
+or step-up fallback; risk step-up requires an enrolled WebAuthn authenticator.
+If none is available, access is denied and the deployment's verified recovery
+process must be used.
 
 An authenticated user can inspect policy and enrolled factors with
 `GET /api/v1/auth/mfa`. Email enrollment starts at

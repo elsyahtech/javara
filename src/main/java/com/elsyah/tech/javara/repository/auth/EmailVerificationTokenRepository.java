@@ -15,6 +15,14 @@ import com.elsyah.tech.javara.entity.auth.EmailVerificationTokenEntity;
 
 import jakarta.persistence.LockModeType;
 
+/**
+ * Repository for managing email verification token entities.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-30
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 public interface EmailVerificationTokenRepository
         extends JpaRepository<EmailVerificationTokenEntity, UUID> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)

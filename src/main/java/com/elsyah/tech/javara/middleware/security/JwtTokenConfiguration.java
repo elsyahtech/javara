@@ -7,6 +7,10 @@ import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
+import com.nimbusds.jose.JWSAlgorithm;
+import com.nimbusds.jwt.proc.DefaultJWTProcessor;
+import com.nimbusds.jose.proc.JWSVerificationKeySelector;
+import com.nimbusds.jose.proc.SecurityContext;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -28,6 +32,14 @@ import org.springframework.security.oauth2.server.authorization.client.Registere
 
 import com.elsyah.tech.javara.service.auth.SessionTokenValidator;
 
+/**
+ * JwtTokenConfiguration is a configuration class for setting up JWT token encoding and decoding.
+ * 
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-30
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 @Configuration
 @ConditionalOnProperty(
         prefix = "app.features",
@@ -39,25 +51,45 @@ import com.elsyah.tech.javara.service.auth.SessionTokenValidator;
     SessionProperties.class
 })
 public class JwtTokenConfiguration {
-    private static final String ISSUER = "javara";
-
     @Bean
+    @ConditionalOnProperty(
+            prefix = "app.security.external-idp",
+            name = "enabled",
+            havingValue = "false",
+            matchIfMissing = true)
+    public JwtEncoder jwtEncoder(
+            JwtProperties properties,
+            ObjectProvider<JwtKeyMaterial> keyMaterialProvider) {
+        JwtKeyMaterial keyMaterial = keyMaterialProvider.getIfAvailable();
+        if (keyMaterial != null) {
+            return new NimbusJwtEncoder(keyMaterial.jwkSource());
+        }
+        return new NimbusJwtEncoder(new ImmutableSecret<>(properties.secretKey()));
+    }
+
     public JwtEncoder jwtEncoder(JwtProperties properties) {
         return new NimbusJwtEncoder(new ImmutableSecret<>(properties.secretKey()));
     }
 
     @Bean
+    @ConditionalOnProperty(
+            prefix = "app.security.external-idp",
+            name = "enabled",
+            havingValue = "false",
+            matchIfMissing = true)
     public JwtDecoder jwtDecoder(
             JwtProperties properties,
             ObjectProvider<RegisteredClientRepository> registeredClientRepositories,
             ObjectProvider<ServiceAuthProperties> serviceAuthProperties,
             SessionTokenValidator sessionTokenValidator,
+            ObjectProvider<JwtKeyMaterial> keyMaterialProvider,
             Clock clock) {
         return createJwtDecoder(
                 properties,
                 registeredClientRepositories::getIfAvailable,
                 serviceAuthProperties::getIfAvailable,
                 sessionTokenValidator::isActive,
+                keyMaterialProvider.getIfAvailable(),
                 clock);
     }
 
@@ -66,20 +98,38 @@ public class JwtTokenConfiguration {
     }
 
     public JwtDecoder jwtDecoder(JwtProperties properties, Clock clock) {
-        return createJwtDecoder(properties, () -> null, () -> null, token -> true, clock);
+        return createJwtDecoder(properties, () -> null, () -> null, token -> true, null, clock);
     }
 
-    private JwtDecoder createJwtDecoder(
+    public JwtDecoder createJwtDecoder(
             JwtProperties properties,
             Supplier<RegisteredClientRepository> registeredClientRepository,
             Supplier<ServiceAuthProperties> serviceAuthProperties,
             Predicate<Jwt> userSessionValidator,
+            JwtKeyMaterial keyMaterial,
             Clock clock) {
-        NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(properties.secretKey())
-                .macAlgorithm(MacAlgorithm.HS256)
-                .build();
-        OAuth2TokenValidator<Jwt> issuerValidator = JwtValidators.createDefaultWithIssuer(ISSUER);
+        NimbusJwtDecoder decoder;
+        if (keyMaterial != null) {
+            DefaultJWTProcessor<SecurityContext> processor = new DefaultJWTProcessor<>();
+            processor.setJWSKeySelector(new JWSVerificationKeySelector<>(
+                    JWSAlgorithm.RS256,
+                    keyMaterial.jwkSource()));
+            decoder = new NimbusJwtDecoder(processor);
+        } else {
+            decoder = NimbusJwtDecoder.withSecretKey(properties.secretKey())
+                    .macAlgorithm(MacAlgorithm.HS256)
+                    .build();
+        }
+        OAuth2TokenValidator<Jwt> issuerValidator =
+                JwtValidators.createDefaultWithIssuer(properties.issuer());
         decoder.setJwtValidator(token -> {
+            var issuerResult = issuerValidator.validate(token);
+            if (issuerResult.hasErrors()) {
+                return issuerResult;
+            }
+            if (!token.getAudience().contains(properties.audience())) {
+                return invalidToken();
+            }
             if ("service".equals(token.getClaimAsString("principal_type"))) {
                 ServiceAuthProperties config = serviceAuthProperties.get();
                 RegisteredClientRepository repository = registeredClientRepository.get();
@@ -96,10 +146,6 @@ public class JwtTokenConfiguration {
                         || !config.allowedScopes().containsAll(scopes)) {
                     return invalidToken();
                 }
-                var issuerResult = JwtValidators.createDefaultWithIssuer(config.issuer()).validate(token);
-                if (issuerResult.hasErrors()) {
-                    return issuerResult;
-                }
                 RegisteredClient client = repository.findByClientId(clientId);
                 if (client == null
                         || client.getClientSecretExpiresAt() != null
@@ -109,10 +155,6 @@ public class JwtTokenConfiguration {
                 return OAuth2TokenValidatorResult.success();
             }
 
-            var issuerResult = issuerValidator.validate(token);
-            if (issuerResult.hasErrors()) {
-                return issuerResult;
-            }
             if (!token.hasClaim("principal_type")
                     && hasValidUserSubject(token)
                     && userSessionValidator.test(token)) {
@@ -137,7 +179,4 @@ public class JwtTokenConfiguration {
                 new OAuth2Error("invalid_token", "The access token claims are not valid", null));
     }
 
-    public static String issuer() {
-        return ISSUER;
-    }
 }

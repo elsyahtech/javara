@@ -18,6 +18,7 @@ configured, and operated.
 - [Configuration](guide/configuration.md)
 - [Database migrations and seed data](guide/database-migrations-and-seeding.md)
 - [Service-to-service authentication](guide/service-authentication.md)
+- [Child API JWT integration](guide/jwt-integration.md)
 - [API and access rules](guide/api-usage.md)
 - [Troubleshooting](guide/troubleshooting.md)
 - [Production and business adoption](guide/production-and-adoption.md)

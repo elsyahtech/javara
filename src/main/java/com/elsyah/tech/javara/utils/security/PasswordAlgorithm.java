@@ -2,6 +2,14 @@ package com.elsyah.tech.javara.utils.security;
 
 import java.util.Locale;
 
+/**
+ * Enum representing the supported password hashing algorithms.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2024-06-15
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 public enum PasswordAlgorithm {
     ARGON2,
     BCRYPT;

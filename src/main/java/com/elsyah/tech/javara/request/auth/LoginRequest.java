@@ -6,6 +6,14 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
+/**
+ * LoginRequest is used to represent the request for user login.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2024-06-15
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 public record LoginRequest(
         @NotBlank(message = "email is required")
         @Email(message = "email is not valid")

@@ -20,6 +20,14 @@ import com.elsyah.tech.javara.response.auth.SessionResponse;
 import com.elsyah.tech.javara.service.common.ServiceResult;
 import com.elsyah.tech.javara.utils.security.PasswordHashService;
 
+/**
+ * Service class for handling session management logic.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-29
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 @Service
 @ConditionalOnProperty(
         prefix = "app.features",

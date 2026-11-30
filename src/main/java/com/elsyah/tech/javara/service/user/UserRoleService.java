@@ -28,6 +28,14 @@ import com.elsyah.tech.javara.service.user.RoleAuditService.EventType;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
+/**
+ * Service for managing user roles.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2024-06-15
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 @Service
 public class UserRoleService {
     private static final Logger LOGGER = LoggerFactory.getLogger(UserRoleService.class);
@@ -262,6 +270,12 @@ public class UserRoleService {
 
     @Transactional
     public void assignInitialRoles(UUID userId, UUID tenantId, List<String> roleKeys) {
+        assignInitialRoles(userId, tenantId, roleKeys, null);
+    }
+
+    @Transactional
+    public void assignInitialRoles(
+            UUID userId, UUID tenantId, List<String> roleKeys, UUID actorUserId) {
         LinkedHashSet<String> initialRoleKeys = new LinkedHashSet<>(roleKeys);
         initialRoleKeys.add("USER");
         List<String> normalizedKeys = initialRoleKeys.stream().sorted().toList();
@@ -277,12 +291,12 @@ public class UserRoleService {
                 userId,
                 tenantId);
         for (String roleKey : normalizedKeys) {
-            insertRoleAssignment(userId, tenantId, null, roleKey);
+            insertRoleAssignment(userId, tenantId, actorUserId, roleKey);
         }
         roleAuditService.record(
                 EventType.USER_ROLE_ASSIGNMENT_INITIALIZED,
                 tenantId,
-                null,
+                actorUserId,
                 userId,
                 null,
                 null,

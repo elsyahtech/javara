@@ -2,6 +2,14 @@ package com.elsyah.tech.javara.middleware.tenancy;
 
 import java.util.Optional;
 
+/**
+ * TenantContextHolder is a utility class for managing the tenant context within the application.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-30
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 public final class TenantContextHolder {
     private static final ThreadLocal<TenantContext> CURRENT = new ThreadLocal<>();
 

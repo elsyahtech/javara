@@ -15,6 +15,14 @@ import com.elsyah.tech.javara.entity.auth.UserSessionEntity;
 
 import jakarta.persistence.LockModeType;
 
+/**
+ * Repository for managing user session entities.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2024-06-15
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 public interface UserSessionRepository extends JpaRepository<UserSessionEntity, UUID> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""

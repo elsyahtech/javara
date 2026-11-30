@@ -5,7 +5,7 @@ import java.util.UUID;
 
 import jakarta.validation.Valid;
 
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -21,19 +21,24 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.elsyah.tech.javara.exception.ApiException;
+import com.elsyah.tech.javara.middleware.feature.IdentityManagementCondition;
 import com.elsyah.tech.javara.request.user.RoleRequest;
 import com.elsyah.tech.javara.request.user.UserRoleAssignmentRequest;
 import com.elsyah.tech.javara.response.common.ApiResponse;
 import com.elsyah.tech.javara.response.user.RoleResponse;
 import com.elsyah.tech.javara.service.user.UserRoleService;
 
+/**
+ * UserRoleController is a REST controller that handles user role management operations.
+ *
+ * @author Elmansyah
+ * @version 1.0.0
+ * @since 2026-11-18
+ * @contact https://www.linkedin.com/in/elmansyah
+ */
 @RestController
 @RequestMapping("/api/v1")
-@ConditionalOnProperty(
-        prefix = "app.features",
-        name = "auth-api",
-        havingValue = "true",
-        matchIfMissing = true)
+@Conditional(IdentityManagementCondition.class)
 public class UserRoleController {
     private final UserRoleService userRoleService;
 
@@ -119,11 +124,17 @@ public class UserRoleController {
     }
 
     private UUID actorUserId(Jwt jwt) {
-        if (jwt == null || jwt.getSubject() == null) {
+        String principalId = jwt == null
+                ? null
+                : jwt.getClaimAsString("javara_user_id");
+        if (principalId == null && jwt != null) {
+            principalId = jwt.getSubject();
+        }
+        if (principalId == null) {
             throw new ApiException("User authentication is required", HttpStatus.UNAUTHORIZED);
         }
         try {
-            return UUID.fromString(jwt.getSubject());
+            return UUID.fromString(principalId);
         } catch (IllegalArgumentException exception) {
             throw new ApiException("User authentication is required", HttpStatus.UNAUTHORIZED);
         }

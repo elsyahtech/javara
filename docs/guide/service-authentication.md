@@ -10,18 +10,21 @@ Service authentication is enabled by default and can be disabled independently:
 
 ```properties
 app.security.service-auth.enabled=true
-app.security.service-auth.issuer=https://api.example.com
 app.security.service-auth.access-token-ttl=5m
 app.security.service-auth.allowed-scopes[0]=service.read
+app.security.jwt.issuer=https://auth.example.com
+app.security.jwt.audience=javara-api
 ```
 
-Set `issuer` to the stable, externally visible base URL for this authorization
-server. It must match the URL resource servers expect in the JWT `iss` claim.
-The default issuer is `http://localhost:8080` for local development. The
-default token lifetime is five minutes (maximum one hour), and the default
-allowlist contains only `service.read`. Configure only the scopes required by
-your services. Flyway creates the PostgreSQL-backed OAuth client and
-authorization tables.
+User and service access tokens share the issuer and audience configured under
+`app.security.jwt`. Set the public issuer to a stable HTTPS URL and configure
+it with `make jwt-setup`; see the
+[cross-service JWT integration guide](jwt-integration.md) for JWKS and
+downstream validation. The default local issuer is `http://localhost:8080`.
+The service-token lifetime defaults to five minutes (maximum one hour), and
+the default scope allowlist contains only `service.read`. Configure only the
+scopes required by your services. Flyway creates the PostgreSQL-backed OAuth
+client and authorization tables.
 
 When `app.security.service-auth.enabled=false`, the authorization endpoint and
 the administrative service-client API are not registered. User cookie/Bearer
@@ -82,8 +85,8 @@ distinguished by the `principal_type=service` and `client_id` JWT claims; they
 receive no user roles. Resource APIs should authorize the narrowest required
 scope rather than treating an authenticated service as an administrator.
 
-Access tokens are signed using the configured JWT signing key and are
-self-contained. In this application, client revocation is checked against the
-PostgreSQL client record when service tokens are validated. Independent
-resource servers that do not perform this active-client check can continue to
-accept an already-issued token until its short expiration time.
+Access tokens are signed with JAVARA's RSA key when asymmetric signing is
+configured and are self-contained. In this application, client revocation is
+checked against the PostgreSQL client record when service tokens are
+validated. Independent resource servers that only validate signatures and
+claims can continue to accept an already-issued token until its expiration.

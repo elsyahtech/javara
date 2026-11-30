@@ -1,0 +1,328 @@
+package com.elsyah.tech.javara.integration;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.time.Instant;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.stream.Collectors;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.ApplicationContext;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.bind.annotation.RequestMethod;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
+
+import com.elsyah.tech.javara.middleware.security.ExternalIdpProperties;
+import com.elsyah.tech.javara.middleware.security.MfaProperties;
+import com.elsyah.tech.javara.middleware.tenancy.TenantContextHolder;
+import com.elsyah.tech.javara.service.tenancy.ExternalIdpInvitationService;
+import com.elsyah.tech.javara.service.user.ExternalIdentityService;
+import com.elsyah.tech.javara.exception.ApiException;
+import com.elsyah.tech.javara.testsupport.PostgresRedisTestSupport;
+
+@SpringBootTest(properties = {
+    "app.features.auth-api=false",
+    "app.features.resource-server=true",
+    "app.features.identity-management=true",
+    "app.features.rate-limiting=false",
+    "app.security.service-auth.enabled=false",
+    "app.security.external-idp.enabled=true",
+    "app.security.external-idp.providers[0].id=test-idp",
+    "app.security.external-idp.providers[0].issuer-uri=https://issuer.example/tenant",
+    "app.security.external-idp.providers[0].jwk-set-uri=http://127.0.0.1:1/jwks",
+    "app.security.external-idp.providers[0].audiences[0]=javara-api",
+    "app.security.external-idp.providers[1].id=invitation-idp",
+    "app.security.external-idp.providers[1].issuer-uri=https://invitation.example/tenant",
+    "app.security.external-idp.providers[1].jwk-set-uri=http://127.0.0.1:1/jwks",
+    "app.security.external-idp.providers[1].audiences[0]=javara-api",
+    "app.security.external-idp.providers[1].provisioning-mode=INVITATION",
+    "app.security.external-idp.bootstrap-admin.enabled=true",
+    "app.security.external-idp.bootstrap-admin.issuer-uri=https://issuer.example/tenant",
+    "app.security.external-idp.bootstrap-admin.subject=bootstrap-subject",
+    "app.security.external-idp.bootstrap-admin.email=external-admin@example.com",
+    "app.security.external-idp.bootstrap-admin.tenant-key=default",
+    "app.security.jwt.signing-key=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
+    "app.security.jwt.transport=BEARER",
+    "app.security.bootstrap-admin.enabled=false"
+})
+@AutoConfigureMockMvc
+class ExternalIdpAuthenticationIntegrationTests extends PostgresRedisTestSupport {
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private ApplicationContext applicationContext;
+
+    @Autowired
+    private RequestMappingHandlerMapping requestMappingHandlerMapping;
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private ExternalIdentityService externalIdentityService;
+
+    @Autowired
+    private ExternalIdpInvitationService externalIdpInvitationService;
+
+    @Test
+    void enablesConfiguredExternalJwtValidationWithoutLocalTokenIssuance() throws Exception {
+        assertThat(applicationContext.getBean(JwtDecoder.class)).isNotNull();
+        assertThat(applicationContext.getBeansOfType(JwtEncoder.class)).isEmpty();
+        assertThat(applicationContext.getBean(ExternalIdpProperties.class).providers())
+                .extracting(ExternalIdpProperties.Provider::id)
+                .containsExactly("test-idp", "invitation-idp");
+        assertThat(applicationContext.getBeansOfType(MfaProperties.class)).isEmpty();
+        assertThat(jdbcTemplate.queryForObject(
+                        """
+                        SELECT count(*)
+                        FROM javara_external_identities identity
+                        JOIN javara_users user_record ON user_record.id = identity.user_id
+                        WHERE identity.issuer_uri = ?
+                          AND identity.subject = ?
+                          AND user_record.email = ?
+                          AND user_record.authentication_source = 'EXTERNAL'
+                          AND user_record.password IS NULL
+                        """,
+                        Integer.class,
+                        "https://issuer.example/tenant",
+                        "bootstrap-subject",
+                        "external-admin@example.com"))
+                .isEqualTo(1);
+        java.util.UUID adminUserId = jdbcTemplate.queryForObject(
+                "SELECT id FROM javara_users WHERE email = ?",
+                java.util.UUID.class,
+                "external-admin@example.com");
+        var originalLink = externalIdentityService.listForUser(adminUserId).getFirst();
+        externalIdentityService.revoke(originalLink.id(), adminUserId);
+        assertThat(externalIdentityService.listForUser(adminUserId).getFirst().revokedAt())
+                .isNotNull();
+        externalIdentityService.link(
+                adminUserId,
+                "https://issuer.example/tenant",
+                "bootstrap-subject",
+                adminUserId);
+        assertThat(externalIdentityService.listForUser(adminUserId))
+                .hasSize(2)
+                .anySatisfy(link -> assertThat(link.revokedAt()).isNull())
+                .anySatisfy(link -> assertThat(link.revokedAt()).isNotNull());
+
+        Set<String> routes = requestMappingHandlerMapping.getHandlerMethods()
+                .keySet()
+                .stream()
+                .flatMap(mapping -> mapping.getPatternValues().stream())
+                .collect(Collectors.toSet());
+        assertThat(routes)
+                .contains(
+                        "/api/v1/users",
+                        "/api/v1/external-identities",
+                        "/api/v1/external/invitations",
+                        "/api/v1/external/invitations/accept");
+        assertThat(routes).anyMatch(path -> path.startsWith("/api/v1/users/{id:"));
+        assertThat(requestMappingHandlerMapping.getHandlerMethods().keySet())
+        .noneMatch(mapping -> mapping.getPatternValues().contains("/api/v1/users")
+                && mapping.getMethodsCondition().getMethods().contains(RequestMethod.POST));
+        assertThat(routes).doesNotContain("/api/v1/auth/login");
+
+        mockMvc.perform(post("/api/v1/auth/login"))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/v1/users"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/external-identities")
+                        .param("userId", "00000000-0000-0000-0000-000000000001"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/v1/external/invitations/accept")
+                        .contentType("application/json")
+                        .content("{\"token\":\"single-use-token\"}"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void requiresAnExplicitTenantMembershipForLinkedExternalIdentities() {
+        UUID userId = jdbcTemplate.queryForObject(
+                "SELECT id FROM javara_users WHERE email = ?",
+                UUID.class,
+                "external-admin@example.com");
+        assertThat(externalIdentityService.resolveUserId(
+                        "https://issuer.example/tenant", "bootstrap-subject"))
+                .isEqualTo(userId);
+
+        UUID otherTenantId = UUID.randomUUID();
+        jdbcTemplate.update(
+                "INSERT INTO javara_tenants (id, tenant_key, display_name) VALUES (?, ?, ?)",
+                otherTenantId,
+                "other-" + otherTenantId.toString().substring(0, 8),
+                "Other tenant");
+        TenantContextHolder.set(
+                new TenantContextHolder.TenantContext(otherTenantId, "other-tenant"));
+        try {
+            org.junit.jupiter.api.Assertions.assertThrows(
+                    BadCredentialsException.class,
+                    () -> externalIdentityService.resolveUserId(
+                            "https://issuer.example/tenant", "bootstrap-subject"));
+        } finally {
+            TenantContextHolder.clear();
+        }
+    }
+
+    @Test
+    void acceptsOnlyMatchingVerifiedInvitationAndRejectsReplay() throws Exception {
+        String rawToken = "external-invitation-token";
+        UUID tenantId = defaultTenantId();
+        insertInvitation(
+                tenantId,
+                "invited-external@example.com",
+                rawToken,
+                "https://invitation.example/tenant",
+                Instant.now().plusSeconds(600));
+
+        org.junit.jupiter.api.Assertions.assertThrows(
+                ApiException.class,
+                () -> externalIdpInvitationService.accept(
+                        rawToken,
+                        jwt("https://invitation.example/tenant", "wrong@example.com", true)));
+        org.junit.jupiter.api.Assertions.assertThrows(
+                ApiException.class,
+                () -> externalIdpInvitationService.accept(
+                        rawToken,
+                        jwt("https://invitation.example/tenant", "invited-external@example.com", false)));
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT accepted_at IS NULL FROM javara_tenant_invitations "
+                                + "WHERE token_hash = ?",
+                        Boolean.class,
+                        hashToken(rawToken)))
+                .isTrue();
+
+        var accepted = externalIdpInvitationService.accept(
+                rawToken,
+                jwt(
+                        "https://invitation.example/tenant",
+                        "invited-external@example.com",
+                        true));
+        assertThat(accepted.email()).isEqualTo("invited-external@example.com");
+        assertThat(jdbcTemplate.queryForObject(
+                        """
+                        SELECT count(*)
+                        FROM javara_external_identities
+                        WHERE issuer_uri = ? AND subject = ? AND revoked_at IS NULL
+                        """,
+                        Integer.class,
+                        "https://invitation.example/tenant",
+                        subjectFor("invited-external@example.com")))
+                .isEqualTo(1);
+        org.junit.jupiter.api.Assertions.assertThrows(
+                ApiException.class,
+                () -> externalIdpInvitationService.accept(
+                        rawToken,
+                        jwt(
+                                "https://invitation.example/tenant",
+                                "invited-external@example.com",
+                                true)));
+    }
+
+    @Test
+    void consumesConcurrentInvitationAcceptanceOnlyOnce() throws Exception {
+        String rawToken = "concurrent-external-invitation-token";
+        insertInvitation(
+                defaultTenantId(),
+                "race-external@example.com",
+                rawToken,
+                "https://invitation.example/tenant",
+                Instant.now().plusSeconds(600));
+        var jwt = jwt(
+                "https://invitation.example/tenant",
+                "race-external@example.com",
+                true);
+        var executor = Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            var first = executor.submit(() -> acceptConcurrently(rawToken, jwt, ready, start));
+            var second = executor.submit(() -> acceptConcurrently(rawToken, jwt, ready, start));
+            ready.await();
+            start.countDown();
+            assertThat(List.of(first.get(), second.get()))
+                    .containsExactlyInAnyOrder(true, false);
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    private boolean acceptConcurrently(
+            String rawToken, Jwt jwt, CountDownLatch ready, CountDownLatch start)
+            throws InterruptedException {
+        ready.countDown();
+        start.await();
+        try {
+            externalIdpInvitationService.accept(rawToken, jwt);
+            return true;
+        } catch (ApiException exception) {
+            return false;
+        }
+    }
+
+    private UUID defaultTenantId() {
+        return jdbcTemplate.queryForObject(
+                "SELECT id FROM javara_tenants WHERE tenant_key = 'default'",
+                UUID.class);
+    }
+
+    private void insertInvitation(
+            UUID tenantId, String email, String rawToken, String issuer, Instant expiresAt) {
+        jdbcTemplate.update(
+                """
+                INSERT INTO javara_tenant_invitations
+                    (tenant_id, email, token_hash, expires_at, role_key, external_issuer_uri)
+                VALUES (?, ?, ?, ?, 'USER', ?)
+                """,
+                tenantId,
+                email,
+                hashToken(rawToken),
+                java.sql.Timestamp.from(expiresAt),
+                issuer);
+    }
+
+    private static Jwt jwt(String issuer, String email, boolean emailVerified) {
+        Instant now = Instant.now();
+        return Jwt.withTokenValue("verified-test-token")
+                .header("alg", "RS256")
+                .issuer(issuer)
+                .subject(subjectFor(email))
+                .issuedAt(now)
+                .expiresAt(now.plusSeconds(600))
+                .claim("email", email)
+                .claim("email_verified", emailVerified)
+                .build();
+    }
+
+    private static String subjectFor(String email) {
+        return email.substring(0, email.indexOf('@')) + "-subject";
+    }
+
+    private static String hashToken(String rawToken) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(rawToken.getBytes(StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("SHA-256 is unavailable", exception);
+        }
+    }
+}

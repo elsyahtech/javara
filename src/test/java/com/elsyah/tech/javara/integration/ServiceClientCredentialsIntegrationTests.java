@@ -1,6 +1,7 @@
 package com.elsyah.tech.javara.integration;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -11,10 +12,16 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
 
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -27,6 +34,8 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
@@ -44,13 +53,28 @@ import com.elsyah.tech.javara.testsupport.SessionTokenTestSupport;
 import com.elsyah.tech.javara.utils.security.PasswordHashService;
 
 @SpringBootTest(properties = {
-        "app.security.jwt.signing-key=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
         "app.security.jwt.transport=BEARER",
         "app.security.bootstrap-admin.enabled=false",
         "app.security.service-auth.enabled=true"
 })
 @AutoConfigureMockMvc
 class ServiceClientCredentialsIntegrationTests extends PostgresRedisTestSupport {
+    private static final String TEST_KEY_ID = "service-integration-test-key";
+    private static final Path TEST_KEY_DIRECTORY = createTestKeyDirectory();
+
+    @DynamicPropertySource
+    static void configureJwtKeys(DynamicPropertyRegistry registry) {
+        registry.add(
+                "app.security.jwt.private-key-location",
+                () -> TEST_KEY_DIRECTORY.resolve("private.pem").toUri().toString());
+        registry.add(
+                "app.security.jwt.public-key-location",
+                () -> TEST_KEY_DIRECTORY.resolve("public.pem").toUri().toString());
+        registry.add("app.security.jwt.active-key-id", () -> TEST_KEY_ID);
+        registry.add("app.security.jwt.user-claim-mappings.external_user_id", () -> "sub");
+        registry.add("app.security.jwt.service-claim-mappings.service_name", () -> "client_id");
+    }
+
     @Autowired
     private MockMvc mockMvc;
 
@@ -84,8 +108,28 @@ class ServiceClientCredentialsIntegrationTests extends PostgresRedisTestSupport 
     @Autowired
     private ObjectMapper objectMapper;
 
+    @AfterAll
+    static void removeTestKeyDirectory() throws Exception {
+        Files.deleteIfExists(TEST_KEY_DIRECTORY.resolve("private.pem"));
+        Files.deleteIfExists(TEST_KEY_DIRECTORY.resolve("public.pem"));
+        Files.deleteIfExists(TEST_KEY_DIRECTORY);
+    }
+
     private String provisionedClientId;
     private final List<UUID> createdUserIds = new ArrayList<>();
+
+    @Test
+    void publishesPublicSigningKeyWithoutAuthentication() throws Exception {
+        MvcResult result = mockMvc.perform(get("/.well-known/jwks.json"))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        var jwks = objectMapper.readTree(result.getResponse().getContentAsString());
+        assertEquals(1, jwks.path("keys").size());
+        var key = jwks.path("keys").get(0);
+        assertEquals(TEST_KEY_ID, key.path("kid").asString());
+        assertFalse(key.has("d"));
+    }
 
     @AfterEach
     void revokeProvisionedClient() {
@@ -108,6 +152,8 @@ class ServiceClientCredentialsIntegrationTests extends PostgresRedisTestSupport 
     @Test
     void adminCanProvisionRotateAndRevokeClientCredentialsWithoutCreatingUserRoles() throws Exception {
         String adminToken = userToken(UserRole.ADMIN);
+        Jwt adminJwt = jwtDecoder.decode(adminToken);
+        assertEquals(adminJwt.getSubject(), adminJwt.getClaimAsString("external_user_id"));
         mockMvc.perform(post("/api/v1/service-clients")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"inventory sync\",\"scopes\":[\"service.read\"]}"))
@@ -161,6 +207,10 @@ class ServiceClientCredentialsIntegrationTests extends PostgresRedisTestSupport 
         Jwt decoded = jwtDecoder.decode(oldJwt);
         org.junit.jupiter.api.Assertions.assertEquals("service", decoded.getClaimAsString("principal_type"));
         org.junit.jupiter.api.Assertions.assertEquals(provisionedClientId, decoded.getClaimAsString("client_id"));
+        assertEquals(List.of("javara-api"), decoded.getAudience());
+        assertEquals("http://localhost:8080", decoded.getIssuer().toString());
+        assertEquals(TEST_KEY_ID, decoded.getHeaders().get("kid"));
+        assertEquals(provisionedClientId, decoded.getClaimAsString("service_name"));
         assertNull(decoded.getClaim("roles"));
         assertTrue(decoded.getClaimAsStringList("scope").contains("service.read"));
 
@@ -252,5 +302,30 @@ class ServiceClientCredentialsIntegrationTests extends PostgresRedisTestSupport 
         String credentials = clientId + ":" + secret;
         return "Basic " + java.util.Base64.getEncoder()
                 .encodeToString(credentials.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static Path createTestKeyDirectory() {
+        try {
+            KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
+            generator.initialize(2048);
+            KeyPair keyPair = generator.generateKeyPair();
+            Path directory = Files.createTempDirectory("javara-jwt-integration-");
+            Files.writeString(
+                    directory.resolve("private.pem"),
+                    toPem("PRIVATE KEY", keyPair.getPrivate().getEncoded()));
+            Files.writeString(
+                    directory.resolve("public.pem"),
+                    toPem("PUBLIC KEY", keyPair.getPublic().getEncoded()));
+            return directory;
+        } catch (Exception exception) {
+            throw new ExceptionInInitializerError(exception);
+        }
+    }
+
+    private static String toPem(String label, byte[] encoded) {
+        String base64 = Base64.getMimeEncoder(64, new byte[] {'\n'}).encodeToString(encoded);
+        return "-----BEGIN " + label + "-----\n"
+                + base64
+                + "\n-----END " + label + "-----\n";
     }
 }

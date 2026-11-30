@@ -15,6 +15,14 @@ import com.elsyah.tech.javara.entity.auth.MfaChallengeEntity;
 
 import jakarta.persistence.LockModeType;
 
+/**
+ * Repository for managing MFA challenge entities.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-30
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 public interface MfaChallengeRepository extends JpaRepository<MfaChallengeEntity, UUID> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT c FROM MfaChallengeEntity c WHERE c.id = :id")

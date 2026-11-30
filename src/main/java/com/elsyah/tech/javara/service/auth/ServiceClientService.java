@@ -25,6 +25,14 @@ import com.elsyah.tech.javara.request.auth.CreateServiceClientRequest;
 import com.elsyah.tech.javara.response.auth.ProvisionedServiceClientResponse;
 import com.elsyah.tech.javara.utils.security.PasswordHashService;
 
+/**
+ * Service class for handling service client provisioning and management.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-29
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 @Service
 @ConditionalOnProperty(
         prefix = "app.security.service-auth",

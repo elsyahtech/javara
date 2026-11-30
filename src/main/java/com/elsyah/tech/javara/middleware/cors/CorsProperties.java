@@ -7,6 +7,14 @@ import java.util.Locale;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
 
+/**
+ * CorsProperties holds the CORS configuration for the application.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-30
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 @Validated
 @ConfigurationProperties(prefix = "app.web.cors")
 public record CorsProperties(

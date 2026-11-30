@@ -17,6 +17,14 @@ import java.util.regex.Pattern;
 import com.elsyah.tech.javara.middleware.config.ApplicationIdentityProperties;
 import com.elsyah.tech.javara.middleware.security.PasswordPolicyProperties;
 
+/**
+ * Service for managing password policies.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-29
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 public class PasswordPolicyService {
     private static final int MIN_COMMON_PASSWORDS = 3_000;
     private static final Pattern HASH_PATTERN =

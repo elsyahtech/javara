@@ -59,6 +59,15 @@ import com.elsyah.tech.javara.service.common.ServiceResult;
 import com.elsyah.tech.javara.service.user.UserService;
 import com.elsyah.tech.javara.service.user.UserRoleService;
 
+/**
+ * 
+ * AuthController is a REST controller that handles authentication
+ * 
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-30
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 @RestController
 @RequestMapping("/api/v1/auth")
 @ConditionalOnProperty(

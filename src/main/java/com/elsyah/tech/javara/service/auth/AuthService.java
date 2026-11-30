@@ -33,6 +33,14 @@ import com.elsyah.tech.javara.service.common.ServiceResult;
 import com.elsyah.tech.javara.service.email.EmailNotificationService;
 import com.elsyah.tech.javara.service.user.UserService;
 
+/**
+ * Service class for handling authentication logic.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-29
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 @Service
 @ConditionalOnProperty(
         prefix = "app.features",

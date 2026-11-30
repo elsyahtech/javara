@@ -8,10 +8,19 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 
 import com.elsyah.tech.javara.entity.auth.MfaMethod;
 
+/**
+ * MfaProperties is a record for holding MFA (Multi-Factor Authentication) configuration properties.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-30
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 @ConfigurationProperties(prefix = "app.security.mfa")
 public record MfaProperties(
         @DefaultValue("true") boolean enabled,
         @DefaultValue("false") boolean required,
+        @DefaultValue("STANDARD") MfaProfile profile,
         @DefaultValue("EMAIL_OTP") MfaMethod defaultMethod,
         @DefaultValue({"EMAIL_OTP", "WEBAUTHN"}) Set<MfaMethod> allowedMethods,
         @DefaultValue("5m") Duration challengeTtl,
@@ -25,6 +34,9 @@ public record MfaProperties(
             throw new IllegalArgumentException(
                     "app.security.mfa.required cannot be true when MFA is disabled");
         }
+        if (profile == null) {
+            throw new IllegalArgumentException("app.security.mfa.profile is required");
+        }
         if (enabled && allowedMethods.isEmpty()) {
             throw new IllegalArgumentException(
                     "app.security.mfa.allowed-methods must include at least one MFA method");
@@ -32,6 +44,15 @@ public record MfaProperties(
         if (enabled && !allowedMethods.contains(defaultMethod)) {
             throw new IllegalArgumentException(
                     "app.security.mfa.default-method must be included in allowed-methods");
+        }
+        if (profile == MfaProfile.PHISHING_RESISTANT
+                && (!enabled
+                        || !required
+                        || defaultMethod != MfaMethod.WEBAUTHN
+                        || !allowedMethods.equals(Set.of(MfaMethod.WEBAUTHN)))) {
+            throw new IllegalArgumentException(
+                    "The PHISHING_RESISTANT MFA profile requires enabled and required MFA, "
+                            + "default-method WEBAUTHN, and allowed-methods containing only WEBAUTHN");
         }
         if (challengeTtl == null
                 || challengeTtl.compareTo(Duration.ofSeconds(30)) < 0

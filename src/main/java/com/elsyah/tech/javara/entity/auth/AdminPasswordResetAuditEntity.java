@@ -8,6 +8,14 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
+/**
+ * AdminPasswordResetAuditEntity represents the audit trail for admin password reset operations.
+ * 
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-30
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 @Entity
 @Table(name = "javara_admin_password_reset_audit")
 public class AdminPasswordResetAuditEntity {

@@ -10,6 +10,9 @@ your product before using real accounts or sensitive data.
 - PostgreSQL-backed user records and Flyway migrations
 - Public USER registration and configurable initial ADMIN setup
 - Bearer-token or HttpOnly-cookie authentication
+- Allowlisted external OIDC JWT validation with issuer, audience, and JWKS checks
+- Explicit external identity linking, administrator/invitation provisioning, and
+  tenant-scoped authorization
 - Refresh-token rotation and revocation (rotation enabled by default and
   configurable through `make security-setup`)
 - Password hashing and legacy-hash upgrade support
@@ -27,29 +30,30 @@ your product before using real accounts or sensitive data.
 
 The current service does not provide:
 
-- Organization or tenant isolation
-- Business-specific roles, permissions, or approval workflows
+- Automatic JIT or SCIM identity provisioning and lifecycle synchronization
+- Business-specific authorization workflows beyond configured roles and
+  permissions
 - SMS/WhatsApp MFA delivery, phone-number enrollment, and tenant-specific MFA
   policies
-- Audit history for administrator actions
 - A PATCH endpoint or versioned API beyond `/api/v1`
 - A complete health/metrics and operational monitoring solution
 
-Do not use a shared JAVARA instance for multiple customer organizations
-without implementing and testing tenant isolation at every API and database
-boundary. Do not treat the current ADMIN/USER roles as a substitute for your
-business authorization model.
+JAVARA provides a `SHARED` tenant mode, but validate tenant isolation for the
+specific routes, data access, and operational model before using one
+installation for multiple organizations. Do not treat the built-in roles as
+a substitute for your business authorization model.
 
-Public registration is enabled by the current security configuration. If
-your business requires invitation-only or administrator-created accounts,
-add and test that control before exposing the service.
+Public registration is available in built-in authentication mode. `SHARED`
+tenants default to administrator invitations. External IdP mode does not
+expose JAVARA's local registration or sign-in routes.
 
 ## Before production
 
 ### Email delivery
 
 Public registrations cannot sign in until email verification succeeds.
-Existing accounts and bootstrap/admin-created accounts remain verified.
+In built-in authentication mode, existing accounts and local bootstrap/admin
+accounts remain verified.
 Configure SMTP credentials through a secret manager or environment variables,
 set `app.email.public-base-url` to the public HTTPS address, and activate a
 production profile. Startup rejects missing SMTP configuration, insecure
@@ -63,6 +67,31 @@ verification can be requested again, while password-change, email-change, and
 new-session security notices may be lost during an SMTP outage. Monitor mail
 delivery failures and plan durable delivery before relying on these notices as
 an operational alert.
+
+### External identity providers
+
+The resource server can validate JWT access tokens from explicitly configured
+OIDC providers using issuer discovery or a configured JWKS URI. Before
+production, verify the issuer, audience, signing algorithm and key rotation
+behavior against the real provider, and keep the configured issuer allowlist
+minimal. JAVARA maps `(iss, sub)` to an explicit local identity link and then
+checks active tenant membership; email is not an identity key and does not
+trigger automatic account creation or linking.
+
+In external mode, the identity provider owns sign-in, MFA, password reset, and
+user lifecycle. JAVARA's local MFA policy does not enforce the provider's MFA
+policy. Configure and test provider MFA, account recovery, suspension,
+deprovisioning, and token/session lifetimes. Revoking a JAVARA identity link
+blocks its subsequent requests, but does not revoke the provider's own
+sessions or tokens at the IdP.
+
+Use the administrator or invitation provisioning modes deliberately. For
+invitation acceptance, confirm that the provider includes the invited email
+and a Boolean verified-email claim in the access token. Keep SMTP reliable for
+invitation delivery, configure an HTTPS public base URL, and redact invitation
+tokens from logs and support artifacts. The current integration does not
+include JIT or SCIM; changes made in the IdP do not automatically provision,
+link, suspend, or remove JAVARA users.
 
 ### Multi-factor authentication
 
@@ -91,9 +120,13 @@ The application enables configurable detection for repeated password/MFA
 failures, a changed successful network source, and password/MFA security
 changes. Failed password/MFA thresholds do not hard-lock the account:
 `TEMPORARY_LOCK` and `LOCK_AND_NOTIFY` mark an elevated-risk window, and a
-correct password during that window requires the user's enrolled MFA or, when
-none is enrolled, a one-time code to the verified email address. Failed MFA
-attempts consume only their challenge's bounded attempts. The risk window
+correct password during that window requires step-up. In the `STANDARD` MFA
+profile, a one-time code may be sent to a verified email when no factor is
+enrolled. In the `PHISHING_RESISTANT` profile, step-up requires an enrolled
+WebAuthn authenticator; if none is available, login is denied and
+`MfaRecoveryRequiredEvent` is published for the deployment's verified recovery
+integration. Failed MFA attempts consume only their challenge's bounded
+attempts. The risk window
 cannot be extended by further failures and clears after successful step-up or
 verified password recovery.
 
@@ -101,9 +134,10 @@ Hard account locks remain available for configured new-source/security-change
 events; emergency password reset has a separate support-authorized recovery
 flow. These explicit hard locks can block legitimate sign-in, so review their
 durations against support and availability requirements. Step-up fails closed
-if its configured delivery method is unavailable; verify MFA enrollment,
-verified email, and SMTP delivery before production. Thresholds, windows,
-durations, and actions are configurable at setup and in deployment YAML.
+if its configured delivery method is unavailable; verify the selected
+profile's authenticator and recovery process before production. Thresholds,
+windows, durations, and actions are configurable at setup and in deployment
+YAML.
 Source detection compares only the latest successful network address and is
 not device identification. Run `make server-setup` before using source
 detection behind a proxy. Proxy mode only makes Spring honor forwarded headers;

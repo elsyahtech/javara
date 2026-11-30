@@ -17,14 +17,16 @@ create temporary development services with Docker.
    add schema changes and optional development examples safely.
 5. [Service-to-service authentication](service-authentication.md) — provision
    OAuth client credentials, request service tokens, and authorize scopes.
-6. [API and access rules](api-usage.md) — understand endpoints, permissions,
+6. [Child API JWT integration](jwt-integration.md) — configure a downstream API
+   to validate JAVARA tokens with JWKS and enforce scopes.
+7. [API and access rules](api-usage.md) — understand endpoints, permissions,
    responses, and errors before connecting a client.
-7. [Troubleshooting](troubleshooting.md) — diagnose common setup and runtime
+8. [Troubleshooting](troubleshooting.md) — diagnose common setup and runtime
    failures and identify safe recovery steps.
-8. [Production and business adoption](production-and-adoption.md) — check
+9. [Production and business adoption](production-and-adoption.md) — check
    whether the current feature set fits your use case and what must be added
    before production.
-9. [Optional database backups](getting-started.md#optional-database-backups) —
+10. [Optional database backups](getting-started.md#optional-database-backups) —
    configure scheduled database dumps and expired refresh-token cleanup.
 
 ## Who this guide is for

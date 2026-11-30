@@ -13,6 +13,14 @@ import com.elsyah.tech.javara.middleware.config.ApplicationBrandingProperties;
 import com.elsyah.tech.javara.middleware.config.ApplicationIdentityProperties;
 import com.elsyah.tech.javara.middleware.email.EmailSettings;
 
+/**
+ * Service for sending email notifications.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-29
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 @Service
 public class EmailNotificationService {
     private static final Logger LOGGER =
@@ -50,6 +58,39 @@ public class EmailNotificationService {
 
     public void tenantInvitation(
             String recipient, String tenantName, String roleKey, String rawToken, Duration tokenTtl) {
+        tenantInvitation(
+                recipient,
+                tenantName,
+                roleKey,
+                rawToken,
+                tokenTtl,
+                "/api/v1/auth/invitations/accept",
+                "");
+    }
+
+    public void externalIdentityInvitation(
+            String recipient, String tenantName, String roleKey, String rawToken, Duration tokenTtl) {
+        tenantInvitation(
+                recipient,
+                tenantName,
+                roleKey,
+                rawToken,
+                tokenTtl,
+                "/api/v1/external/invitations/accept",
+                "\n\nFirst sign in with the configured identity provider. Then send "
+                        + "its access token as a Bearer token when accepting. The token must "
+                        + "contain the invited email and a true value in the configured "
+                        + "verified-email claim.");
+    }
+
+    private void tenantInvitation(
+            String recipient,
+            String tenantName,
+            String roleKey,
+            String rawToken,
+            Duration tokenTtl,
+            String acceptancePath,
+            String acceptanceInstructions) {
         publish(
                 EmailEventType.TENANT_INVITATION,
                 recipient,
@@ -57,8 +98,9 @@ public class EmailNotificationService {
                 "You have been invited to join " + tenantName + " as " + roleKey + "."
                         + "\n\nUse this single-use token with POST "
                         + settings.publicBaseUrl()
-                        + "/api/v1/auth/invitations/accept to accept the invitation:\n"
+                        + acceptancePath + " to accept the invitation:\n"
                         + rawToken
+                        + acceptanceInstructions
                         + "\n\nThe invitation expires in " + tokenTtl + "."
                         + "\n\nIf you did not expect this invitation, you can ignore this message.");
     }

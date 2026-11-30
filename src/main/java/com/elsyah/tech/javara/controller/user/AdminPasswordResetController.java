@@ -21,6 +21,14 @@ import com.elsyah.tech.javara.response.common.ApiResponse;
 import com.elsyah.tech.javara.service.auth.PasswordResetService;
 import com.elsyah.tech.javara.service.common.ServiceResult;
 
+/**
+ * AdminPasswordResetController is a REST controller that handles admin password reset operations.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-30
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 @RestController
 @RequestMapping("/api/v1/admin/users")
 @ConditionalOnProperty(

@@ -1,6 +1,7 @@
 package com.elsyah.tech.javara.middleware.security;
 
 import javax.sql.DataSource;
+import java.util.Map;
 
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -12,6 +13,7 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
+import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
 import org.springframework.security.oauth2.server.authorization.client.JdbcRegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
@@ -24,6 +26,14 @@ import org.springframework.security.config.annotation.web.configurers.oauth2.ser
 
 import com.elsyah.tech.javara.utils.security.PasswordHashService;
 
+/**
+ * ServiceAuthorizationServerConfiguration is a configuration class for setting up the service authorization server.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-30
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 @Configuration
 @ConditionalOnProperty(
         prefix = "app.security.service-auth",
@@ -48,20 +58,37 @@ public class ServiceAuthorizationServerConfiguration {
 
     @Bean
     public AuthorizationServerSettings authorizationServerSettings(
-            ServiceAuthProperties properties) {
+            JwtProperties properties) {
         return AuthorizationServerSettings.builder()
                 .issuer(properties.issuer())
                 .build();
     }
 
     @Bean
-    public OAuth2TokenCustomizer<JwtEncodingContext> serviceAccessTokenCustomizer() {
+    public OAuth2TokenCustomizer<JwtEncodingContext> serviceAccessTokenCustomizer(
+            JwtProperties properties) {
         return context -> {
             if (context.getTokenType().getValue().equals("access_token")) {
-                context.getJwsHeader().algorithm(MacAlgorithm.HS256);
+                if (properties.usesAsymmetricSigning()) {
+                    context.getJwsHeader()
+                            .algorithm(SignatureAlgorithm.RS256)
+                            .keyId(properties.activeKeyId());
+                } else {
+                    context.getJwsHeader().algorithm(MacAlgorithm.HS256);
+                }
                 context.getClaims()
+                        .audience(java.util.List.of(properties.audience()))
                         .claim("principal_type", "service")
                         .claim("client_id", context.getRegisteredClient().getClientId());
+                Map<String, Object> claimSources = context.getClaims().build().getClaims();
+                properties.serviceClaimMappings().forEach((claim, source) -> {
+                    Object value = claimSources.get(source);
+                    if (value == null) {
+                        throw new IllegalStateException(
+                                "Configured JWT service claim source is unavailable: " + source);
+                    }
+                    context.getClaims().claim(claim, value);
+                });
             }
         };
     }

@@ -17,6 +17,7 @@ import java.util.stream.Collectors;
 import javax.crypto.Mac;
 
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.ApplicationEventPublisher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -47,6 +48,7 @@ import com.elsyah.tech.javara.entity.auth.MfaMethod;
 import com.elsyah.tech.javara.entity.auth.UserMfaMethodEntity;
 import com.elsyah.tech.javara.entity.user.UserEntity;
 import com.elsyah.tech.javara.middleware.security.JwtProperties;
+import com.elsyah.tech.javara.middleware.security.MfaProfile;
 import com.elsyah.tech.javara.middleware.security.MfaProperties;
 import com.elsyah.tech.javara.repository.auth.MfaChallengeRepository;
 import com.elsyah.tech.javara.repository.auth.UserMfaMethodRepository;
@@ -63,6 +65,14 @@ import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+/**
+ * Service class for handling MFA logic.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-29
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 @Service
 @ConditionalOnProperty(
         prefix = "app.features",
@@ -93,6 +103,7 @@ public class MfaService {
     private final JwtProperties jwtProperties;
     private final SuspiciousAuthenticationService suspiciousAuthenticationService;
     private final Clock clock;
+    private final ApplicationEventPublisher eventPublisher;
 
     public MfaService(
             MfaProperties properties,
@@ -109,7 +120,8 @@ public class MfaService {
             ObjectMapper webAuthnObjectMapper,
             JwtProperties jwtProperties,
             SuspiciousAuthenticationService suspiciousAuthenticationService,
-            Clock clock) {
+            Clock clock,
+            ApplicationEventPublisher eventPublisher) {
         this.properties = properties;
         this.challengeRepository = challengeRepository;
         this.methodRepository = methodRepository;
@@ -126,6 +138,7 @@ public class MfaService {
         this.jwtProperties = jwtProperties;
         this.suspiciousAuthenticationService = suspiciousAuthenticationService;
         this.clock = clock;
+        this.eventPublisher = eventPublisher;
     }
 
     @Transactional
@@ -180,6 +193,13 @@ public class MfaService {
     @Transactional
     public ServiceResult<MfaChallengeResponse> beginRiskStepUp(UserEntity user) {
         List<MfaMethod> enrolled = enrolledMethods(user.getId());
+        if (properties.profile() == MfaProfile.PHISHING_RESISTANT && enrolled.isEmpty()) {
+            requestRecovery(user.getId());
+            return failure(
+                    HttpStatus.FORBIDDEN,
+                    "A previously enrolled WebAuthn authenticator is required. "
+                            + "Use the organization's verified account recovery process.");
+        }
         if (properties.enabled() && (!enrolled.isEmpty() || properties.required())) {
             return beginLogin(user, null);
         }
@@ -195,6 +215,10 @@ public class MfaService {
                 MfaChallengePurpose.LOGIN,
                 List.of(MfaMethod.EMAIL_OTP),
                 "VERIFY");
+    }
+
+    public void requestRecovery(UUID userId) {
+        eventPublisher.publishEvent(new MfaRecoveryRequiredEvent(userId));
     }
 
     @Transactional

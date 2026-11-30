@@ -13,6 +13,14 @@ import com.elsyah.tech.javara.middleware.tenancy.TenantScopeService;
 import com.elsyah.tech.javara.repository.user.UserRepository;
 import com.elsyah.tech.javara.utils.security.PasswordHashService;
 
+/**
+ * Service for bootstrapping the initial administrator user.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-29
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 @Service
 @ConditionalOnProperty(
         prefix = "app.features",

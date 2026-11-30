@@ -21,7 +21,9 @@ import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
 import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.authentication.AbstractAuthenticationToken;
+import org.springframework.core.convert.converter.Converter;
 import org.springframework.core.annotation.Order;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
@@ -39,6 +41,14 @@ import com.elsyah.tech.javara.middleware.tenancy.TenancyMode;
 import com.elsyah.tech.javara.middleware.tenancy.TenancyProperties;
 import com.elsyah.tech.javara.service.user.UserRoleService;
 
+/**
+ * ApiSecurityConfiguration is a configuration class for setting up security for API endpoints.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-30
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 @Configuration
 @EnableMethodSecurity
 @EnableConfigurationProperties(SecurityHeadersProperties.class)
@@ -71,7 +81,7 @@ public class ApiSecurityConfiguration {
             ApiAccessDeniedHandler accessDeniedHandler,
             FeatureModulesProperties features,
             Environment environment,
-            JwtAuthenticationConverter jwtAuthenticationConverter,
+            Converter<Jwt, ? extends AbstractAuthenticationToken> jwtAuthenticationConverter,
             TenantContextFilter tenantContextFilter) throws Exception {
         boolean serviceAuthEnabled = environment.getProperty(
                 "app.security.service-auth.enabled", Boolean.class, true);
@@ -117,16 +127,19 @@ public class ApiSecurityConfiguration {
                 .formLogin(AbstractHttpConfigurer::disable);
         security.authorizeHttpRequests(authorize -> {
             authorize.requestMatchers("/", "/error").permitAll();
+            authorize.requestMatchers("/.well-known/jwks.json").permitAll();
             if (!features.resourceServer()) {
                 authorize.anyRequest().permitAll();
                 return;
             }
             if (!features.authApi()) {
-                authorize.requestMatchers(
-                        "/api/v1/auth", "/api/v1/auth/**",
-                        "/api/v1/admin", "/api/v1/admin/**",
-                        "/api/v1/users", "/api/v1/users/**",
-                        "/api/v1/roles", "/api/v1/roles/**").permitAll();
+                authorize.requestMatchers("/api/v1/auth", "/api/v1/auth/**").permitAll();
+                if (!features.identityManagement()) {
+                    authorize.requestMatchers(
+                            "/api/v1/admin", "/api/v1/admin/**",
+                            "/api/v1/users", "/api/v1/users/**",
+                            "/api/v1/roles", "/api/v1/roles/**").permitAll();
+                }
             } else {
                 authorize.requestMatchers(PUBLIC_AUTH_ENDPOINTS.toArray(String[]::new)).permitAll();
             }
@@ -224,8 +237,10 @@ public class ApiSecurityConfiguration {
             boolean serviceAuthEnabled) {
         return !features.authApi()
                         && (path.equals("/api/v1/auth")
-                                || path.startsWith("/api/v1/auth/")
-                                || path.equals("/api/v1/admin")
+                                || path.startsWith("/api/v1/auth/"))
+                || !features.authApi()
+                        && !features.identityManagement()
+                        && (path.equals("/api/v1/admin")
                                 || path.startsWith("/api/v1/admin/")
                                 || path.equals("/api/v1/users")
                                 || path.startsWith("/api/v1/users/")
@@ -247,6 +262,11 @@ public class ApiSecurityConfiguration {
     }
 
     @Bean
+    @ConditionalOnProperty(
+            prefix = "app.security.external-idp",
+            name = "enabled",
+            havingValue = "false",
+            matchIfMissing = true)
     public JwtAuthenticationConverter jwtAuthenticationConverter(
             ObjectProvider<UserRoleService> userRoleServices,
             ObjectProvider<TenancyProperties> tenancyProperties) {

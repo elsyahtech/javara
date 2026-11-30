@@ -34,6 +34,14 @@ import com.elsyah.tech.javara.service.user.PasswordPolicyService;
 import com.elsyah.tech.javara.service.user.UserRoleService;
 import com.elsyah.tech.javara.utils.security.PasswordHashService;
 
+/**
+ * Service for managing tenant invitations.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-29
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 @Service
 @ConditionalOnProperty(
         prefix = "app.features",

@@ -9,6 +9,14 @@ import org.springframework.stereotype.Service;
 
 import com.elsyah.tech.javara.exception.ApiException;
 
+/**
+ * TenantScopeService is a service for managing tenant scope.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-30
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 @Service
 public class TenantScopeService {
     private final JdbcTemplate jdbcTemplate;
@@ -37,10 +45,14 @@ public class TenantScopeService {
     }
 
     public TenantIdentityModel identityModel() {
+        return identityModel(requireTenantId());
+    }
+
+    public TenantIdentityModel identityModel(UUID tenantId) {
         String identityModel = jdbcTemplate.queryForObject(
                 "SELECT identity_model FROM javara_tenants WHERE id = ? AND status = 'ACTIVE'",
                 String.class,
-                requireTenantId());
+                tenantId);
         if (identityModel == null) {
             throw new IllegalStateException("The selected tenant identity model is unavailable");
         }
@@ -48,8 +60,11 @@ public class TenantScopeService {
     }
 
     public UUID identityTenantId() {
-        UUID tenantId = requireTenantId();
-        return identityModel() == TenantIdentityModel.TENANT_LOCAL ? tenantId : null;
+        return identityTenantId(requireTenantId());
+    }
+
+    public UUID identityTenantId(UUID tenantId) {
+        return identityModel(tenantId) == TenantIdentityModel.TENANT_LOCAL ? tenantId : null;
     }
 
     public TenantRegistrationPolicy registrationPolicy() {

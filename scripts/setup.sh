@@ -79,12 +79,32 @@ validate_admin_credentials() {
     }
 }
 
-generate_signing_key() {
-    if command -v openssl >/dev/null 2>&1; then
-        openssl rand -base64 32 | tr -d '\n'
-    else
-        head -c 32 /dev/urandom | base64 | tr -d '\n'
+generate_jwt_key_pair() {
+    command -v openssl >/dev/null 2>&1 || {
+        printf '%s\n' "OpenSSL is required to generate the JAVARA RSA signing key." >&2
+        exit 1
+    }
+
+    mkdir -p config/security
+    local private_temp public_temp
+    private_temp="$(mktemp config/security/jwt-private.XXXXXX)"
+    public_temp="$(mktemp config/security/jwt-public.XXXXXX)"
+    if ! openssl genpkey -algorithm RSA \
+            -pkeyopt rsa_keygen_bits:3072 \
+            -out "$private_temp" \
+            >/dev/null 2>&1 \
+            || ! openssl pkey -in "$private_temp" -pubout -out "$public_temp" \
+                >/dev/null 2>&1; then
+        rm -f "$private_temp" "$public_temp"
+        printf '%s\n' "Could not generate the JAVARA RSA signing key pair." >&2
+        exit 1
     fi
+    chmod 600 "$private_temp"
+    chmod 644 "$public_temp"
+    mv "$private_temp" config/security/jwt-private.pem
+    mv "$public_temp" config/security/jwt-public.pem
+    printf '%s\n' "$jwt_key_id" > config/security/jwt-key-id
+    chmod 600 config/security/jwt-key-id
 }
 
 yaml_quote() {
@@ -92,6 +112,22 @@ yaml_quote() {
 }
 
 auth_api_enabled="$(read_yes_no 'Enable built-in user authentication API?' 'Y')"
+mfa_profile=STANDARD
+if [[ "$auth_api_enabled" == "true" ]]; then
+    mfa_profile_input="$(read_value 'MFA policy (standard/phishing-resistant)' 'standard')"
+    case "$(printf '%s' "$mfa_profile_input" | tr '[:upper:]' '[:lower:]')" in
+        standard|general)
+            mfa_profile=STANDARD
+            ;;
+        phishing-resistant|phishing_resistant)
+            mfa_profile=PHISHING_RESISTANT
+            ;;
+        *)
+            printf '%s\n' "Choose 'standard' or 'phishing-resistant'." >&2
+            exit 1
+            ;;
+    esac
+fi
 resource_server_enabled="$(read_yes_no 'Enable JWT resource-server token validation?' 'Y')"
 service_auth_enabled="$(read_yes_no 'Enable service-to-service authentication?' 'Y')"
 tenancy_mode_input="$(read_value 'Will this installation serve one organization (single) or multiple organizations (shared)?' 'single')"
@@ -144,7 +180,7 @@ smtp_port=587
 smtp_username=
 smtp_password=
 token_transport=bearer
-signing_key=
+jwt_key_id=
 
 postgres_host="$(read_value 'PostgreSQL host' 'localhost')"
 postgres_port="$(read_value 'PostgreSQL port' '5432')"
@@ -178,7 +214,11 @@ if [[ "$resource_server_enabled" == "true" ]]; then
         token_transport_default=bearer
     fi
     token_transport="$(read_value 'Token transport (cookie/bearer)' "$token_transport_default")"
-    signing_key="$(generate_signing_key)"
+    command -v openssl >/dev/null 2>&1 || {
+        printf '%s\n' "OpenSSL is required to generate the JAVARA RSA signing key." >&2
+        exit 1
+    }
+    jwt_key_id="$(openssl rand -hex 16)"
 fi
 
 validate_host "$postgres_host"
@@ -276,7 +316,11 @@ jwt_config=
 if [[ "$resource_server_enabled" == "true" ]]; then
     jwt_config="$(cat <<EOF
     jwt:
-      signing-key: $(yaml_quote "$signing_key")
+      issuer: http://localhost:8080
+      audience: javara-api
+      active-key-id: $(yaml_quote "$jwt_key_id")
+      private-key-location: file:./config/security/jwt-private.pem
+      public-key-location: file:./config/security/jwt-public.pem
       transport: $(printf '%s' "$token_transport" | tr '[:lower:]' '[:upper:]')
       access-token-ttl: 15m
       refresh-token-ttl: 30d
@@ -290,6 +334,7 @@ fi
 
 bootstrap_config=
 password_policy_config=
+mfa_config=
 if [[ "$auth_api_enabled" == "true" ]]; then
     bootstrap_config="$(cat <<EOF
     bootstrap-admin:
@@ -306,6 +351,40 @@ EOF
       breached-password-hashes-file: ./config/security/breached-password-hashes.txt
 EOF
 )"
+    if [[ "$mfa_profile" == "PHISHING_RESISTANT" ]]; then
+        mfa_config="$(cat <<'EOF'
+    mfa:
+      enabled: true
+      required: true
+      profile: PHISHING_RESISTANT
+      default-method: WEBAUTHN
+      allowed-methods:
+        - WEBAUTHN
+      challenge-ttl: 5m
+      max-attempts: 5
+      relying-party-id: localhost
+      allowed-origins:
+        - http://localhost:8080
+EOF
+)"
+    else
+        mfa_config="$(cat <<'EOF'
+    mfa:
+      enabled: true
+      required: false
+      profile: STANDARD
+      default-method: EMAIL_OTP
+      allowed-methods:
+        - EMAIL_OTP
+        - WEBAUTHN
+      challenge-ttl: 5m
+      max-attempts: 5
+      relying-party-id: localhost
+      allowed-origins:
+        - http://localhost:8080
+EOF
+)"
+    fi
 fi
 
 rate_limit_config=
@@ -340,6 +419,10 @@ if [[ -f config/application.yml ]]; then
         printf '%s\n' "Configuration was not changed."
         exit 0
     fi
+fi
+
+if [[ "$resource_server_enabled" == "true" ]]; then
+    generate_jwt_key_pair
 fi
 
 temp_file="$(mktemp config/application.yml.XXXXXX)"
@@ -434,6 +517,7 @@ app:
     service-auth:
       enabled: ${service_auth_enabled}
 $(printf '%s\n' "$password_policy_config")
+$(printf '%s\n' "$mfa_config")
     password:
       algorithm: ARGON2
 $(printf '%s\n' "$jwt_config")
@@ -452,4 +536,7 @@ printf 'Modules: auth-api=%s, resource-server=%s, rate-limiting=%s, service-auth
     "$resource_server_enabled" \
     "$rate_limiting_enabled" \
     "$service_auth_enabled"
+if [[ "$auth_api_enabled" == "true" ]]; then
+    printf 'MFA policy: %s\n' "$mfa_profile"
+fi
 printf '%s\n' "The file is excluded from Git. Run 'make run' to start the API."

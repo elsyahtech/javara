@@ -23,6 +23,14 @@ import com.elsyah.tech.javara.response.common.ApiResponse;
 import com.elsyah.tech.javara.service.auth.SessionManagementService;
 import com.elsyah.tech.javara.service.common.ServiceResult;
 
+/**
+ * SessionController is a REST controller that handles session management.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-30
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 @RestController
 @RequestMapping("/api/v1/auth/sessions")
 @ConditionalOnProperty(

@@ -5,6 +5,14 @@ import java.time.Duration;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
+/**
+ * SuspiciousAuthenticationProperties is a record for holding suspicious authentication configuration properties.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-30
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 @ConfigurationProperties(prefix = "app.security.suspicious-authentication")
 public record SuspiciousAuthenticationProperties(
         @DefaultValue("true") boolean enabled,

@@ -7,6 +7,14 @@ import org.springframework.stereotype.Component;
 
 import com.elsyah.tech.javara.middleware.email.EmailSettings;
 
+/**
+ * SMTP-based email delivery implementation.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-29
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 @Component
 @ConditionalOnProperty(
         prefix = "app.email",

@@ -1,0 +1,137 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="980" viewBox="0 0 1280 980" role="img" aria-labelledby="title description">
+  <title id="title">JAVARA to child API end-to-end JWT flow</title>
+  <desc id="description">A client authenticates with JAVARA or requests a service token. JAVARA signs access tokens with RS256 and publishes public keys through JWKS. The child API validates the token and authorizes its scope before returning a response.</desc>
+  <defs>
+    <marker id="arrow-blue" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#2458a6"/>
+    </marker>
+    <marker id="arrow-green" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#24724a"/>
+    </marker>
+    <marker id="arrow-gray" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#596579"/>
+    </marker>
+    <style>
+      text { font-family: Arial, Helvetica, sans-serif; fill: #17243b; }
+      .title { font-size: 28px; font-weight: 700; }
+      .subtitle { font-size: 15px; fill: #526179; }
+      .lane-title { font-size: 20px; font-weight: 700; }
+      .card-title { font-size: 16px; font-weight: 700; }
+      .body { font-size: 14px; }
+      .small { font-size: 12px; fill: #526179; }
+      .step { font-size: 13px; font-weight: 700; fill: #2458a6; }
+      .lane { fill: #f7f9fc; stroke: #cbd5e1; stroke-width: 1.5; }
+      .card { fill: #ffffff; stroke: #b8c5d6; stroke-width: 1.5; }
+      .javara-card { fill: #eef4ff; stroke: #7d9bd0; stroke-width: 1.5; }
+      .api-card { fill: #eff8f2; stroke: #85b599; stroke-width: 1.5; }
+      .caution { fill: #fff8e8; stroke: #e4c16d; stroke-width: 1.5; }
+      .request { fill: none; stroke: #2458a6; stroke-width: 3; marker-end: url(#arrow-blue); }
+      .response { fill: none; stroke: #24724a; stroke-width: 3; marker-end: url(#arrow-green); }
+      .key-fetch { fill: none; stroke: #596579; stroke-width: 2.5; marker-end: url(#arrow-gray); }
+      .dashed { stroke-dasharray: 7 6; }
+      .bidirectional { marker-start: url(#arrow-green); }
+    </style>
+  </defs>
+
+  <rect width="1280" height="980" fill="#ffffff"/>
+  <text x="60" y="46" class="title">JAVARA → Child API: end-to-end JWT flow</text>
+  <text x="60" y="72" class="subtitle">JAVARA is the issuer; child APIs receive public verification keys, never the private signing key.</text>
+
+  <rect x="60" y="94" width="1160" height="70" rx="12" class="caution"/>
+  <text x="82" y="122" class="card-title">Deployment setup</text>
+  <text x="82" y="146" class="body">make jwt-setup → configure stable issuer + audience; JAVARA keeps the RSA private key and publishes the public JWKS.</text>
+
+  <rect x="60" y="190" width="320" height="510" rx="16" class="lane"/>
+  <rect x="480" y="190" width="340" height="510" rx="16" class="lane"/>
+  <rect x="900" y="190" width="320" height="510" rx="16" class="lane"/>
+  <text x="82" y="224" class="lane-title">Client / workload</text>
+  <text x="502" y="224" class="lane-title">JAVARA issuer</text>
+  <text x="922" y="224" class="lane-title">Child API</text>
+
+  <rect x="82" y="246" width="276" height="92" rx="12" class="card"/>
+  <text x="100" y="274" class="card-title">User / browser client</text>
+  <text x="100" y="298" class="body">Submits credentials to JAVARA</text>
+  <text x="100" y="320" class="small">Uses the JAVARA login flow</text>
+
+  <rect x="82" y="356" width="276" height="106" rx="12" class="card"/>
+  <text x="100" y="384" class="card-title">MFA authenticator</text>
+  <text x="100" y="408" class="body">Email OTP is the default</text>
+  <text x="100" y="432" class="body">WebAuthn is optional / policy-based</text>
+  <text x="100" y="451" class="small">Client/user supplies the authenticator</text>
+
+  <rect x="82" y="490" width="276" height="88" rx="12" class="card"/>
+  <text x="100" y="518" class="card-title">Backend service</text>
+  <text x="100" y="542" class="body">Requests a token with client credentials</text>
+  <text x="100" y="562" class="small">Uses only its configured service scopes</text>
+
+  <rect x="82" y="604" width="276" height="70" rx="12" class="card"/>
+  <text x="100" y="632" class="card-title">API caller</text>
+  <text x="100" y="656" class="body">Sends Bearer access token to child API</text>
+
+  <rect x="502" y="246" width="296" height="104" rx="12" class="javara-card"/>
+  <text x="520" y="274" class="card-title">Auth API + MFA</text>
+  <text x="520" y="298" class="body">Verifies login and selected factor</text>
+  <text x="520" y="322" class="small">Issues user token after policy succeeds</text>
+
+  <rect x="502" y="374" width="296" height="92" rx="12" class="javara-card"/>
+  <text x="520" y="402" class="card-title">OAuth 2.0 service auth</text>
+  <text x="520" y="426" class="body">Validates client credentials + scopes</text>
+  <text x="520" y="450" class="small">Client Credentials grant</text>
+
+  <rect x="502" y="490" width="296" height="88" rx="12" class="javara-card"/>
+  <text x="520" y="518" class="card-title">RS256 token signer</text>
+  <text x="520" y="542" class="body">Adds iss, aud, exp, sub, jti, scope</text>
+  <text x="520" y="562" class="small">Private key stays inside JAVARA</text>
+
+  <rect x="502" y="604" width="296" height="70" rx="12" class="javara-card"/>
+  <text x="520" y="632" class="card-title">Public JWKS endpoint</text>
+  <text x="520" y="656" class="body">/.well-known/jwks.json (public keys only)</text>
+
+  <rect x="922" y="246" width="276" height="96" rx="12" class="api-card"/>
+  <text x="940" y="274" class="card-title">Resource-server filter</text>
+  <text x="940" y="298" class="body">Extracts Authorization: Bearer token</text>
+  <text x="940" y="322" class="small">Missing / invalid token → 401</text>
+
+  <rect x="922" y="370" width="276" height="142" rx="12" class="api-card"/>
+  <text x="940" y="398" class="card-title">JWT validation</text>
+  <text x="940" y="422" class="body">RS256 signature + kid from cached JWKS</text>
+  <text x="940" y="446" class="body">Exact issuer + configured audience</text>
+  <text x="940" y="470" class="body">exp / nbf / required claims</text>
+  <text x="940" y="494" class="small">Rejects invalid tokens; no unsigned fallback</text>
+
+  <rect x="922" y="540" width="276" height="84" rx="12" class="api-card"/>
+  <text x="940" y="568" class="card-title">Scope authorization</text>
+  <text x="940" y="592" class="body">Required scope present → allow</text>
+  <text x="940" y="612" class="small">Valid token, insufficient scope → 403</text>
+
+  <rect x="922" y="642" width="276" height="38" rx="10" class="card"/>
+  <text x="940" y="667" class="body">Protected child API handler</text>
+
+  <path d="M358 284 H502" class="request"/>
+  <text x="388" y="270" class="step">1a · login</text>
+  <path d="M358 409 H502" class="request dashed bidirectional"/>
+  <text x="388" y="396" class="step">1b · MFA</text>
+  <path d="M502 326 H358" class="response"/>
+  <text x="388" y="344" class="step">2 · access token</text>
+
+  <path d="M358 528 H502" class="request"/>
+  <text x="380" y="514" class="step">1c · service token</text>
+  <path d="M502 448 H358" class="response"/>
+  <text x="388" y="466" class="step">2 · service token</text>
+
+  <path d="M922 392 H798" class="key-fetch"/>
+  <text x="814" y="380" class="small">3 · GET JWKS</text>
+  <path d="M798 426 H922" class="response"/>
+  <text x="816" y="448" class="small">public keys + kid</text>
+
+  <path d="M358 638 C520 730 754 730 922 638" class="request"/>
+  <text x="504" y="718" class="step">4 · API request with Bearer JWT</text>
+  <path d="M922 671 C754 765 520 765 358 671" class="response"/>
+  <text x="562" y="758" class="step">5 · response (2xx / 401 / 403)</text>
+
+  <rect x="60" y="804" width="1160" height="126" rx="14" class="caution"/>
+  <text x="82" y="834" class="card-title">Current boundaries</text>
+  <text x="82" y="860" class="body">• One shared audience (javara-api); per-API audiences and token exchange are not available yet.</text>
+  <text x="82" y="884" class="body">• Offline child APIs cannot receive immediate revocation; an issued token can remain valid until exp.</text>
+  <text x="82" y="908" class="body">• JWKS is available, but OIDC discovery and Authorization Code + PKCE are not implemented.</text>
+</svg>

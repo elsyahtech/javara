@@ -1,5 +1,6 @@
 package com.elsyah.tech.javara.entity.auth;
 
+import java.util.UUID;
 import java.time.Instant;
 
 import jakarta.persistence.Column;
@@ -9,7 +10,6 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
-import java.util.UUID;
 
 @Entity
 @Table(name = "javara_refresh_tokens")

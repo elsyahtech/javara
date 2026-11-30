@@ -30,6 +30,14 @@ import com.elsyah.tech.javara.middleware.config.ApplicationIdentityProperties;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
+/**
+ * MfaConfiguration is a configuration class for setting up MFA (Multi-Factor Authentication) functionality.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-30
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 @Configuration
 @ConditionalOnProperty(
         prefix = "app.features",

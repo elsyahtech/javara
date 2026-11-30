@@ -1,4 +1,4 @@
-.PHONY: install setup tenant-setup server-setup db-setup tls-setup mtls-setup security-setup run test test-setup-scripts build db-up db-down db-reset psql backup-setup backup-run backup-disable
+.PHONY: install setup tenant-setup server-setup db-setup tls-setup mtls-setup security-setup jwt-setup run test test-setup-scripts build db-up db-down db-reset psql backup-setup backup-run backup-disable
 
 install:
 	bash scripts/install.sh
@@ -24,6 +24,9 @@ mtls-setup:
 
 security-setup:
 	bash scripts/security-setup.sh
+
+jwt-setup:
+	bash scripts/jwt-setup.sh
 
 run:
 	bash scripts/maven.sh spring-boot:run

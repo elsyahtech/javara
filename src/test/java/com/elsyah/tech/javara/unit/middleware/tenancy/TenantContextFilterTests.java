@@ -108,6 +108,24 @@ class TenantContextFilterTests {
     }
 
     @Test
+    void allowsExternalInvitationAcceptanceWithoutTenantHeader() throws Exception {
+        TenantContextFilter filter = new TenantContextFilter(
+                tenantResolver,
+                new TenancyProperties(TenancyMode.SHARED),
+                new ObjectMapper());
+        MockHttpServletRequest request = new MockHttpServletRequest(
+                "POST", "/api/v1/external/invitations/accept");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        AtomicReference<TenantContextHolder.TenantContext> observedContext = new AtomicReference<>();
+
+        filter.doFilter(request, response, (incomingRequest, outgoingResponse) ->
+                observedContext.set(TenantContextHolder.current().orElse(null)));
+
+        assertNull(observedContext.get());
+        assertEquals(200, response.getStatus());
+    }
+
+    @Test
     void allowsNonApiRequestWithoutTenantHeader() throws Exception {
         TenantContextFilter filter = new TenantContextFilter(
                 tenantResolver,

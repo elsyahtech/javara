@@ -4,6 +4,14 @@ import java.util.regex.Pattern;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
+/**
+ * BootstrapAdminProperties holds the configuration for the bootstrap admin user.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-30
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 @ConfigurationProperties(prefix = "app.security.bootstrap-admin")
 public record BootstrapAdminProperties(boolean enabled, String email, String password) {
     private static final Pattern EMAIL_PATTERN =

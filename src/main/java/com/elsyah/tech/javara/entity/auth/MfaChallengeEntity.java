@@ -10,6 +10,14 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
+/**
+ * MfaChallengeEntity represents a multi-factor authentication challenge.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-30
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 @Entity
 @Table(name = "javara_mfa_challenges")
 public class MfaChallengeEntity {

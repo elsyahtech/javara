@@ -4,24 +4,29 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.elsyah.tech.javara.exception.ApiException;
+import com.elsyah.tech.javara.middleware.feature.IdentityManagementCondition;
 import com.elsyah.tech.javara.middleware.tenancy.TenantScopeService;
 import com.elsyah.tech.javara.repository.user.UserRepository;
 import com.elsyah.tech.javara.service.user.RoleAuditService;
 import com.elsyah.tech.javara.service.user.RoleAuditService.MembershipEventType;
 
+/**
+ * Service for managing tenant memberships.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-29
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 @Service
-@ConditionalOnProperty(
-        prefix = "app.features",
-        name = "auth-api",
-        havingValue = "true",
-        matchIfMissing = true)
+@Conditional(IdentityManagementCondition.class)
 public class TenantMembershipService {
     private final JdbcTemplate jdbcTemplate;
     private final UserRepository userRepository;

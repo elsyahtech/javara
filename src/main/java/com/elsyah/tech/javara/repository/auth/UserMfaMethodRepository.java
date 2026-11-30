@@ -10,6 +10,14 @@ import org.springframework.transaction.annotation.Transactional;
 import com.elsyah.tech.javara.entity.auth.MfaMethod;
 import com.elsyah.tech.javara.entity.auth.UserMfaMethodEntity;
 
+/**
+ * Repository for managing user MFA method entities.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-30
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 public interface UserMfaMethodRepository extends JpaRepository<UserMfaMethodEntity, UUID> {
     List<UserMfaMethodEntity> findAllByUserIdAndEnabledTrueOrderByCreatedAtAsc(UUID userId);
 

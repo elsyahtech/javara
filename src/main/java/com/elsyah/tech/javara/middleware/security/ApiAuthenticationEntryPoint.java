@@ -15,6 +15,14 @@ import tools.jackson.databind.ObjectMapper;
 
 import com.elsyah.tech.javara.response.common.ApiResponse;
 
+/**
+ * ApiAuthenticationEntryPoint is a custom authentication entry point for API requests.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-30
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 @Component
 public class ApiAuthenticationEntryPoint implements AuthenticationEntryPoint {
     private final ObjectMapper objectMapper;

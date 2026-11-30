@@ -14,6 +14,14 @@ import com.elsyah.tech.javara.entity.auth.PasswordResetTokenEntity;
 
 import jakarta.persistence.LockModeType;
 
+/**
+ * Repository for managing password reset token entities.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-30
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 public interface PasswordResetTokenRepository
         extends JpaRepository<PasswordResetTokenEntity, UUID> {
     Optional<PasswordResetTokenEntity> findByTokenHash(String tokenHash);

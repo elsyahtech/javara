@@ -1,5 +1,13 @@
 package com.elsyah.tech.javara.service.email;
 
+/**
+ * Enum representing different types of email events.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-29
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 public enum EmailEventType {
     REGISTRATION_VERIFICATION,
     TENANT_INVITATION,

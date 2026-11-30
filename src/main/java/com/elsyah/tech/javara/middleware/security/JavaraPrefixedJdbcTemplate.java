@@ -17,6 +17,15 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.PreparedStatementSetter;
 import org.springframework.jdbc.core.RowMapper;
 
+/**
+ * JavaraPrefixedJdbcTemplate is a custom JdbcTemplate that prefixes framework table names with "javara_".
+ * This is useful for avoiding naming conflicts with other tables in the database.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-30
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 final class JavaraPrefixedJdbcTemplate extends JdbcTemplate {
     private static final Map<String, String> FRAMEWORK_TABLES = Map.of(
             "oauth2_authorization", "javara_oauth2_authorization",

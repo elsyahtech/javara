@@ -22,6 +22,14 @@ import com.elsyah.tech.javara.response.tenancy.TenantInvitationAcceptanceRespons
 import com.elsyah.tech.javara.response.tenancy.TenantInvitationResponse;
 import com.elsyah.tech.javara.service.tenancy.TenantInvitationService;
 
+/**
+ * TenantInvitationController is a REST controller that handles tenant invitation management.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-30
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 @RestController
 @RequestMapping("/api/v1")
 @ConditionalOnProperty(

@@ -9,6 +9,14 @@ import org.springframework.transaction.annotation.Transactional;
 import com.elsyah.tech.javara.repository.auth.RefreshTokenRepository;
 import com.elsyah.tech.javara.repository.auth.UserSessionRepository;
 
+/**
+ * Service class for handling session revocation logic.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-29
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 @Service
 public class SessionRevocationService {
     private final UserSessionRepository userSessionRepository;

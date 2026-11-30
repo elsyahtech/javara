@@ -15,6 +15,14 @@ import tools.jackson.databind.ObjectMapper;
 
 import com.elsyah.tech.javara.response.common.ApiResponse;
 
+/**
+ * ApiAccessDeniedHandler is a custom access denied handler for API requests.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-30
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 @Component
 public class ApiAccessDeniedHandler implements AccessDeniedHandler {
     private final ObjectMapper objectMapper;

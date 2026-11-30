@@ -12,6 +12,8 @@ import jakarta.persistence.CollectionTable;
 import jakarta.persistence.Column;
 import jakarta.persistence.ElementCollection;
 import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.Table;
 import jakarta.persistence.Id;
@@ -19,8 +21,6 @@ import jakarta.persistence.Version;
 
 /**
  * UserEntity is a JPA entity that represents the "javara_users" table in the database.
- * It contains fields for user ID, email, password, active status, and timestamps for creation, update, and deletion. 
- * The class includes annotations to define the table structure and constraints.
  * 
  * @author Elmansyah
  * @version 1.0.0
@@ -46,8 +46,11 @@ public class UserEntity {
     @Column(name = "identity_tenant_id")
     private UUID identityTenantId;
 
-    /* Password is a required field for user authentication. It cannot be null. */
-    @Column (name = "password", nullable = false)
+    @Column(name = "authentication_source", nullable = false)
+    @Enumerated(EnumType.STRING)
+    private AuthenticationSource authenticationSource = AuthenticationSource.LOCAL;
+
+    @Column (name = "password")
     private String password;
 
     /* isActive indicates whether the user account is active. It defaults to true and cannot be null. */
@@ -122,6 +125,11 @@ public class UserEntity {
     public UUID getIdentityTenantId() { return identityTenantId; }
     public void setIdentityTenantId(UUID identityTenantId) {
         this.identityTenantId = identityTenantId;
+    }
+
+    public AuthenticationSource getAuthenticationSource() { return authenticationSource; }
+    public void setAuthenticationSource(AuthenticationSource authenticationSource) {
+        this.authenticationSource = authenticationSource;
     }
 
     /* Getters and setters for the fields. These methods allow access to the private fields of the class. */

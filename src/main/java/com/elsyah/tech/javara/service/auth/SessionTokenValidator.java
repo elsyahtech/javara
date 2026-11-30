@@ -13,6 +13,14 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import com.elsyah.tech.javara.middleware.security.SessionProperties;
 import com.elsyah.tech.javara.repository.auth.UserSessionRepository;
 
+/**
+ * Service class for validating session tokens.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-29
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 @Service
 @ConditionalOnProperty(
         prefix = "app.features",

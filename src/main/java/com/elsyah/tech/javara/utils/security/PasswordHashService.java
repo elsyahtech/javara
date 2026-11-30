@@ -16,6 +16,11 @@ import org.springframework.beans.factory.annotation.Value;
 
 /**
  * Encodes and verifies passwords while supporting modern and legacy formats.
+ * 
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2024-06-15
+ * @contact: https://www.linkedin.com/in/elmansyah
  */
 @Service
 public class PasswordHashService {

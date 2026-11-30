@@ -61,6 +61,34 @@ yaml_quote() {
     printf "'%s'" "$(printf '%s' "$1" | sed "s/'/''/g")"
 }
 
+generate_jwt_key_pair() {
+    command -v openssl >/dev/null 2>&1 || {
+        printf '%s\n' "OpenSSL is required to generate the JAVARA RSA signing key." >&2
+        exit 1
+    }
+
+    mkdir -p config/security
+    local private_temp public_temp
+    private_temp="$(mktemp config/security/jwt-private.XXXXXX)"
+    public_temp="$(mktemp config/security/jwt-public.XXXXXX)"
+    if ! openssl genpkey -algorithm RSA \
+            -pkeyopt rsa_keygen_bits:3072 \
+            -out "$private_temp" \
+            >/dev/null 2>&1 \
+            || ! openssl pkey -in "$private_temp" -pubout -out "$public_temp" \
+                >/dev/null 2>&1; then
+        rm -f "$private_temp" "$public_temp"
+        printf '%s\n' "Could not generate the JAVARA RSA signing key pair." >&2
+        exit 1
+    fi
+    chmod 600 "$private_temp"
+    chmod 644 "$public_temp"
+    mv "$private_temp" config/security/jwt-private.pem
+    mv "$public_temp" config/security/jwt-public.pem
+    printf '%s\n' "$jwt_key_id" > config/security/jwt-key-id
+    chmod 600 config/security/jwt-key-id
+}
+
 validate_time_zone() {
     [[ "$1" =~ ^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$ ]] \
             && { [[ -f "/usr/share/zoneinfo/$1" ]] \
@@ -163,11 +191,12 @@ configure_auth_bootstrap() {
         exit 1
     fi
     validate_time_zone "$application_timezone"
-    if command -v openssl >/dev/null 2>&1; then
-        signing_key="$(openssl rand -base64 32 | tr -d '\n')"
-    else
-        signing_key="$(head -c 32 /dev/urandom | base64 | tr -d '\n')"
-    fi
+    command -v openssl >/dev/null 2>&1 || {
+        printf '%s\n' "OpenSSL is required to generate the JAVARA RSA signing key." >&2
+        exit 1
+    }
+    jwt_key_id="$(openssl rand -hex 16)"
+    generate_jwt_key_pair
 }
 
 java_major() {
@@ -485,6 +514,19 @@ app:
       enabled: true
     service-auth:
       enabled: ${service_auth_enabled}
+    mfa:
+      enabled: true
+      required: false
+      profile: STANDARD
+      default-method: EMAIL_OTP
+      allowed-methods:
+        - EMAIL_OTP
+        - WEBAUTHN
+      challenge-ttl: 5m
+      max-attempts: 5
+      relying-party-id: localhost
+      allowed-origins:
+        - http://localhost:8080
     password-policy:
       enabled: true
       sample-data: true
@@ -494,7 +536,11 @@ app:
       algorithm: ARGON2
 
     jwt:
-      signing-key: $(yaml_quote "$signing_key")
+      issuer: http://localhost:8080
+      audience: javara-api
+      active-key-id: $(yaml_quote "$jwt_key_id")
+      private-key-location: file:./config/security/jwt-private.pem
+      public-key-location: file:./config/security/jwt-public.pem
       transport: $(printf '%s' "$token_transport" | tr '[:lower:]' '[:upper:]')
       access-token-ttl: 15m
       refresh-token-ttl: 30d

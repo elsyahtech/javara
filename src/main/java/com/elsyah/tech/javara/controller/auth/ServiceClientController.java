@@ -18,6 +18,14 @@ import com.elsyah.tech.javara.response.common.ApiResponse;
 import com.elsyah.tech.javara.response.auth.ProvisionedServiceClientResponse;
 import com.elsyah.tech.javara.service.auth.ServiceClientService;
 
+/**
+ * ServiceClientController is a REST controller that handles service client management.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-30
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 @RestController
 @RequestMapping("/api/v1/service-clients")
 @ConditionalOnProperty(

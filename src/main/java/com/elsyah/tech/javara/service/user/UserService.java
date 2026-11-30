@@ -15,6 +15,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 
 import com.elsyah.tech.javara.entity.user.UserEntity;
+import com.elsyah.tech.javara.entity.user.AuthenticationSource;
 import com.elsyah.tech.javara.middleware.tenancy.TenantScopeService;
 import com.elsyah.tech.javara.middleware.tenancy.TenantRegistrationPolicy;
 import com.elsyah.tech.javara.projection.user.UserSelectColumn;
@@ -30,11 +31,8 @@ import com.elsyah.tech.javara.utils.security.PasswordHashService;
 import com.elsyah.tech.javara.service.common.ServiceResult;
 
 /**
- * Service class for managing user-related operations.
- * This class provides methods to create users and handle user-related business logic.
- * It interacts with the UserRepository to perform database operations.
- * The createUser method checks for email uniqueness and returns a conflict result if the email already exists.
- * The class is annotated with @Service to indicate that it's a service component in the Spring context.
+ * Service class for managing user crud.
+ * 
  * @author Elmansyah
  * @version 1.0.0
  * @since 2026-11-18
@@ -318,6 +316,7 @@ public class UserService {
                 repository.findMemberByIdForUpdate(actingUserId, tenantId);
         if (actingUser.isEmpty()
                 || !Boolean.TRUE.equals(actingUser.get().getIsActive())
+                || actingUser.get().getAuthenticationSource() != AuthenticationSource.LOCAL
                 || currentPassword == null
                 || !passwordHashService.matches(
                         currentPassword, actingUser.get().getPassword())
@@ -381,6 +380,7 @@ public class UserService {
         if (optionalUser.isEmpty()
                 || !Boolean.TRUE.equals(optionalUser.get().getIsActive())
                 || optionalUser.get().getDeletedAt() != null
+                || optionalUser.get().getAuthenticationSource() != AuthenticationSource.LOCAL
                 || currentPassword == null
                 || !passwordHashService.matches(
                         currentPassword, optionalUser.get().getPassword())) {
@@ -480,7 +480,8 @@ public class UserService {
 
         UserEntity user = optionalUser.get();
         boolean passwordMatches =
-                passwordHashService.matches(request.password(), user.getPassword());
+                user.getAuthenticationSource() == AuthenticationSource.LOCAL
+                        && passwordHashService.matches(request.password(), user.getPassword());
         if (!Boolean.TRUE.equals(user.getIsActive())
                 || !user.isEmailVerified()
                 || user.isPasswordResetRequired()

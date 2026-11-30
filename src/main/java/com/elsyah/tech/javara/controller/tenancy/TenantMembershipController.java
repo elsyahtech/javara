@@ -3,7 +3,7 @@ package com.elsyah.tech.javara.controller.tenancy;
 import java.util.List;
 import java.util.UUID;
 
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -17,19 +17,24 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.elsyah.tech.javara.exception.ApiException;
+import com.elsyah.tech.javara.middleware.feature.IdentityManagementCondition;
 import com.elsyah.tech.javara.response.common.ApiResponse;
 import com.elsyah.tech.javara.response.user.RoleAuditEventResponse;
 import com.elsyah.tech.javara.service.tenancy.TenantMembershipService;
 import com.elsyah.tech.javara.service.user.RoleAuditService;
 import com.elsyah.tech.javara.service.user.RoleAuditService.AuditPage;
 
+/**
+ * TenantMembershipController is a REST controller that handles tenant membership management.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-30
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 @RestController
 @RequestMapping("/api/v1/admin/tenant")
-@ConditionalOnProperty(
-        prefix = "app.features",
-        name = "auth-api",
-        havingValue = "true",
-        matchIfMissing = true)
+@Conditional(IdentityManagementCondition.class)
 public class TenantMembershipController {
     private final TenantMembershipService membershipService;
     private final RoleAuditService roleAuditService;
@@ -88,11 +93,17 @@ public class TenantMembershipController {
     }
 
     private static UUID actorUserId(Jwt jwt) {
-        if (jwt == null || jwt.getSubject() == null) {
+        String principalId = jwt == null
+                ? null
+                : jwt.getClaimAsString("javara_user_id");
+        if (principalId == null && jwt != null) {
+            principalId = jwt.getSubject();
+        }
+        if (principalId == null) {
             throw new ApiException("User authentication is required", HttpStatus.UNAUTHORIZED);
         }
         try {
-            return UUID.fromString(jwt.getSubject());
+            return UUID.fromString(principalId);
         } catch (IllegalArgumentException exception) {
             throw new ApiException("User authentication is required", HttpStatus.UNAUTHORIZED);
         }

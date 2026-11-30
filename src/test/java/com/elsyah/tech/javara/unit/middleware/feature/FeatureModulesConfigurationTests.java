@@ -89,6 +89,52 @@ class FeatureModulesConfigurationTests {
                 .run(context -> assertThat(context).hasNotFailed());
     }
 
+    @Test
+    void requiresIdentityManagementForExternalIdpAuthentication() {
+        contextRunner
+                .withPropertyValues(
+                        "app.features.auth-api=false",
+                        "app.features.resource-server=true",
+                        "app.features.identity-management=false",
+                        "app.security.service-auth.enabled=false",
+                        "app.security.external-idp.enabled=true")
+                .run(context -> {
+                    assertThat(context).hasFailed();
+                    assertThat(rootCause(context.getStartupFailure()))
+                            .isInstanceOf(BeanDefinitionStoreException.class)
+                            .hasMessageContaining("identity-management");
+                });
+    }
+
+    @Test
+    void rejectsExternalIdpWhenBuiltInAuthApiRemainsEnabled() {
+        contextRunner
+                .withPropertyValues(
+                        "app.features.auth-api=true",
+                        "app.features.resource-server=true",
+                        "app.features.identity-management=true",
+                        "app.security.service-auth.enabled=false",
+                        "app.security.external-idp.enabled=true")
+                .run(context -> {
+                    assertThat(context).hasFailed();
+                    assertThat(rootCause(context.getStartupFailure()))
+                            .isInstanceOf(BeanDefinitionStoreException.class)
+                            .hasMessageContaining("mutually exclusive");
+                });
+    }
+
+    @Test
+    void acceptsExternalIdpWithResourceServerAndIdentityManagementOnly() {
+        contextRunner
+                .withPropertyValues(
+                        "app.features.auth-api=false",
+                        "app.features.resource-server=true",
+                        "app.features.identity-management=true",
+                        "app.security.service-auth.enabled=false",
+                        "app.security.external-idp.enabled=true")
+                .run(context -> assertThat(context).hasNotFailed());
+    }
+
     private static Throwable rootCause(Throwable throwable) {
         Throwable root = throwable;
         while (root.getCause() != null) {

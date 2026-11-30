@@ -8,6 +8,14 @@ import org.springframework.stereotype.Component;
 
 import com.elsyah.tech.javara.service.user.BootstrapAdminService;
 
+/**
+ * BootstrapAdminInitializer is a component that initializes the bootstrap admin user.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-30
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 @Component
 @ConditionalOnProperty(
         prefix = "app.security.bootstrap-admin",

@@ -12,6 +12,14 @@ import org.springframework.stereotype.Component;
 import com.elsyah.tech.javara.middleware.store.RedisRateLimitStore;
 import com.elsyah.tech.javara.middleware.tenancy.TenantContextHolder;
 
+/**
+ * AuthRateLimiter is a rate limiter for authentication endpoints.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-30
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 @Component
 @ConditionalOnProperty(
         prefix = "app.features",

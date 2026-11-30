@@ -9,6 +9,14 @@ import com.elsyah.tech.javara.entity.auth.MfaMethod;
 import com.elsyah.tech.javara.entity.user.UserEntity;
 import com.elsyah.tech.javara.service.email.EmailNotificationService;
 
+/**
+ * MFA OTP delivery channel for sending one-time passwords via email.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-29
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 @Component
 @ConditionalOnProperty(
         prefix = "app.features",

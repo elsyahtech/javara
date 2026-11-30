@@ -37,12 +37,19 @@ make run
 The setup writes runtime settings to `config/application.yml`. That file is
 local, has restricted file permissions, and is ignored by Git. The generated
 configuration binds the API to `127.0.0.1:8080`.
+Run `make jwt-setup` to set the externally reachable issuer URL and audience
+for tokens that child APIs will validate. See the
+[cross-service JWT integration guide](jwt-integration.md) before connecting
+downstream APIs.
 `make install` configures the standard JAVARA profile with the built-in
 authentication API, JWT validation, service authentication, email, and
 authentication rate limits enabled.
 `make setup` instead asks which runtime modules to enable. SMTP and initial
 administrator prompts appear only when the built-in authentication API is
-enabled; Redis prompts appear only when its rate limits are enabled. The SMTP
+enabled. When enabled, setup also asks whether to use the standard Email OTP
+default or the WebAuthn-only phishing-resistant MFA profile. MFA settings are
+not generated when the built-in authentication API is disabled. Redis prompts
+appear only when its rate limits are enabled. The SMTP
 password prompt does not echo input, and supplied credentials are written
 directly into `config/application.yml`.
 `make install` asks only for SMTP host and port and leaves credential
@@ -89,10 +96,21 @@ make setup
 The first prompts select the built-in authentication API, JWT resource-server
 validation, service-to-service authentication, and authentication rate
 limiting, then the organization mode. Defaults keep the standard feature set
-enabled and choose `SINGLE`. `SHARED` requires the built-in authentication API
-and resource-server validation; service-to-service authentication must be
-disabled because service-client credentials are not tenant-scoped. The setup
-prompts to disable it when needed. In `SHARED` configuration,
+enabled and choose `SINGLE`. The setup wizard's built-in `SHARED` flow requires
+the built-in authentication API and resource-server validation;
+service-to-service authentication must be disabled because service-client
+credentials are not tenant-scoped. The setup prompts to disable it when
+needed. For an external IdP deployment, the wizard does not yet collect issuer,
+JWKS, or audience values; configure those manually as described in
+[External IdP configuration](configuration.md#runtime-modules). In that mode,
+set `identity-management: true`, `auth-api: false`,
+`resource-server: true`, and `service-auth: false`. For SHARED onboarding,
+use an `INVITATION`-mode provider and the external alternative in the
+[tenant onboarding guide](shared-tenant-onboarding.md#external-idp-setup-alternative).
+Because the wizard currently validates its built-in SHARED flow, create the
+base config with `SINGLE`, then edit the local tenancy and external IdP
+settings before starting the application.
+In built-in-auth `SHARED` configuration,
 `make tenant-setup` provisions a tenant and emails its first
 tenant-administrator invitation. The bootstrap platform administrator is not
 automatically a tenant member; to use that account in the first tenant, use
@@ -201,6 +219,7 @@ Never point tests at a database containing data you need.
 |---|---|
 | `make install` | Install/check local prerequisites and start local services |
 | `make setup` | Create the initial runtime configuration and select modules |
+| `make jwt-setup` | Configure JAVARA's issuer, API audience, and optional claim aliases |
 | `make server-setup` | Choose direct or reverse-proxy forwarded-header handling |
 | `make db-setup` | Configure PostgreSQL connection and HikariCP pool settings |
 | `make tls-setup` | Configure application-terminated HTTPS or leave it disabled |

@@ -9,8 +9,7 @@ import com.elsyah.tech.javara.entity.user.UserRole;
 
 /**
  * UserResponse is a record that represents the response structure for user-related data.
- * It contains fields for user ID, email, active status, and timestamps for creation, update, and deletion.
- * This class provides a static method to convert a UserEntity into a UserResponse.
+ * 
  * @author Elmansyah
  * @version 1.0.0
  * @since 2026-11-18

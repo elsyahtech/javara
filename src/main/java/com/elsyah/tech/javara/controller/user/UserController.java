@@ -34,9 +34,7 @@ import com.elsyah.tech.javara.service.user.UserRoleService;
 
 /**
  * UserController is a REST controller that handles HTTP requests related to user operations.
- * It provides endpoints for creating, retrieving, updating, and deleting users.
- * The controller interacts with the UserService to perform business logic and database operations.
- * It uses request and response DTOs to encapsulate user data for API communication.
+ * 
  * @author Elmansyah
  * @version 1.0.0
  * @since 2026-11-18

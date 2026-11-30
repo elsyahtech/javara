@@ -215,6 +215,75 @@ should be denied rather than expose or change the other tenant's data. An
 account that is not a member of a tenant should not be able to log in using
 that tenant's key.
 
+## External IdP setup (alternative)
+
+For a deployment where Keycloak, Entra ID, Auth0, or another OIDC provider
+owns user authentication, configure external IdP mode instead of enabling
+JAVARA's built-in `auth-api`. The current `make setup` wizard does not yet
+collect external provider details; edit the ignored
+`config/application.yml` locally and keep the provider configuration and SMTP
+credentials out of Git.
+
+Use the following module and provider settings. Replace the sample issuer,
+JWKS URI, and audience with values from the actual provider. `jwk-set-uri` may
+be omitted when the issuer supports OIDC discovery.
+
+```yaml
+app:
+  tenancy:
+    mode: SHARED
+  features:
+    auth-api: false
+    resource-server: true
+    identity-management: true
+    rate-limiting: false
+  email:
+    enabled: true
+  security:
+    service-auth:
+      enabled: false
+    jwt:
+      transport: BEARER
+    external-idp:
+      enabled: true
+      providers:
+        - id: company-idp
+          issuer-uri: https://identity.example.com/tenant
+          jwk-set-uri: https://identity.example.com/tenant/keys
+          audiences:
+            - javara-api
+          authorization-mode: JAVARA_ROLES
+          provisioning-mode: INVITATION
+          email-claim: email
+          email-verified-claim: email_verified
+```
+
+Configure `spring.mail` host, port, username, and password in the same local
+configuration (or supply them through environment variables). External
+invitations need email delivery. Do not configure JAVARA's local bootstrap
+password or local MFA as a substitute for the IdP's administrator and MFA
+policies. The external provider must issue a signed access token whose exact
+`iss` matches `issuer-uri`, whose audience includes `javara-api`, and whose
+verified identity is represented by `(iss, sub)`.
+
+Then run `make tenant-setup`. The command runs Flyway migrations, asks for the
+tenant details and initial administrator email, shows configured
+`INVITATION` providers, and emails a `TENANT_ADMIN` invitation. The
+administrator signs in with the provider and accepts it with the external
+access token at `POST /api/v1/external/invitations/accept`; no tenant header is
+required on acceptance. Use the returned `tenantKey` for subsequent requests.
+If the email already belongs to a JAVARA account, setup will not link it by
+email. The initial command creates an invitation for a new identity; to add an
+existing account, use an authorized tenant administrator's regular external
+invitation API and set that account's `targetUserId` explicitly.
+
+After acceptance, JAVARA validates the external token and checks the linked
+identity, tenant membership, and local roles on protected requests. Local
+login, local password recovery, and JAVARA MFA endpoints are unavailable in
+this mode; configure sign-in, MFA, and account recovery at the IdP. External
+JAVARA role administration and invitation endpoints remain available through
+the `identity-management` module.
+
 ## Common errors
 
 | Error or symptom | Meaning and next step |
@@ -225,6 +294,8 @@ that tenant's key.
 | `Invalid email or password` for the bootstrap account | The bootstrap account may not be a member of the selected tenant. Invite that account to the tenant and accept using its existing password. |
 | `403 Access is denied` from `GET /api/v1/roles` | Expected for `TENANT_ADMIN`; the global role catalog requires platform authority. |
 | `make run` rejects `SHARED` because service authentication is enabled | Set `app.security.service-auth.enabled: false` in `config/application.yml`. Recreating the database does not rewrite this local config. |
+| External mode fails at startup | Check that `auth-api=false`, `resource-server=true`, `identity-management=true`, and `service-auth=false`; provider issuer and audience configuration must also be valid. |
+| External invitation acceptance returns `400` | Check invitation expiry, issuer match, subject, matching email, and a Boolean `email_verified: true` claim in the provider token. |
 
 For more setup and runtime issues, see the
 [Troubleshooting guide](troubleshooting.md).

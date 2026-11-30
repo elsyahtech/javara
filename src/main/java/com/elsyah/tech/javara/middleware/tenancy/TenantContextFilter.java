@@ -16,6 +16,14 @@ import com.elsyah.tech.javara.response.common.ApiResponse;
 
 import tools.jackson.databind.ObjectMapper;
 
+/**
+ * TenantContextFilter is a filter for resolving and setting the tenant context for each request.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-30
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 public class TenantContextFilter extends OncePerRequestFilter {
     public static final String TENANT_HEADER = "X-Tenant-Key";
 
@@ -53,7 +61,9 @@ public class TenantContextFilter extends OncePerRequestFilter {
             return requireTenant("default");
         }
 
-        if (requestPath(request).equals("/api/v1/auth/invitations/accept")) {
+        String path = requestPath(request);
+        if (path.equals("/api/v1/auth/invitations/accept")
+                || path.equals("/api/v1/external/invitations/accept")) {
             return null;
         }
 

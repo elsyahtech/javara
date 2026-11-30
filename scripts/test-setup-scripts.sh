@@ -17,8 +17,10 @@ assert_file_equals() {
 
 FIXTURE="$TEMP_DIR/project"
 mkdir -p "$FIXTURE/scripts" "$FIXTURE/config/security" "$FIXTURE/bin"
-cp "$ROOT_DIR/scripts/setup.sh" "$ROOT_DIR/scripts/configuration-support.sh" \
+cp "$ROOT_DIR/scripts/setup.sh" "$ROOT_DIR/scripts/jwt-setup.sh" \
+    "$ROOT_DIR/scripts/configuration-support.sh" \
     "$ROOT_DIR/scripts/seed-password-policy-samples.sh" "$FIXTURE/scripts/"
+cp -R "$ROOT_DIR/scripts/password-policy-samples" "$FIXTURE/scripts/"
 cp "$ROOT_DIR/scripts/tls-setup.sh" "$ROOT_DIR/scripts/mtls-setup.sh" "$FIXTURE/scripts/"
 
 cat > "$FIXTURE/bin/nc" <<'EOF'
@@ -66,6 +68,83 @@ grep -Fq "    password: 'p''\$#:\\word'" "$FIXTURE/config/application.yml" \
     || fail "Password was not safely YAML-quoted"
 assert_file_equals "$TEMP_DIR/tls-before-setup.yml" "$FIXTURE/config/tls.yml"
 assert_file_equals "$TEMP_DIR/security-before-setup.yml" "$FIXTURE/config/security.yml"
+if grep -Fq '    mfa:' "$FIXTURE/config/application.yml"; then
+    fail "MFA configuration was generated while auth-api was disabled"
+fi
+
+setup_with_auth_profile() {
+    local profile=$1
+    printf 'y\n%s\ny\nn\n\nn\n\n\n\n\ninitial-secret\n\n\n\nadmin@example.com\nadmin-password-123\nadmin-password-123\n\n\nsmtp-user\nsmtp-secret\n\nY\n' \
+        "$profile"
+}
+
+if setup_with_auth_profile 'standard' \
+        | PATH="$FIXTURE/bin:$PATH" bash "$FIXTURE/scripts/setup.sh" \
+            >"$TEMP_DIR/setup-auth-standard.log" 2>&1; then
+    :
+else
+    cat "$TEMP_DIR/setup-auth-standard.log" >&2
+    fail "Initial setup with the standard MFA profile failed"
+fi
+grep -Fq '    auth-api: true' "$FIXTURE/config/application.yml" \
+    || fail "Auth API was not enabled in the standard MFA configuration"
+grep -Fq '      profile: STANDARD' "$FIXTURE/config/application.yml" \
+    || fail "Standard MFA profile was not generated"
+grep -Fq '      default-method: EMAIL_OTP' "$FIXTURE/config/application.yml" \
+    || fail "Email OTP was not selected as the standard default MFA method"
+grep -Fq '      required: false' "$FIXTURE/config/application.yml" \
+    || fail "Standard MFA policy did not preserve optional MFA"
+grep -Fq '      private-key-location: file:./config/security/jwt-private.pem' \
+    "$FIXTURE/config/application.yml" \
+    || fail "RSA JWT private key location was not configured"
+[[ -f "$FIXTURE/config/security/jwt-private.pem" \
+        && -f "$FIXTURE/config/security/jwt-public.pem" \
+        && -f "$FIXTURE/config/security/jwt-key-id" ]] \
+    || fail "JWT RSA key pair and key id were not generated"
+[[ "$(stat -c '%a' "$FIXTURE/config/security/jwt-private.pem" 2>/dev/null \
+        || stat -f '%Lp' "$FIXTURE/config/security/jwt-private.pem")" == 600 ]] \
+    || fail "JWT private key permissions are not restricted to the owner"
+openssl pkey -in "$FIXTURE/config/security/jwt-private.pem" -check -noout \
+    >/dev/null 2>&1 || fail "Generated JWT private key is invalid"
+
+if setup_with_auth_profile 'phishing-resistant' \
+        | PATH="$FIXTURE/bin:$PATH" bash "$FIXTURE/scripts/setup.sh" \
+            >"$TEMP_DIR/setup-auth-phishing-resistant.log" 2>&1; then
+    :
+else
+    cat "$TEMP_DIR/setup-auth-phishing-resistant.log" >&2
+    fail "Initial setup with the phishing-resistant MFA profile failed"
+fi
+grep -Fq '      profile: PHISHING_RESISTANT' "$FIXTURE/config/application.yml" \
+    || fail "Phishing-resistant MFA profile was not generated"
+grep -Fq '      required: true' "$FIXTURE/config/application.yml" \
+    || fail "Phishing-resistant profile did not require MFA"
+grep -Fq '      default-method: WEBAUTHN' "$FIXTURE/config/application.yml" \
+    || fail "WebAuthn was not selected as the phishing-resistant default"
+if grep -Fq '        - EMAIL_OTP' "$FIXTURE/config/application.yml"; then
+    fail "Email OTP was included in the phishing-resistant allowed methods"
+fi
+
+if printf 'https://auth.example.test\ninventory-api\nexternal_user_id=sub\nservice_name=client_id\n' \
+        | bash "$FIXTURE/scripts/jwt-setup.sh" \
+            >"$TEMP_DIR/jwt-setup.log" 2>&1; then
+    :
+else
+    cat "$TEMP_DIR/jwt-setup.log" >&2
+    fail "JWT setup failed with generated signing keys"
+fi
+grep -Fq 'optional:file:./config/jwt.yml' "$FIXTURE/config/application.yml" \
+    || fail "JWT setup did not import its runtime configuration"
+grep -Fq "issuer: 'https://auth.example.test'" "$FIXTURE/config/jwt.yml" \
+    || fail "JWT setup did not persist the configured issuer"
+grep -Fq "audience: 'inventory-api'" "$FIXTURE/config/jwt.yml" \
+    || fail "JWT setup did not persist the configured audience"
+grep -Fq 'user-claim-mappings:' "$FIXTURE/config/jwt.yml" \
+    || fail "JWT setup did not configure user token claim aliases"
+grep -Fq 'external_user_id: sub' "$FIXTURE/config/jwt.yml" \
+    || fail "JWT setup did not persist the configured user claim alias"
+grep -Fq 'service_name: client_id' "$FIXTURE/config/jwt.yml" \
+    || fail "JWT setup did not persist the configured service claim alias"
 
 cat > "$FIXTURE/config/application.yml" <<'EOF'
 spring:

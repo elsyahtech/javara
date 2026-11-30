@@ -200,7 +200,12 @@ If PostgreSQL and Redis are already available, configure them instead of install
 make setup
 ```
 
-The setup first offers to install JDK 25 if needed, then asks for service connection details, initial ADMIN email/password, token transport, application name (default `JAVARA`), email attribution (default `JAVARA`), and an application timezone (IANA; default `UTC`). Enter `none` to omit the email's “Powered by” attribution. It generates an HS256 signing key, checks TCP reachability when `nc` is available, then saves the runtime configuration in `config/application.yml` with restricted file permissions. This local file is excluded from Git. `make run` loads this file as the application's configuration.
+The setup first offers to install JDK 25 if needed, then asks for service connection details, initial ADMIN email/password, token transport, application name (default `JAVARA`), email attribution (default `JAVARA`), and an application timezone (IANA; default `UTC`). Enter `none` to omit the email's “Powered by” attribution. It generates a 3072-bit RSA signing keypair, checks TCP reachability when `nc` is available, then saves the runtime configuration in `config/application.yml` with restricted file permissions. The private key is stored under `config/security/`; these local files are excluded from Git. `make run` loads the configuration.
+
+Run `make jwt-setup` to configure the public issuer URL and API audience used
+by child APIs. This command can also add aliases for existing standard token
+claims. See the [cross-service JWT integration guide](docs/guide/jwt-integration.md)
+for JWKS validation, downstream requirements, and current audience limitations.
 
 Security controls are configured separately with `make security-setup`. It
 configures suspicious-authentication detection and response in
@@ -218,7 +223,10 @@ The setup check confirms that the host and port are reachable; the application v
 
 On the first successful startup, the application creates the configured ADMIN account only if that email is unused. It refuses to promote an existing USER. After the ADMIN is created, remove the bootstrap password from `config/application.yml` and set `app.security.bootstrap-admin.enabled` to `false`.
 
-If `config/application.yml` was created before JWT support and has no `app.security.jwt.signing-key`, rerun `make setup` or `make install`, accept replacing the old configuration, and enter the service and initial ADMIN settings again before starting the API.
+If an existing configuration predates asymmetric signing, run `make jwt-setup`
+to generate and configure an RSA keypair without replacing the rest of the
+runtime settings. Production-like profiles reject legacy HMAC
+signing keys.
 
 ### Configure browser CORS
 

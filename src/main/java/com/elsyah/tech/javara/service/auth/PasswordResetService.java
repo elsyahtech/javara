@@ -21,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.elsyah.tech.javara.entity.auth.AdminPasswordResetAuditEntity;
 import com.elsyah.tech.javara.entity.auth.PasswordResetTokenEntity;
+import com.elsyah.tech.javara.entity.user.AuthenticationSource;
 import com.elsyah.tech.javara.entity.user.UserEntity;
 import com.elsyah.tech.javara.middleware.tenancy.TenantScopeService;
 import com.elsyah.tech.javara.repository.auth.AdminPasswordResetAuditRepository;
@@ -31,6 +32,14 @@ import com.elsyah.tech.javara.service.email.EmailNotificationService;
 import com.elsyah.tech.javara.service.user.PasswordPolicyService;
 import com.elsyah.tech.javara.utils.security.PasswordHashService;
 
+/**
+ * Service class for handling password reset logic.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-29
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 @Service
 @ConditionalOnProperty(
         prefix = "app.features",
@@ -88,6 +97,7 @@ public class PasswordResetService {
         if (optionalUser.isPresent()) {
             UserEntity user = optionalUser.get();
             if (Boolean.TRUE.equals(user.getIsActive())
+                    && user.getAuthenticationSource() == AuthenticationSource.LOCAL
                     && user.isEmailVerified()
                     && !user.isPasswordResetSupportRequired()) {
                 String rawToken = issueToken(user.getId(), clock.instant());
@@ -112,7 +122,8 @@ public class PasswordResetService {
         }
 
         UserEntity target = locked.data().target();
-        if (!Boolean.TRUE.equals(target.getIsActive())) {
+        if (!Boolean.TRUE.equals(target.getIsActive())
+                || target.getAuthenticationSource() != AuthenticationSource.LOCAL) {
             return failure(HttpStatus.CONFLICT, "Cannot reset password for an inactive user");
         }
         Instant now = clock.instant();
@@ -164,6 +175,7 @@ public class PasswordResetService {
 
         UserEntity target = locked.data().target();
         if (!Boolean.TRUE.equals(target.getIsActive())
+                || target.getAuthenticationSource() != AuthenticationSource.LOCAL
                 || !target.isEmailVerified()
                 || !target.isPasswordResetRequired()
                 || !target.isPasswordResetSupportRequired()) {
@@ -221,6 +233,7 @@ public class PasswordResetService {
                 || token.getConsumedAt() != null
                 || !token.getExpiresAt().isAfter(now)
                 || !Boolean.TRUE.equals(user.getIsActive())
+                || user.getAuthenticationSource() != AuthenticationSource.LOCAL
                 || !user.isEmailVerified()) {
             return invalidToken();
         }
@@ -292,6 +305,7 @@ public class PasswordResetService {
         }
         if (actor == null
                 || !Boolean.TRUE.equals(actor.getIsActive())
+                || actor.getAuthenticationSource() != AuthenticationSource.LOCAL
                 || !userRepository.hasPermission(
                         actor.getId(), "password-resets:manage", tenantId)
                 || !passwordHashService.matches(currentPassword, actor.getPassword())) {

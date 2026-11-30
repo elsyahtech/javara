@@ -15,6 +15,14 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
+/**
+ * Service for auditing events role.
+ *
+ * @author: Elmansyah
+ * @version: 1.0.0
+ * @since: 2026-11-29
+ * @contact: https://www.linkedin.com/in/elmansyah
+ */
 @Service
 public class RoleAuditService {
     private final JdbcTemplate jdbcTemplate;
@@ -286,7 +294,9 @@ public class RoleAuditService {
         ROLE_UPDATED,
         ROLE_DELETED,
         USER_ROLE_ASSIGNMENT_INITIALIZED,
-        USER_ROLE_ASSIGNMENT_REPLACED
+        USER_ROLE_ASSIGNMENT_REPLACED,
+        EXTERNAL_IDENTITY_LINKED,
+        EXTERNAL_IDENTITY_REVOKED
     }
 
     public enum MembershipEventType {
