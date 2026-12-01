@@ -44,6 +44,8 @@ public class UserRoleService {
     private static final Duration AUTHORIZATION_CACHE_TTL = Duration.ofMinutes(5);
     private static final String ROLE_KEY_PATTERN = "[A-Z][A-Z0-9_]{1,63}";
     private static final String PERMISSION_KEY_PATTERN = "[a-z][a-z0-9:-]{1,99}";
+    private static final Set<String> PLATFORM_ONLY_PERMISSIONS =
+            Set.of("platform:roles:manage");
     private static final Set<String> SHARED_UNAVAILABLE_PERMISSIONS = Set.of(
             "service-clients:manage",
             "sessions:manage",
@@ -364,14 +366,12 @@ public class UserRoleService {
                 + ":user:" + userId;
         UserAuthorizationSnapshot cachedSnapshot = readAuthorizationCache(cacheKey);
         if (cachedSnapshot != null) {
-            if (!tenantScopeService.isSharedMode()) {
-                return cachedSnapshot;
-            }
             return new UserAuthorizationSnapshot(
                     cachedSnapshot.roles(),
                     cachedSnapshot.authorities().stream()
-                            .filter(authority ->
-                                    !SHARED_UNAVAILABLE_PERMISSIONS.contains(authority))
+                            .filter(authority -> !PLATFORM_ONLY_PERMISSIONS.contains(authority))
+                            .filter(authority -> !tenantScopeService.isSharedMode()
+                                    || !SHARED_UNAVAILABLE_PERMISSIONS.contains(authority))
                             .toList());
         }
 
@@ -414,6 +414,7 @@ public class UserRoleService {
             roles.add(row.roleKey());
             authorities.add("ROLE_" + row.roleKey());
             if (row.permissionKey() != null
+                    && !PLATFORM_ONLY_PERMISSIONS.contains(row.permissionKey())
                     && !(tenantScopeService.isSharedMode()
                             && SHARED_UNAVAILABLE_PERMISSIONS.contains(row.permissionKey()))) {
                 authorities.add(row.permissionKey());
@@ -613,6 +614,11 @@ public class UserRoleService {
         if (!unknown.isEmpty()) {
             throw new ApiException(
                     "Unknown permissions: " + String.join(", ", unknown),
+                    HttpStatus.BAD_REQUEST);
+        }
+        if (permissionKeys.stream().anyMatch(PLATFORM_ONLY_PERMISSIONS::contains)) {
+            throw new ApiException(
+                    "Platform-only permissions cannot be assigned to tenant roles",
                     HttpStatus.BAD_REQUEST);
         }
         if (tenantScopeService.isSharedMode()

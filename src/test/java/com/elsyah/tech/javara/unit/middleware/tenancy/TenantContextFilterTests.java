@@ -3,12 +3,18 @@ package com.elsyah.tech.javara.unit.middleware.tenancy;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+
+import jakarta.servlet.ServletException;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -52,6 +58,69 @@ class TenantContextFilterTests {
         assertFalse(TenantContextHolder.current().isPresent());
         verify(tenantResolver).resolveActiveTenant("acme");
     }
+
+    @Test
+    void isolatesConcurrentTenantRequestsAndClearsEachWorkerContext() throws Exception {
+        var tenantA = new TenantContextHolder.TenantContext(UUID.randomUUID(), "tenant-a");
+        var tenantB = new TenantContextHolder.TenantContext(UUID.randomUUID(), "tenant-b");
+        when(tenantResolver.resolveActiveTenant("tenant-a")).thenReturn(tenantA);
+        when(tenantResolver.resolveActiveTenant("tenant-b")).thenReturn(tenantB);
+        TenantContextFilter filter = new TenantContextFilter(
+                tenantResolver,
+                new TenancyProperties(TenancyMode.SHARED),
+                new ObjectMapper());
+        CountDownLatch requestsEntered = new CountDownLatch(2);
+        CountDownLatch continueRequests = new CountDownLatch(1);
+        var executor = Executors.newFixedThreadPool(2);
+
+        try {
+            var first = executor.submit(() -> observeTenantDuringRequest(
+                    filter, "tenant-a", requestsEntered, continueRequests));
+            var second = executor.submit(() -> observeTenantDuringRequest(
+                    filter, "tenant-b", requestsEntered, continueRequests));
+
+            assertTrue(requestsEntered.await(5, TimeUnit.SECONDS));
+            continueRequests.countDown();
+
+            assertEquals(new FilterObservation(tenantA, null), first.get(5, TimeUnit.SECONDS));
+            assertEquals(new FilterObservation(tenantB, null), second.get(5, TimeUnit.SECONDS));
+        } finally {
+            continueRequests.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    private static FilterObservation observeTenantDuringRequest(
+            TenantContextFilter filter,
+            String tenantKey,
+            CountDownLatch requestsEntered,
+            CountDownLatch continueRequests) throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader(TenantContextFilter.TENANT_HEADER, tenantKey);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        AtomicReference<TenantContextHolder.TenantContext> observedContext = new AtomicReference<>();
+
+        filter.doFilter(request, response, (incomingRequest, outgoingResponse) -> {
+            observedContext.set(TenantContextHolder.current().orElseThrow());
+            requestsEntered.countDown();
+            try {
+                if (!continueRequests.await(5, TimeUnit.SECONDS)) {
+                    throw new AssertionError("Concurrent tenant requests were not released");
+                }
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                throw new ServletException("Concurrent tenant request was interrupted", exception);
+            }
+        });
+
+        return new FilterObservation(
+                observedContext.get(),
+                TenantContextHolder.current().orElse(null));
+    }
+
+    private record FilterObservation(
+            TenantContextHolder.TenantContext duringRequest,
+            TenantContextHolder.TenantContext afterRequest) {}
 
     @Test
     void rejectsUnknownTenantBeforeCallingTheFilterChain() throws Exception {

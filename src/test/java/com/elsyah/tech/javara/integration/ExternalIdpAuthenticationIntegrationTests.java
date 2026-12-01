@@ -1,6 +1,7 @@
 package com.elsyah.tech.javara.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -23,12 +24,14 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.ApplicationContext;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
@@ -36,6 +39,8 @@ import com.elsyah.tech.javara.middleware.security.ExternalIdpProperties;
 import com.elsyah.tech.javara.middleware.security.ExternalIdpJwtAuthenticationConverter;
 import com.elsyah.tech.javara.middleware.security.MfaProperties;
 import com.elsyah.tech.javara.middleware.tenancy.TenantContextHolder;
+import com.elsyah.tech.javara.middleware.tenancy.TenantContextFilter;
+import com.elsyah.tech.javara.request.user.RoleRequest;
 import com.elsyah.tech.javara.service.tenancy.ExternalIdpInvitationService;
 import com.elsyah.tech.javara.service.user.ExternalIdentityService;
 import com.elsyah.tech.javara.service.user.UserRoleService;
@@ -65,7 +70,11 @@ import com.elsyah.tech.javara.testsupport.PostgresRedisTestSupport;
     "app.security.external-idp.bootstrap-admin.tenant-key=default",
     "app.security.jwt.signing-key=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
     "app.security.jwt.transport=BEARER",
-    "app.security.bootstrap-admin.enabled=false"
+    "app.security.bootstrap-admin.enabled=false",
+    "app.tenancy.mode=SHARED",
+    "spring.flyway.schemas=javara_external_idp_auth_test",
+    "spring.flyway.default-schema=javara_external_idp_auth_test",
+    "spring.datasource.hikari.connection-init-sql=CREATE SCHEMA IF NOT EXISTS javara_external_idp_auth_test; SET search_path TO javara_external_idp_auth_test"
 })
 @AutoConfigureMockMvc
 class ExternalIdpAuthenticationIntegrationTests extends PostgresRedisTestSupport {
@@ -93,14 +102,27 @@ class ExternalIdpAuthenticationIntegrationTests extends PostgresRedisTestSupport
     @Autowired
     private ExternalIdpInvitationService externalIdpInvitationService;
 
+    @MockitoBean
+    private JwtDecoder externalIdpJwtDecoder;
+
     private final List<UUID> tenantIdsToCleanUp = new ArrayList<>();
     private final List<UUID> userIdsToCleanUp = new ArrayList<>();
+    private final List<String> roleKeysToCleanUp = new ArrayList<>();
 
     @AfterEach
     void cleanUpTenantAuthorizationFixture() {
         TenantContextHolder.clear();
         userIdsToCleanUp.forEach(userId ->
                 jdbcTemplate.update("DELETE FROM javara_users WHERE id = ?", userId));
+        roleKeysToCleanUp.forEach(roleKey -> {
+            jdbcTemplate.update(
+                    "DELETE FROM javara_user_role_details WHERE role_id = "
+                            + "(SELECT id FROM javara_user_roles WHERE role_key = ?)",
+                    roleKey);
+            jdbcTemplate.update("DELETE FROM javara_user_roles WHERE role_key = ?", roleKey);
+        });
+        jdbcTemplate.update(
+                "DELETE FROM javara_permissions WHERE permission_key = 'platform:roles:manage'");
         tenantIdsToCleanUp.forEach(tenantId -> {
             jdbcTemplate.update(
                     "DELETE FROM javara_role_audit_events WHERE tenant_id = ?", tenantId);
@@ -111,6 +133,7 @@ class ExternalIdpAuthenticationIntegrationTests extends PostgresRedisTestSupport
         });
         userIdsToCleanUp.clear();
         tenantIdsToCleanUp.clear();
+        roleKeysToCleanUp.clear();
     }
 
     @Test
@@ -141,19 +164,39 @@ class ExternalIdpAuthenticationIntegrationTests extends PostgresRedisTestSupport
                 "SELECT id FROM javara_users WHERE email = ?",
                 java.util.UUID.class,
                 "external-admin@example.com");
-        var originalLink = externalIdentityService.listForUser(adminUserId).getFirst();
-        externalIdentityService.revoke(originalLink.id(), adminUserId);
-        assertThat(externalIdentityService.listForUser(adminUserId).getFirst().revokedAt())
-                .isNotNull();
-        externalIdentityService.link(
-                adminUserId,
-                "https://issuer.example/tenant",
-                "bootstrap-subject",
-                adminUserId);
-        assertThat(externalIdentityService.listForUser(adminUserId))
-                .hasSize(2)
-                .anySatisfy(link -> assertThat(link.revokedAt()).isNull())
-                .anySatisfy(link -> assertThat(link.revokedAt()).isNotNull());
+        boolean alreadyPlatformAdmin = Boolean.TRUE.equals(jdbcTemplate.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM javara_platform_administrators WHERE user_id = ?)",
+                Boolean.class,
+                adminUserId));
+        if (!alreadyPlatformAdmin) {
+            jdbcTemplate.update(
+                    "INSERT INTO javara_platform_administrators (user_id) VALUES (?)",
+                    adminUserId);
+        }
+        TenantContextHolder.set(new TenantContextHolder.TenantContext(
+                defaultTenantId(), "default"));
+        try {
+            var originalLink = externalIdentityService.listForUser(adminUserId).getFirst();
+            externalIdentityService.revoke(originalLink.id(), adminUserId);
+            assertThat(externalIdentityService.listForUser(adminUserId).getFirst().revokedAt())
+                    .isNotNull();
+            externalIdentityService.link(
+                    adminUserId,
+                    "https://issuer.example/tenant",
+                    "bootstrap-subject",
+                    adminUserId);
+            assertThat(externalIdentityService.listForUser(adminUserId))
+                    .hasSize(2)
+                    .anySatisfy(link -> assertThat(link.revokedAt()).isNull())
+                    .anySatisfy(link -> assertThat(link.revokedAt()).isNotNull());
+        } finally {
+            TenantContextHolder.clear();
+            if (!alreadyPlatformAdmin) {
+                jdbcTemplate.update(
+                        "DELETE FROM javara_platform_administrators WHERE user_id = ?",
+                        adminUserId);
+            }
+        }
 
         Set<String> routes = requestMappingHandlerMapping.getHandlerMethods()
                 .keySet()
@@ -172,11 +215,14 @@ class ExternalIdpAuthenticationIntegrationTests extends PostgresRedisTestSupport
                 && mapping.getMethodsCondition().getMethods().contains(RequestMethod.POST));
         assertThat(routes).doesNotContain("/api/v1/auth/login");
 
-        mockMvc.perform(post("/api/v1/auth/login"))
+        mockMvc.perform(post("/api/v1/auth/login")
+                        .header(TenantContextFilter.TENANT_HEADER, "default"))
                 .andExpect(status().isNotFound());
-        mockMvc.perform(get("/api/v1/users"))
+        mockMvc.perform(get("/api/v1/users")
+                        .header(TenantContextFilter.TENANT_HEADER, "default"))
                 .andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/v1/external-identities")
+                        .header(TenantContextFilter.TENANT_HEADER, "default")
                         .param("userId", "00000000-0000-0000-0000-000000000001"))
                 .andExpect(status().isUnauthorized());
         mockMvc.perform(post("/api/v1/external/invitations/accept")
@@ -191,9 +237,15 @@ class ExternalIdpAuthenticationIntegrationTests extends PostgresRedisTestSupport
                 "SELECT id FROM javara_users WHERE email = ?",
                 UUID.class,
                 "external-admin@example.com");
-        assertThat(externalIdentityService.resolveUserId(
-                        "https://issuer.example/tenant", "bootstrap-subject"))
-                .isEqualTo(userId);
+        TenantContextHolder.set(new TenantContextHolder.TenantContext(
+                defaultTenantId(), "default"));
+        try {
+            assertThat(externalIdentityService.resolveUserId(
+                            "https://issuer.example/tenant", "bootstrap-subject"))
+                    .isEqualTo(userId);
+        } finally {
+            TenantContextHolder.clear();
+        }
 
         UUID otherTenantId = UUID.randomUUID();
         jdbcTemplate.update(
@@ -201,6 +253,7 @@ class ExternalIdpAuthenticationIntegrationTests extends PostgresRedisTestSupport
                 otherTenantId,
                 "other-" + otherTenantId.toString().substring(0, 8),
                 "Other tenant");
+        tenantIdsToCleanUp.add(otherTenantId);
         TenantContextHolder.set(
                 new TenantContextHolder.TenantContext(otherTenantId, "other-tenant"));
         try {
@@ -211,10 +264,121 @@ class ExternalIdpAuthenticationIntegrationTests extends PostgresRedisTestSupport
         } finally {
             TenantContextHolder.clear();
         }
+
     }
 
     @Test
-    void sameExternalJwtClaimDoesNotCarryTenantAdminAuthorityIntoAnotherTenant() {
+    void tenantRoleCannotAcquirePlatformRoleManagementAuthority() throws Exception {
+        TestTenant tenant = createTenant("platform-boundary");
+        String tenantAdminSubject = "tenant-admin-" + UUID.randomUUID();
+        String tenantAdminEmail = tenantAdminSubject + "@example.com";
+        String platformAdminSubject = "platform-admin-" + UUID.randomUUID();
+        String platformAdminEmail = platformAdminSubject + "@example.com";
+
+        UUID bootstrapAdminId = jdbcTemplate.queryForObject(
+                "SELECT id FROM javara_users WHERE email = ?",
+                UUID.class,
+                "external-admin@example.com");
+        userRoleService.assignInitialRoles(
+                bootstrapAdminId, tenant.id(), List.of("TENANT_ADMIN"), bootstrapAdminId);
+        TenantContextHolder.set(
+                new TenantContextHolder.TenantContext(tenant.id(), tenant.key()));
+        UUID tenantAdminId;
+        UUID platformAdminId;
+        try {
+            tenantAdminId = externalIdentityService.provision(
+                    "https://issuer.example/tenant",
+                    tenantAdminSubject,
+                    tenantAdminEmail,
+                    List.of("TENANT_ADMIN"),
+                    bootstrapAdminId);
+            userIdsToCleanUp.add(tenantAdminId);
+            platformAdminId = externalIdentityService.provision(
+                    "https://issuer.example/tenant",
+                    platformAdminSubject,
+                    platformAdminEmail,
+                    List.of("TENANT_ADMIN"),
+                    bootstrapAdminId);
+            userIdsToCleanUp.add(platformAdminId);
+        } finally {
+            TenantContextHolder.clear();
+        }
+
+        jdbcTemplate.update(
+                "INSERT INTO javara_platform_administrators (user_id) VALUES (?)",
+                platformAdminId);
+        jdbcTemplate.update(
+                """
+                INSERT INTO javara_permissions (permission_key, description)
+                VALUES ('platform:roles:manage', 'Platform-only role administration')
+                ON CONFLICT (permission_key) DO NOTHING
+                """);
+
+        String legacyRoleKey = "LEGACY_PLATFORM_" + UUID.randomUUID().toString()
+                .replace("-", "").substring(0, 12).toUpperCase();
+        UUID legacyRoleId = jdbcTemplate.queryForObject(
+                """
+                INSERT INTO javara_user_roles (role_key, display_name, description)
+                VALUES (?, 'Legacy platform role', 'Simulates a previously stored role')
+                RETURNING id
+                """,
+                UUID.class,
+                legacyRoleKey);
+        roleKeysToCleanUp.add(legacyRoleKey);
+        jdbcTemplate.update(
+                """
+                INSERT INTO javara_user_role_details (role_id, permission_key)
+                VALUES (?, 'platform:roles:manage')
+                """,
+                legacyRoleId);
+        jdbcTemplate.update(
+                """
+                INSERT INTO javara_user_role_assignments (user_id, tenant_id, role_id)
+                VALUES (?, ?, ?)
+                """,
+                tenantAdminId,
+                tenant.id(),
+                legacyRoleId);
+        jdbcTemplate.update(
+                """
+                UPDATE javara_tenant_memberships
+                SET authorization_revision = authorization_revision + 1
+                WHERE user_id = ? AND tenant_id = ?
+                """,
+                tenantAdminId,
+                tenant.id());
+
+        Jwt tenantAdminJwt = externalJwt(tenantAdminSubject, "tenant-admin-token");
+        Jwt platformAdminJwt = externalJwt(platformAdminSubject, "platform-admin-token");
+        when(externalIdpJwtDecoder.decode("tenant-admin-token")).thenReturn(tenantAdminJwt);
+        when(externalIdpJwtDecoder.decode("platform-admin-token")).thenReturn(platformAdminJwt);
+
+        mockMvc.perform(get("/api/v1/roles")
+                        .header("Authorization", "Bearer tenant-admin-token")
+                        .header(TenantContextFilter.TENANT_HEADER, tenant.key()))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/roles")
+                        .header("Authorization", "Bearer platform-admin-token")
+                        .header(TenantContextFilter.TENANT_HEADER, tenant.key()))
+                .andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/roles")
+                        .header("Authorization", "Bearer platform-admin-token")
+                        .header(TenantContextFilter.TENANT_HEADER, tenant.key())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "key": "FORGED_PLATFORM_ROLE",
+                                  "displayName": "Forged platform role",
+                                  "description": "Must remain platform-only",
+                                  "permissions": ["platform:roles:manage"]
+                                }
+                                """))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void sameExternalJwtClaimDoesNotCarryTenantAdminAuthorityIntoAnotherTenant()
+            throws Exception {
         TestTenant tenantA = createTenant("tenant-a");
         TestTenant tenantB = createTenant("tenant-b");
         String subject = "cross-tenant-authority-subject";
@@ -283,6 +447,113 @@ class ExternalIdpAuthenticationIntegrationTests extends PostgresRedisTestSupport
         } finally {
             TenantContextHolder.clear();
         }
+
+        when(externalIdpJwtDecoder.decode("same-external-token"))
+                .thenReturn(sameJwtWithAdminClaim);
+        mockMvc.perform(get("/api/v1/users")
+                        .header("Authorization", "Bearer same-external-token")
+                        .header(TenantContextFilter.TENANT_HEADER, tenantA.key()))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/users")
+                        .header("Authorization", "Bearer same-external-token")
+                        .header(TenantContextFilter.TENANT_HEADER, tenantB.key()))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void tenantRoleAndPermissionChangesInvalidateSharedTenantAuthoritiesImmediately()
+            throws Exception {
+        TestTenant tenantA = createTenant("cache-a");
+        TestTenant tenantB = createTenant("cache-b");
+        String subject = "shared-cache-" + UUID.randomUUID();
+        String email = subject + "@example.com";
+        TenantContextHolder.set(
+                new TenantContextHolder.TenantContext(tenantA.id(), tenantA.key()));
+        UUID userId;
+        try {
+            userId = externalIdentityService.provision(
+                    "https://issuer.example/tenant",
+                    subject,
+                    email,
+                    List.of("USER"),
+                    null);
+            userIdsToCleanUp.add(userId);
+        } finally {
+            TenantContextHolder.clear();
+        }
+        userRoleService.assignInitialRoles(userId, tenantB.id(), List.of("USER"));
+
+        String roleKey = "CACHE_MANAGER_" + UUID.randomUUID().toString()
+                .replace("-", "").substring(0, 10).toUpperCase();
+        UUID platformAdminId = jdbcTemplate.queryForObject(
+                "SELECT id FROM javara_users WHERE email = ?",
+                UUID.class,
+                "external-admin@example.com");
+        RoleRequest managingRole = new RoleRequest(
+                roleKey, "Cache test manager", "Temporary role for tenant cache testing",
+                List.of("users:read"));
+        userRoleService.createRole(managingRole, platformAdminId);
+        roleKeysToCleanUp.add(roleKey);
+
+        TenantContextHolder.set(
+                new TenantContextHolder.TenantContext(tenantA.id(), tenantA.key()));
+        try {
+            userRoleService.replaceUserRoles(userId, platformAdminId, List.of(roleKey));
+            assertThat(userRoleService.authoritiesForUser(userId))
+                    .extracting("authority")
+                    .contains("users:read");
+        } finally {
+            TenantContextHolder.clear();
+        }
+
+        String token = "shared-cache-token";
+        when(externalIdpJwtDecoder.decode(token)).thenReturn(externalJwt(subject, token));
+        mockMvc.perform(get("/api/v1/users")
+                        .header("Authorization", "Bearer " + token)
+                        .header(TenantContextFilter.TENANT_HEADER, tenantA.key()))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/users")
+                        .header("Authorization", "Bearer " + token)
+                        .header(TenantContextFilter.TENANT_HEADER, tenantB.key()))
+                .andExpect(status().isForbidden());
+
+        userRoleService.updateRole(
+                roleKey,
+                new RoleRequest(
+                        roleKey,
+                        "Cache test manager",
+                        "Permission removed after cache warmup",
+                        List.of("auth:self")),
+                platformAdminId);
+        mockMvc.perform(get("/api/v1/users")
+                        .header("Authorization", "Bearer " + token)
+                        .header(TenantContextFilter.TENANT_HEADER, tenantA.key()))
+                .andExpect(status().isForbidden());
+
+        userRoleService.updateRole(
+                roleKey,
+                new RoleRequest(
+                        roleKey,
+                        "Cache test manager",
+                        "Permission restored before assignment revocation",
+                        List.of("users:read")),
+                platformAdminId);
+        mockMvc.perform(get("/api/v1/users")
+                        .header("Authorization", "Bearer " + token)
+                        .header(TenantContextFilter.TENANT_HEADER, tenantA.key()))
+                .andExpect(status().isOk());
+
+        TenantContextHolder.set(
+                new TenantContextHolder.TenantContext(tenantA.id(), tenantA.key()));
+        try {
+            userRoleService.replaceUserRoles(userId, platformAdminId, List.of("USER"));
+        } finally {
+            TenantContextHolder.clear();
+        }
+        mockMvc.perform(get("/api/v1/users")
+                        .header("Authorization", "Bearer " + token)
+                        .header(TenantContextFilter.TENANT_HEADER, tenantA.key()))
+                .andExpect(status().isForbidden());
     }
 
     @Test
@@ -429,6 +700,18 @@ class ExternalIdpAuthenticationIntegrationTests extends PostgresRedisTestSupport
                 .expiresAt(now.plusSeconds(600))
                 .claim("email", email)
                 .claim("email_verified", emailVerified)
+                .build();
+    }
+
+    private static Jwt externalJwt(String subject, String tokenValue) {
+        Instant now = Instant.now();
+        return Jwt.withTokenValue(tokenValue)
+                .header("alg", "RS256")
+                .issuer("https://issuer.example/tenant")
+                .subject(subject)
+                .issuedAt(now)
+                .expiresAt(now.plusSeconds(600))
+                .claim("roles", List.of("tenant-admin"))
                 .build();
     }
 
