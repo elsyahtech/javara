@@ -43,6 +43,7 @@ success shows regression coverage, not that every ASVS requirement passed.
 | `AUTO-E003` | AUTH-06 / V6.3.5, partial | One local unit-test result from `SuspiciousAuthenticationServiceTests` (8 tests in the class); aggregate result, run date, and invocation SHA not recorded | Local unit-test run | Unpinned working tree; see the V6/V7 review | The recorded synthetic source sequence checks change-detection decision logic only. It does not test the current risk-step-up flow, HTTP address extraction, proxy trust, or delivered email. |
 | `AUTO-E004` | AUTH-02–04 / V6.2.3, V6.2.4, V6.2.12, partial | Focused password-policy command recorded in the V6/V7 review — 48 tests, 0 failures, 0 errors | Local unit/integration tests | Run SHA/date not recorded; remediation source is associated with `REM-001` and later work | Sample password datasets are not production-approved; no dataset provenance, license, coverage, or freshness evidence. |
 | `AUTO-E005` | AUTH/SES regression, cross-cutting | Focused authentication/session command recorded in the V6/V7 review — 32 tests, 0 failures, 0 errors, 0 skipped | Local tests | Run SHA/date not recorded | The selected tests cover only their implemented scenarios; this aggregate is not a requirement-by-requirement verification. |
+| `AUTO-E006` | Supplementary External IdP regression; no ASVS requirement mapping established | `./mvnw -Dtest=ExternalIdpJwtAuthenticationConverterTests,ExternalIdpJwtDecoderConfigurationTests,ExternalIdpAuthenticationIntegrationTests,ExternalIdentityGlobalLinkAuthorizationIntegrationTests test` — 32 tests, 0 failures, 0 errors, 0 skipped; 2026-12-02 00:54 +07 | Local development checkout, Java 25.0.5 | `WT-001`; exact source SHA and retained raw artifact are not recorded | Maven emitted private-feed metadata `401` warnings; tests still passed. JWT/JWKS and SMTP behavior use controlled test fixtures/mocks, not a live IdP or SMTP provider. This is regression evidence, not an ASVS pass or staging/production validation. |
 
 Earlier aggregate results (including 198, 225, and 242 test runs) remain
 historically documented in the
@@ -72,6 +73,35 @@ including caveats and historical behavior, in the V6/V7 review rather than
 overwriting them with this summary. The newest manual ASVS observations found
 in the existing record are dated 2026-11-28; the 2026-11-30 result is an
 automated suite run, not a manual assessment.
+
+### External IdP coverage snapshot
+
+The recorded manual checks `MAN-E001`–`MAN-E005` cover local registration,
+password/recovery, session, and email-OTP flows. They do **not** document
+external JWT/JWKS validation, External IdP tenant/identity behavior, or
+invitation acceptance. Therefore those manual checks do not close the
+External IdP test gaps raised by the auditor.
+
+`AUTO-E006` adds focused automated regression coverage in four classes:
+
+| Test class | Scenarios exercised |
+|---|---|
+| `ExternalIdpJwtAuthenticationConverterTests` | Trusted issuer and subject checks, service-principal rejection, local role and explicit claim mapping, authority resolution after tenant changes, and database failure while loading local authorities. |
+| `ExternalIdpJwtDecoderConfigurationTests` | Signature, issuer, audience, expiry and not-before validation; missing subject/expiry; unsupported algorithm; multiple issuers; discovery; JWKS key rotation/unknown `kid`; and cached-key behavior during JWKS outage. |
+| `ExternalIdpAuthenticationIntegrationTests` | Tenant membership and tenant-local identity isolation; duplicate-email/role/identity provisioning failures and rollback; invitation creation/provisioning, existing local target, verified email, replay/concurrency, expiry/revocation/suspended tenant, and recovery without restoring the old password; SMTP failure after commit. |
+| `ExternalIdentityGlobalLinkAuthorizationIntegrationTests` | Global identity link/revoke authorization and listing scope, including revoked links and membership checks across shared tenants. |
+
+These are focused tests of the listed behavior, not exhaustive tests of every
+service branch or a complete security assessment. In particular, SMTP failure
+is expected after commit: the invitation remains persisted and the listener
+logs the delivery failure; the test does not claim retry/outbox behavior. The
+run is on an unpinned local working tree and does not replace live-provider,
+staging/production, or ASVS requirement-level verification.
+
+Tenant-specific `CLAIMS` switching is intentionally not listed as a missing
+test: the application rejects `CLAIMS` authorization in `SHARED` tenancy.
+The converter test instead verifies that `JAVARA_ROLES` authorities are
+resolved again when the active tenant changes.
 
 ## Requirement-to-evidence map
 

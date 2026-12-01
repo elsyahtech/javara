@@ -40,10 +40,13 @@ Auditor approval and a documented rationale.
 - Selected target: shared multi-tenant.
 - Implementation status: not present or verified in the assessed baseline.
 
-The current worktree has since added a tenant-aware role schema and database-backed
-authorization for `SINGLE`, plus a startup guard that rejects `SHARED`. These
-changes have not been independently assessed and do not verify shared-tenant
-isolation. The ASVS counts above remain unchanged.
+Since the recorded assessment baseline, the repository has added `SHARED`
+tenancy support, including tenant resolution and request context, identity
+scoping, and tenant setup/provisioning. See the [ASVS matrix](../asvs-matrix.md)
+and [shared tenant onboarding guide](../../guide/shared-tenant-onboarding.md).
+These capabilities have not been independently assessed as end-to-end
+tenant-isolation guarantees. The ASVS counts and requirement dispositions
+above remain unchanged.
 
 ## Next step
 

@@ -1,6 +1,11 @@
 package com.elsyah.tech.javara.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -8,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.HexFormat;
 import java.util.ArrayList;
@@ -24,23 +30,37 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.ApplicationContext;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.mail.MailSendException;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
+import com.elsyah.tech.javara.entity.user.AuthenticationSource;
+import com.elsyah.tech.javara.entity.user.UserEntity;
 import com.elsyah.tech.javara.middleware.security.ExternalIdpProperties;
 import com.elsyah.tech.javara.middleware.security.ExternalIdpJwtAuthenticationConverter;
 import com.elsyah.tech.javara.middleware.security.MfaProperties;
 import com.elsyah.tech.javara.middleware.tenancy.TenantContextHolder;
 import com.elsyah.tech.javara.middleware.tenancy.TenantContextFilter;
+import com.elsyah.tech.javara.middleware.tenancy.TenantIdentityModel;
+import com.elsyah.tech.javara.middleware.tenancy.TenantRegistrationPolicy;
+import com.elsyah.tech.javara.repository.user.UserRepository;
 import com.elsyah.tech.javara.request.user.RoleRequest;
+import com.elsyah.tech.javara.request.tenancy.ExternalIdpInvitationRequest;
+import com.elsyah.tech.javara.service.email.EmailDelivery;
+import com.elsyah.tech.javara.service.email.EmailEventType;
+import com.elsyah.tech.javara.service.email.EmailMessageEvent;
+import com.elsyah.tech.javara.service.email.EmailNotificationService;
 import com.elsyah.tech.javara.service.tenancy.ExternalIdpInvitationService;
 import com.elsyah.tech.javara.service.user.ExternalIdentityService;
 import com.elsyah.tech.javara.service.user.UserRoleService;
@@ -48,6 +68,7 @@ import com.elsyah.tech.javara.exception.ApiException;
 import com.elsyah.tech.javara.testsupport.PostgresRedisTestSupport;
 
 @SpringBootTest(properties = {
+    "app.email.enabled=true",
     "app.features.auth-api=false",
     "app.features.resource-server=true",
     "app.features.identity-management=true",
@@ -85,6 +106,9 @@ class ExternalIdpAuthenticationIntegrationTests extends PostgresRedisTestSupport
     private ApplicationContext applicationContext;
 
     @Autowired
+    private ApplicationEventPublisher eventPublisher;
+
+    @Autowired
     private RequestMappingHandlerMapping requestMappingHandlerMapping;
 
     @Autowired
@@ -102,12 +126,25 @@ class ExternalIdpAuthenticationIntegrationTests extends PostgresRedisTestSupport
     @Autowired
     private ExternalIdpInvitationService externalIdpInvitationService;
 
+    @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
     @MockitoBean
     private JwtDecoder externalIdpJwtDecoder;
+
+    @MockitoBean
+    private EmailNotificationService emailNotificationService;
+
+    @MockitoBean
+    private EmailDelivery emailDelivery;
 
     private final List<UUID> tenantIdsToCleanUp = new ArrayList<>();
     private final List<UUID> userIdsToCleanUp = new ArrayList<>();
     private final List<String> roleKeysToCleanUp = new ArrayList<>();
+    private boolean platformPermissionCreatedByTest;
 
     @AfterEach
     void cleanUpTenantAuthorizationFixture() {
@@ -121,8 +158,11 @@ class ExternalIdpAuthenticationIntegrationTests extends PostgresRedisTestSupport
                     roleKey);
             jdbcTemplate.update("DELETE FROM javara_user_roles WHERE role_key = ?", roleKey);
         });
-        jdbcTemplate.update(
-                "DELETE FROM javara_permissions WHERE permission_key = 'platform:roles:manage'");
+        if (platformPermissionCreatedByTest) {
+            jdbcTemplate.update(
+                    "DELETE FROM javara_permissions WHERE permission_key = 'platform:roles:manage'");
+        }
+        platformPermissionCreatedByTest = false;
         tenantIdsToCleanUp.forEach(tenantId -> {
             jdbcTemplate.update(
                     "DELETE FROM javara_role_audit_events WHERE tenant_id = ?", tenantId);
@@ -208,7 +248,8 @@ class ExternalIdpAuthenticationIntegrationTests extends PostgresRedisTestSupport
                         "/api/v1/users",
                         "/api/v1/external-identities",
                         "/api/v1/external/invitations",
-                        "/api/v1/external/invitations/accept");
+                        "/api/v1/external/invitations/accept",
+                        "/api/v1/external/invitations/recovery");
         assertThat(routes).anyMatch(path -> path.startsWith("/api/v1/users/{id:"));
         assertThat(requestMappingHandlerMapping.getHandlerMethods().keySet())
         .noneMatch(mapping -> mapping.getPatternValues().contains("/api/v1/users")
@@ -268,6 +309,112 @@ class ExternalIdpAuthenticationIntegrationTests extends PostgresRedisTestSupport
     }
 
     @Test
+    void tenantLocalIdentityCannotResolveOutsideItsIdentityTenant() {
+        TestTenant tenantA = createTenant("identity-scope-a", TenantIdentityModel.TENANT_LOCAL);
+        TestTenant tenantB = createTenant("identity-scope-b", TenantIdentityModel.TENANT_LOCAL);
+        String subject = "tenant-local-subject-" + UUID.randomUUID();
+        UUID bootstrapAdminId = jdbcTemplate.queryForObject(
+                "SELECT id FROM javara_users WHERE email = ?",
+                UUID.class,
+                "external-admin@example.com");
+        userRoleService.assignInitialRoles(
+                bootstrapAdminId, tenantA.id(), List.of("TENANT_ADMIN"), bootstrapAdminId);
+
+        UUID userId;
+        TenantContextHolder.set(
+                new TenantContextHolder.TenantContext(tenantA.id(), tenantA.key()));
+        try {
+            userId = externalIdentityService.provision(
+                    "https://issuer.example/tenant",
+                    subject,
+                    subject + "@example.com",
+                    List.of("USER"),
+                    bootstrapAdminId);
+            userIdsToCleanUp.add(userId);
+        } finally {
+            TenantContextHolder.clear();
+        }
+
+        TenantContextHolder.set(
+                new TenantContextHolder.TenantContext(tenantB.id(), tenantB.key()));
+        try {
+            org.junit.jupiter.api.Assertions.assertThrows(
+                    BadCredentialsException.class,
+                    () -> externalIdentityService.resolveUserId(
+                            "https://issuer.example/tenant", subject));
+        } finally {
+            TenantContextHolder.clear();
+        }
+    }
+
+    @Test
+    void provisionRejectsDuplicateEmailAndUnauthorizedRolesAndRollsBackDuplicateIdentity() {
+        TestTenant tenant = createTenant("provision-guards");
+        UUID bootstrapAdminId = jdbcTemplate.queryForObject(
+                "SELECT id FROM javara_users WHERE email = ?",
+                UUID.class,
+                "external-admin@example.com");
+        userRoleService.assignInitialRoles(
+                bootstrapAdminId, tenant.id(), List.of("TENANT_ADMIN"), bootstrapAdminId);
+        String subject = "provision-subject-" + UUID.randomUUID();
+        String email = subject + "@example.com";
+
+        TenantContextHolder.set(
+                new TenantContextHolder.TenantContext(tenant.id(), tenant.key()));
+        try {
+            UUID provisionedUserId = externalIdentityService.provision(
+                    "https://issuer.example/tenant",
+                    subject,
+                    email,
+                    List.of("USER"),
+                    bootstrapAdminId);
+            userIdsToCleanUp.add(provisionedUserId);
+
+            ApiException duplicateEmail = org.junit.jupiter.api.Assertions.assertThrows(
+                    ApiException.class,
+                    () -> externalIdentityService.provision(
+                            "https://issuer.example/tenant",
+                            "different-" + subject,
+                            email,
+                            List.of("USER"),
+                            bootstrapAdminId));
+            assertThat(duplicateEmail.getHttpStatus())
+                    .isEqualTo(org.springframework.http.HttpStatus.CONFLICT);
+
+            ApiException unauthorizedRole = org.junit.jupiter.api.Assertions.assertThrows(
+                    ApiException.class,
+                    () -> externalIdentityService.provision(
+                            "https://issuer.example/tenant",
+                            "privileged-" + subject,
+                            "privileged-" + email,
+                            List.of("TENANT_ADMIN"),
+                            provisionedUserId));
+            assertThat(unauthorizedRole.getHttpStatus())
+                    .isEqualTo(org.springframework.http.HttpStatus.FORBIDDEN);
+
+            String duplicateIdentityEmail = "duplicate-identity-" + email;
+            ApiException duplicateIdentity =
+                    org.junit.jupiter.api.Assertions.assertThrows(
+                            ApiException.class,
+                            () -> externalIdentityService.provision(
+                                    "https://issuer.example/tenant",
+                                    subject,
+                                    duplicateIdentityEmail,
+                                    List.of("USER"),
+                                    bootstrapAdminId));
+            assertThat(duplicateIdentity.getHttpStatus())
+                    .isEqualTo(org.springframework.http.HttpStatus.CONFLICT);
+            assertThat(jdbcTemplate.queryForObject(
+                            "SELECT count(*) FROM javara_users WHERE email = ?",
+                            Integer.class,
+                            duplicateIdentityEmail))
+                    .isZero();
+        } finally {
+            TenantContextHolder.clear();
+        }
+    }
+
+    @Test
     void tenantRoleCannotAcquirePlatformRoleManagementAuthority() throws Exception {
         TestTenant tenant = createTenant("platform-boundary");
         String tenantAdminSubject = "tenant-admin-" + UUID.randomUUID();
@@ -307,12 +454,12 @@ class ExternalIdpAuthenticationIntegrationTests extends PostgresRedisTestSupport
         jdbcTemplate.update(
                 "INSERT INTO javara_platform_administrators (user_id) VALUES (?)",
                 platformAdminId);
-        jdbcTemplate.update(
+        platformPermissionCreatedByTest = jdbcTemplate.update(
                 """
                 INSERT INTO javara_permissions (permission_key, description)
                 VALUES ('platform:roles:manage', 'Platform-only role administration')
                 ON CONFLICT (permission_key) DO NOTHING
-                """);
+                """) == 1;
 
         String legacyRoleKey = "LEGACY_PLATFORM_" + UUID.randomUUID().toString()
                 .replace("-", "").substring(0, 12).toUpperCase();
@@ -347,6 +494,18 @@ class ExternalIdpAuthenticationIntegrationTests extends PostgresRedisTestSupport
                 """,
                 tenantAdminId,
                 tenant.id());
+
+        TenantContextHolder.set(
+                new TenantContextHolder.TenantContext(tenant.id(), tenant.key()));
+        try {
+            assertThat(userRoleService.rolesForUser(tenantAdminId))
+                    .contains(legacyRoleKey);
+            assertThat(userRoleService.authoritiesForUser(tenantAdminId))
+                    .extracting(authority -> authority.getAuthority())
+                    .doesNotContain("platform:roles:manage");
+        } finally {
+            TenantContextHolder.clear();
+        }
 
         Jwt tenantAdminJwt = externalJwt(tenantAdminSubject, "tenant-admin-token");
         Jwt platformAdminJwt = externalJwt(platformAdminSubject, "platform-admin-token");
@@ -612,6 +771,506 @@ class ExternalIdpAuthenticationIntegrationTests extends PostgresRedisTestSupport
     }
 
     @Test
+    void createsExternalInvitationsAndValidatesRolesEmailAndDelivery() {
+        TestTenant tenant = createTenant("external-invitation-create");
+        UUID bootstrapAdminId = jdbcTemplate.queryForObject(
+                "SELECT id FROM javara_users WHERE email = ?",
+                UUID.class,
+                "external-admin@example.com");
+        userRoleService.assignInitialRoles(
+                bootstrapAdminId, tenant.id(), List.of("TENANT_ADMIN"), bootstrapAdminId);
+        String email = "invite-create-" + UUID.randomUUID() + "@example.com";
+        when(emailNotificationService.isEnabled()).thenReturn(true);
+
+        TenantContextHolder.set(
+                new TenantContextHolder.TenantContext(tenant.id(), tenant.key()));
+        try {
+            var invitation = externalIdpInvitationService.create(
+                    new ExternalIdpInvitationRequest(
+                            email,
+                            "https://invitation.example/tenant",
+                            "USER",
+                            null),
+                    bootstrapAdminId);
+            assertThat(invitation.email()).isEqualTo(email);
+            assertThat(invitation.roleKey()).isEqualTo("USER");
+            assertThat(jdbcTemplate.queryForObject(
+                            "SELECT identity_recovery FROM javara_tenant_invitations WHERE id = ?",
+                            Boolean.class,
+                            invitation.id()))
+                    .isFalse();
+            verify(emailNotificationService).externalIdentityInvitation(
+                    eq(email),
+                    anyString(),
+                    eq("USER"),
+                    anyString(),
+                    eq(Duration.ofHours(24)));
+
+            ApiException invalidRole = org.junit.jupiter.api.Assertions.assertThrows(
+                    ApiException.class,
+                    () -> externalIdpInvitationService.create(
+                            new ExternalIdpInvitationRequest(
+                                    "invalid-role@example.com",
+                                    "https://invitation.example/tenant",
+                                    "UNKNOWN_ROLE",
+                                    null),
+                            bootstrapAdminId));
+            assertThat(invalidRole.getHttpStatus())
+                    .isEqualTo(org.springframework.http.HttpStatus.BAD_REQUEST);
+
+            ApiException invalidEmail = org.junit.jupiter.api.Assertions.assertThrows(
+                    ApiException.class,
+                    () -> externalIdpInvitationService.create(
+                            new ExternalIdpInvitationRequest(
+                                    "not-an-email",
+                                    "https://invitation.example/tenant",
+                                    "USER",
+                                    null),
+                            bootstrapAdminId));
+            assertThat(invalidEmail.getHttpStatus())
+                    .isEqualTo(org.springframework.http.HttpStatus.BAD_REQUEST);
+
+            ApiException privilegedRole = org.junit.jupiter.api.Assertions.assertThrows(
+                    ApiException.class,
+                    () -> externalIdpInvitationService.create(
+                            new ExternalIdpInvitationRequest(
+                                    "privileged-role@example.com",
+                                    "https://invitation.example/tenant",
+                                    "TENANT_ADMIN",
+                                    null),
+                            UUID.randomUUID()));
+            assertThat(privilegedRole.getHttpStatus())
+                    .isEqualTo(org.springframework.http.HttpStatus.FORBIDDEN);
+
+            ApiException untrustedIssuer = org.junit.jupiter.api.Assertions.assertThrows(
+                    ApiException.class,
+                    () -> externalIdpInvitationService.create(
+                            new ExternalIdpInvitationRequest(
+                                    "untrusted-issuer@example.com",
+                                    "https://untrusted.example/tenant",
+                                    "USER",
+                                    null),
+                            bootstrapAdminId));
+            assertThat(untrustedIssuer.getHttpStatus())
+                    .isEqualTo(org.springframework.http.HttpStatus.FORBIDDEN);
+
+            when(emailNotificationService.isEnabled()).thenReturn(false);
+            ApiException deliveryDisabled = org.junit.jupiter.api.Assertions.assertThrows(
+                    ApiException.class,
+                    () -> externalIdpInvitationService.create(
+                            new ExternalIdpInvitationRequest(
+                                    "delivery-disabled@example.com",
+                                    "https://invitation.example/tenant",
+                                    "USER",
+                                    null),
+                            bootstrapAdminId));
+            assertThat(deliveryDisabled.getHttpStatus())
+                    .isEqualTo(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE);
+        } finally {
+            TenantContextHolder.clear();
+        }
+    }
+
+    @Test
+    void externalTenantProvisioningCreatesInitialAdministratorInvitation() {
+        when(emailNotificationService.isEnabled()).thenReturn(true);
+        String tenantKey = "external-setup-" + UUID.randomUUID().toString().substring(0, 8);
+        String adminEmail = "external-tenant-admin-" + UUID.randomUUID() + "@example.com";
+
+        UUID tenantId = externalIdpInvitationService.provisionTenant(
+                tenantKey,
+                "External IdP setup test",
+                TenantIdentityModel.GLOBAL,
+                TenantRegistrationPolicy.ADMIN_INVITE,
+                adminEmail,
+                "https://invitation.example/tenant");
+        tenantIdsToCleanUp.add(tenantId);
+
+        assertThat(jdbcTemplate.queryForObject(
+                        """
+                        SELECT count(*)
+                        FROM javara_tenant_invitations
+                        WHERE tenant_id = ?
+                          AND email = ?
+                          AND role_key = 'TENANT_ADMIN'
+                          AND external_issuer_uri = ?
+                          AND target_user_id IS NULL
+                          AND identity_recovery = FALSE
+                        """,
+                        Integer.class,
+                        tenantId,
+                        adminEmail,
+                        "https://invitation.example/tenant"))
+                .isEqualTo(1);
+        verify(emailNotificationService).externalIdentityInvitation(
+                eq(adminEmail),
+                eq("External IdP setup test"),
+                eq("TENANT_ADMIN"),
+                anyString(),
+                eq(Duration.ofHours(24)));
+    }
+
+    @Test
+    void acceptsInvitationForAnExplicitExistingLocalAccount() {
+        TestTenant tenant = createTenant("existing-account-invitation");
+        UUID bootstrapAdminId = jdbcTemplate.queryForObject(
+                "SELECT id FROM javara_users WHERE email = ?",
+                UUID.class,
+                "external-admin@example.com");
+        String email = "existing-invitee-" + UUID.randomUUID() + "@example.com";
+        UserEntity existingUser = new UserEntity();
+        existingUser.setId(UUID.randomUUID());
+        existingUser.setEmail(email);
+        existingUser.setAuthenticationSource(AuthenticationSource.LOCAL);
+        existingUser.setPassword("existing-local-password-hash");
+        existingUser.setIsActive(true);
+        existingUser.setEmailVerified(true);
+        userRepository.saveAndFlush(existingUser);
+        userIdsToCleanUp.add(existingUser.getId());
+        when(emailNotificationService.isEnabled()).thenReturn(true);
+
+        TenantContextHolder.set(
+                new TenantContextHolder.TenantContext(tenant.id(), tenant.key()));
+        try {
+            ApiException implicitLink = org.junit.jupiter.api.Assertions.assertThrows(
+                    ApiException.class,
+                    () -> externalIdpInvitationService.create(
+                            new ExternalIdpInvitationRequest(
+                                    email,
+                                    "https://invitation.example/tenant",
+                                    "USER",
+                                    null),
+                            bootstrapAdminId));
+            assertThat(implicitLink.getHttpStatus())
+                    .isEqualTo(org.springframework.http.HttpStatus.CONFLICT);
+
+            externalIdpInvitationService.create(
+                    new ExternalIdpInvitationRequest(
+                            email,
+                            "https://invitation.example/tenant",
+                            "USER",
+                            existingUser.getId()),
+                    bootstrapAdminId);
+        } finally {
+            TenantContextHolder.clear();
+        }
+        org.mockito.ArgumentCaptor<String> invitationToken =
+                org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(emailNotificationService).externalIdentityInvitation(
+                eq(email),
+                anyString(),
+                eq("USER"),
+                invitationToken.capture(),
+                eq(Duration.ofHours(24)));
+
+        var accepted = externalIdpInvitationService.accept(
+                invitationToken.getValue(),
+                jwt("https://invitation.example/tenant", email, true));
+
+        assertThat(accepted.userId()).isEqualTo(existingUser.getId());
+        assertThat(readUser(existingUser.getId()).getAuthenticationSource())
+                .isEqualTo(AuthenticationSource.EXTERNAL);
+        assertThat(readUser(existingUser.getId()).getPassword()).isNull();
+        assertThat(activeMembershipCount(existingUser.getId(), tenant.id())).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject(
+                        """
+                        SELECT count(*)
+                        FROM javara_user_role_assignments assignment
+                        JOIN javara_user_roles role ON role.id = assignment.role_id
+                        WHERE assignment.user_id = ?
+                          AND assignment.tenant_id = ?
+                          AND role.role_key = 'USER'
+                        """,
+                        Integer.class,
+                        existingUser.getId(),
+                        tenant.id()))
+                .isEqualTo(1);
+
+        TenantContextHolder.set(
+                new TenantContextHolder.TenantContext(tenant.id(), tenant.key()));
+        try {
+            ApiException activeMember = org.junit.jupiter.api.Assertions.assertThrows(
+                    ApiException.class,
+                    () -> externalIdpInvitationService.create(
+                            new ExternalIdpInvitationRequest(
+                                    email,
+                                    "https://invitation.example/tenant",
+                                    "USER",
+                                    existingUser.getId()),
+                            bootstrapAdminId));
+            assertThat(activeMember.getHttpStatus())
+                    .isEqualTo(org.springframework.http.HttpStatus.CONFLICT);
+        } finally {
+            TenantContextHolder.clear();
+        }
+    }
+
+    @Test
+    void rejectsExpiredRevokedAndInactiveTenantInvitations() {
+        TestTenant activeTenant = createTenant("invitation-state");
+        String expiredToken = "expired-invitation-" + UUID.randomUUID();
+        String expiredEmail = "expired-" + UUID.randomUUID() + "@example.com";
+        insertInvitation(
+                activeTenant.id(),
+                expiredEmail,
+                expiredToken,
+                "https://invitation.example/tenant",
+                Instant.now().minusSeconds(1));
+        assertThat(org.junit.jupiter.api.Assertions.assertThrows(
+                        ApiException.class,
+                        () -> externalIdpInvitationService.accept(
+                                expiredToken,
+                                jwt("https://invitation.example/tenant", expiredEmail, true)))
+                .getHttpStatus()).isEqualTo(org.springframework.http.HttpStatus.BAD_REQUEST);
+
+        String revokedToken = "revoked-invitation-" + UUID.randomUUID();
+        String revokedEmail = "revoked-" + UUID.randomUUID() + "@example.com";
+        insertInvitation(
+                activeTenant.id(),
+                revokedEmail,
+                revokedToken,
+                "https://invitation.example/tenant",
+                Instant.now().plusSeconds(600));
+        jdbcTemplate.update(
+                "UPDATE javara_tenant_invitations SET revoked_at = CURRENT_TIMESTAMP "
+                        + "WHERE token_hash = ?",
+                hashToken(revokedToken));
+        assertThat(org.junit.jupiter.api.Assertions.assertThrows(
+                        ApiException.class,
+                        () -> externalIdpInvitationService.accept(
+                                revokedToken,
+                                jwt("https://invitation.example/tenant", revokedEmail, true)))
+                .getHttpStatus()).isEqualTo(org.springframework.http.HttpStatus.BAD_REQUEST);
+
+        TestTenant suspendedTenant = createTenant("suspended-invitation");
+        String suspendedToken = "suspended-invitation-" + UUID.randomUUID();
+        String suspendedEmail = "suspended-" + UUID.randomUUID() + "@example.com";
+        insertInvitation(
+                suspendedTenant.id(),
+                suspendedEmail,
+                suspendedToken,
+                "https://invitation.example/tenant",
+                Instant.now().plusSeconds(600));
+        jdbcTemplate.update(
+                "UPDATE javara_tenants SET status = 'SUSPENDED' WHERE id = ?",
+                suspendedTenant.id());
+        assertThat(org.junit.jupiter.api.Assertions.assertThrows(
+                        ApiException.class,
+                        () -> externalIdpInvitationService.accept(
+                                suspendedToken,
+                                jwt("https://invitation.example/tenant", suspendedEmail, true)))
+                .getHttpStatus()).isEqualTo(org.springframework.http.HttpStatus.BAD_REQUEST);
+    }
+
+    @Test
+    void emailDeliveryRunsAfterCommitAndFailureDoesNotRollbackInvitation() {
+        String email = "smtp-failure-" + UUID.randomUUID() + "@example.com";
+        String rawToken = "smtp-failure-token-" + UUID.randomUUID();
+        doThrow(new MailSendException("SMTP unavailable"))
+                .when(emailDelivery)
+                .send(eq(email), eq("External IdP invitation"), anyString());
+
+        TestTenant tenant = new TransactionTemplate(transactionManager).execute(status -> {
+            TestTenant created = createTenant("smtp-after-commit");
+            insertInvitation(
+                    created.id(),
+                    email,
+                    rawToken,
+                    "https://invitation.example/tenant",
+                    Instant.now().plusSeconds(600));
+            eventPublisher.publishEvent(new EmailMessageEvent(
+                    EmailEventType.TENANT_INVITATION,
+                    email,
+                    "External IdP invitation",
+                    "Single-use invitation"));
+            verifyNoInteractions(emailDelivery);
+            return created;
+        });
+
+        assertThat(tenant).isNotNull();
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT count(*) FROM javara_tenant_invitations WHERE token_hash = ?",
+                        Integer.class,
+                        hashToken(rawToken)))
+                .isEqualTo(1);
+        verify(emailDelivery)
+                .send(eq(email), eq("External IdP invitation"), eq("Single-use invitation"));
+    }
+
+    @Test
+    void revocationAndRecoveryPreserveAccountWithoutRestoringLocalPassword() throws Exception {
+        TestTenant tenant = createTenant(
+                "identity-recovery", TenantIdentityModel.TENANT_LOCAL);
+        String actorSubject = "recovery-admin-" + UUID.randomUUID();
+        String targetEmail = "recovery-target-" + UUID.randomUUID() + "@example.com";
+        String firstSubject = "recovery-first-" + UUID.randomUUID();
+        String secondSubject = "recovery-second-" + UUID.randomUUID();
+        String legacyPasswordHash = "old-local-password-hash";
+        UUID actorUserId = UUID.randomUUID();
+        UUID targetUserId = UUID.randomUUID();
+        new TransactionTemplate(transactionManager).executeWithoutResult(transactionStatus -> {
+            UserEntity actor = new UserEntity();
+            actor.setId(actorUserId);
+            actor.setEmail(actorSubject + "@example.com");
+            actor.setIdentityTenantId(tenant.id());
+            actor.setAuthenticationSource(AuthenticationSource.EXTERNAL);
+            actor.setPassword(null);
+            actor.setIsActive(true);
+            actor.setEmailVerified(true);
+            userRepository.saveAndFlush(actor);
+
+            UserEntity target = new UserEntity();
+            target.setId(targetUserId);
+            target.setEmail(targetEmail);
+            target.setIdentityTenantId(tenant.id());
+            target.setAuthenticationSource(AuthenticationSource.LOCAL);
+            target.setPassword(legacyPasswordHash);
+            target.setIsActive(true);
+            target.setEmailVerified(true);
+            userRepository.saveAndFlush(target);
+
+            userRoleService.assignInitialRoles(
+                    actorUserId, tenant.id(), List.of("TENANT_ADMIN"), actorUserId);
+            userRoleService.assignInitialRoles(
+                    targetUserId, tenant.id(), List.of("TENANT_ADMIN"), actorUserId);
+
+            TenantContextHolder.set(
+                    new TenantContextHolder.TenantContext(tenant.id(), tenant.key()));
+            try {
+                externalIdentityService.link(
+                        actorUserId,
+                        "https://issuer.example/tenant",
+                        actorSubject,
+                        actorUserId);
+                externalIdentityService.link(
+                        targetUserId,
+                        "https://issuer.example/tenant",
+                        firstSubject,
+                        actorUserId);
+                externalIdentityService.link(
+                        targetUserId,
+                        "https://issuer.example/tenant",
+                        secondSubject,
+                        actorUserId);
+            } finally {
+                TenantContextHolder.clear();
+            }
+        });
+        userIdsToCleanUp.add(actorUserId);
+        userIdsToCleanUp.add(targetUserId);
+
+        String firstToken = "recovery-first-token";
+        String secondToken = "recovery-second-token";
+        String actorToken = "recovery-admin-token";
+        when(externalIdpJwtDecoder.decode(firstToken))
+                .thenReturn(externalJwt(firstSubject, firstToken));
+        when(externalIdpJwtDecoder.decode(secondToken))
+                .thenReturn(externalJwt(secondSubject, secondToken));
+        when(externalIdpJwtDecoder.decode(actorToken))
+                .thenReturn(externalJwt(actorSubject, actorToken));
+
+        mockMvc.perform(get("/api/v1/users")
+                        .header("Authorization", "Bearer " + firstToken)
+                        .header(TenantContextFilter.TENANT_HEADER, tenant.key()))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/users")
+                        .header("Authorization", "Bearer " + secondToken)
+                        .header(TenantContextFilter.TENANT_HEADER, tenant.key()))
+                .andExpect(status().isOk());
+        assertThat(readUser(targetUserId).getAuthenticationSource())
+                .isEqualTo(AuthenticationSource.EXTERNAL);
+        assertThat(readUser(targetUserId).getPassword()).isNull();
+
+        UUID firstIdentityId = activeIdentityId(targetUserId, firstSubject);
+        UUID secondIdentityId = activeIdentityId(targetUserId, secondSubject);
+        TenantContextHolder.set(
+                new TenantContextHolder.TenantContext(tenant.id(), tenant.key()));
+        try {
+            externalIdentityService.revoke(firstIdentityId, actorUserId);
+        } finally {
+            TenantContextHolder.clear();
+        }
+        mockMvc.perform(get("/api/v1/users")
+                        .header("Authorization", "Bearer " + firstToken)
+                        .header(TenantContextFilter.TENANT_HEADER, tenant.key()))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/users")
+                        .header("Authorization", "Bearer " + secondToken)
+                        .header(TenantContextFilter.TENANT_HEADER, tenant.key()))
+                .andExpect(status().isOk());
+
+        TenantContextHolder.set(
+                new TenantContextHolder.TenantContext(tenant.id(), tenant.key()));
+        try {
+            externalIdentityService.revoke(secondIdentityId, actorUserId);
+        } finally {
+            TenantContextHolder.clear();
+        }
+        mockMvc.perform(get("/api/v1/users")
+                        .header("Authorization", "Bearer " + secondToken)
+                        .header(TenantContextFilter.TENANT_HEADER, tenant.key()))
+                .andExpect(status().isUnauthorized());
+        assertThat(readUser(targetUserId).getIsActive()).isTrue();
+        assertThat(readUser(targetUserId).getAuthenticationSource())
+                .isEqualTo(AuthenticationSource.EXTERNAL);
+        assertThat(readUser(targetUserId).getPassword()).isNull();
+        assertThat(activeIdentityCount(targetUserId)).isZero();
+        assertThat(activeMembershipCount(targetUserId, tenant.id())).isEqualTo(1);
+        int roleAssignmentCountBeforeRecovery =
+                roleAssignmentCount(targetUserId, tenant.id());
+
+        when(emailNotificationService.isEnabled()).thenReturn(true);
+        var recoveryResponse = mockMvc.perform(post("/api/v1/external/invitations/recovery")
+                        .header("Authorization", "Bearer " + actorToken)
+                        .header(TenantContextFilter.TENANT_HEADER, tenant.key())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"userId":"%s","issuerUri":"https://invitation.example/tenant"}
+                                """.formatted(targetUserId)))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        org.mockito.ArgumentCaptor<String> invitationToken =
+                org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(emailNotificationService).externalIdentityRecoveryInvitation(
+                eq(targetEmail),
+                anyString(),
+                invitationToken.capture(),
+                eq(Duration.ofHours(24)));
+        assertThat(recoveryResponse.getResponse().getContentAsString())
+                .doesNotContain(invitationToken.getValue());
+
+        String recoveredToken = "recovered-external-token";
+        when(externalIdpJwtDecoder.decode(recoveredToken))
+                .thenReturn(jwt(
+                        "https://invitation.example/tenant",
+                        targetEmail,
+                        true));
+        mockMvc.perform(post("/api/v1/external/invitations/accept")
+                        .header("Authorization", "Bearer " + recoveredToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"token\":\"" + invitationToken.getValue() + "\"}"))
+                .andExpect(status().isOk());
+
+        assertThat(readUser(targetUserId).getIsActive()).isTrue();
+        assertThat(readUser(targetUserId).getAuthenticationSource())
+                .isEqualTo(AuthenticationSource.EXTERNAL);
+        assertThat(readUser(targetUserId).getPassword()).isNull();
+        assertThat(activeIdentityCount(targetUserId)).isEqualTo(1);
+        assertThat(activeMembershipCount(targetUserId, tenant.id())).isEqualTo(1);
+        assertThat(roleAssignmentCount(targetUserId, tenant.id()))
+                .isEqualTo(roleAssignmentCountBeforeRecovery);
+        mockMvc.perform(get("/api/v1/users")
+                        .header("Authorization", "Bearer " + recoveredToken)
+                        .header(TenantContextFilter.TENANT_HEADER, tenant.key()))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/users")
+                        .header("Authorization", "Bearer " + secondToken)
+                        .header(TenantContextFilter.TENANT_HEADER, tenant.key()))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
     void consumesConcurrentInvitationAcceptanceOnlyOnce() throws Exception {
         String rawToken = "concurrent-external-invitation-token";
         insertInvitation(
@@ -671,6 +1330,74 @@ class ExternalIdpAuthenticationIntegrationTests extends PostgresRedisTestSupport
                 prefix);
         tenantIdsToCleanUp.add(tenantId);
         return new TestTenant(tenantId, tenantKey);
+    }
+
+    private TestTenant createTenant(String prefix, TenantIdentityModel identityModel) {
+        String tenantKey = prefix + "-" + UUID.randomUUID().toString().substring(0, 8);
+        UUID tenantId = jdbcTemplate.queryForObject(
+                """
+                INSERT INTO javara_tenants (tenant_key, display_name, identity_model)
+                VALUES (?, ?, ?)
+                RETURNING id
+                """,
+                UUID.class,
+                tenantKey,
+                prefix,
+                identityModel.name());
+        tenantIdsToCleanUp.add(tenantId);
+        return new TestTenant(tenantId, tenantKey);
+    }
+
+    private UserEntity readUser(UUID userId) {
+        return userRepository.findById(userId).orElseThrow();
+    }
+
+    private UUID activeIdentityId(UUID userId, String subject) {
+        return jdbcTemplate.queryForObject(
+                """
+                SELECT id
+                FROM javara_external_identities
+                WHERE user_id = ? AND issuer_uri = ? AND subject = ? AND revoked_at IS NULL
+                """,
+                UUID.class,
+                userId,
+                "https://issuer.example/tenant",
+                subject);
+    }
+
+    private int activeIdentityCount(UUID userId) {
+        return jdbcTemplate.queryForObject(
+                """
+                SELECT count(*)
+                FROM javara_external_identities
+                WHERE user_id = ? AND revoked_at IS NULL
+                """,
+                Integer.class,
+                userId);
+    }
+
+    private int activeMembershipCount(UUID userId, UUID tenantId) {
+        return jdbcTemplate.queryForObject(
+                """
+                SELECT count(*)
+                FROM javara_tenant_memberships
+                WHERE user_id = ? AND tenant_id = ? AND status = 'ACTIVE'
+                """,
+                Integer.class,
+                userId,
+                tenantId);
+    }
+
+    private int roleAssignmentCount(UUID userId, UUID tenantId) {
+        return jdbcTemplate.queryForObject(
+                """
+                SELECT count(*)
+                FROM javara_user_role_assignments
+                WHERE user_id = ? AND tenant_id = ?
+                """,
+                Integer.class,
+                userId,
+                tenantId);
     }
 
     private record TestTenant(UUID id, String key) {}

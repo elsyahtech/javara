@@ -140,7 +140,8 @@ public class ExternalIdentityService {
             String roleKey,
             UUID tenantId,
             UUID targetUserId,
-            UUID invitedBy) {
+            UUID invitedBy,
+            boolean identityRecovery) {
         Provider provider = requireProvider(issuer);
         if (provider.provisioningMode()
                 != ExternalIdpProperties.ProvisioningMode.INVITATION) {
@@ -154,6 +155,11 @@ public class ExternalIdentityService {
 
         UserEntity user;
         if (targetUserId == null) {
+            if (identityRecovery) {
+                throw new ApiException(
+                        "Identity recovery must target an existing account",
+                        HttpStatus.CONFLICT);
+            }
             if (userRepository.existsByEmailInIdentityScope(normalizedEmail, identityTenantId)) {
                 throw new ApiException(
                         "Invitation targets an existing account; an administrator must explicitly link it",
@@ -178,7 +184,23 @@ public class ExternalIdentityService {
                     .orElseThrow(() -> new ApiException(
                             "Invitation target is not an eligible account",
                             HttpStatus.CONFLICT));
-            if (userRepository.hasActiveMembership(user.getId(), tenantId)) {
+            boolean activeMember = userRepository.hasActiveMembership(user.getId(), tenantId);
+            if (identityRecovery) {
+                if (!activeMember
+                        || user.getAuthenticationSource() != AuthenticationSource.EXTERNAL
+                        || hasActiveIdentityLink(user.getId(), identityTenantId)) {
+                    throw new ApiException(
+                            "Identity recovery requires an active external account with no active identity link",
+                            HttpStatus.CONFLICT);
+                }
+                if (identityTenantId == null
+                        && tenantScopeService.isSharedMode()
+                        && !isPlatformAdministrator(invitedBy)) {
+                    throw new ApiException(
+                            "Recovering a global identity in SHARED mode requires platform administration",
+                            HttpStatus.FORBIDDEN);
+                }
+            } else if (activeMember) {
                 throw new ApiException(
                         "Invitation target is already an active tenant member",
                         HttpStatus.CONFLICT);
@@ -191,7 +213,9 @@ public class ExternalIdentityService {
             userRepository.saveAndFlush(user);
         }
 
-        userRoleService.assignInitialRoles(user.getId(), tenantId, List.of(roleKey), invitedBy);
+        if (!identityRecovery) {
+            userRoleService.assignInitialRoles(user.getId(), tenantId, List.of(roleKey), invitedBy);
+        }
         insertIdentity(
                 provider, issuer, subject, identityTenantId, user.getId(), invitedBy, tenantId);
         return user.getId();
@@ -393,7 +417,24 @@ public class ExternalIdentityService {
         }
     }
 
-    private boolean isPlatformAdministrator(UUID userId) {
+    public boolean hasActiveIdentityLink(UUID userId, UUID identityTenantId) {
+        Boolean active = jdbcTemplate.queryForObject(
+                """
+                SELECT EXISTS (
+                    SELECT 1
+                    FROM javara_external_identities
+                    WHERE user_id = ?
+                      AND tenant_id IS NOT DISTINCT FROM ?
+                      AND revoked_at IS NULL
+                )
+                """,
+                Boolean.class,
+                userId,
+                identityTenantId);
+        return Boolean.TRUE.equals(active);
+    }
+
+    public boolean isPlatformAdministrator(UUID userId) {
         Boolean administrator = jdbcTemplate.queryForObject(
                 "SELECT EXISTS (SELECT 1 FROM javara_platform_administrators WHERE user_id = ?)",
                 Boolean.class,

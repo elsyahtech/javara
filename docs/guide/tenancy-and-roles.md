@@ -20,6 +20,19 @@ global and are rejected in shared mode. `X-Tenant-Key` selects an active
 tenant; it is not proof of membership or authorization. User authorities and
 user-data queries are resolved within that tenant.
 
+### Async tasks and tenant context
+
+Tenant context exists only on the HTTP request thread. JAVARA does not copy it
+to servlet async dispatches, `@Async` methods, executor tasks, event listeners,
+or background jobs. In shared mode, tenant-scoped operations fail when the
+context is missing.
+
+If async work needs a tenant, include the tenant ID in the task or event data
+and use that ID in the work. Do not expect `X-Tenant-Key` or
+`TenantContextHolder` to be available after the request ends. If a task fails
+because its tenant is missing, pass the tenant ID explicitly; do not fall back
+to another tenant.
+
 With built-in auth and SMTP enabled, `make tenant-setup` interactively creates
 a tenant, asks for its identity model (`GLOBAL` by default) and registration
 policy (`ADMIN_INVITE` by default), then emails an invitation to the initial
@@ -58,7 +71,10 @@ keys returned by the permissions endpoint; adding new endpoint capabilities
 requires a reviewed application and database change.
 User responses include the current `roles` list. The legacy singular `role`
 field remains as a `USER`/`ADMIN` compatibility summary; use `roles` for current
-assignments.
+assignments. The list shows assigned role keys, not effective permissions. A
+legacy role can remain listed even when its platform-only permission is
+ignored. Platform access is checked using server-side authorities; do not
+treat a role name as proof of platform access.
 
 The JWT `roles` claim is not used for authorization. PostgreSQL remains the
 source of truth for role assignments and permissions. On each authorization

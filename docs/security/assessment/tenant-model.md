@@ -172,8 +172,9 @@ compatible with databases carrying the previous unprefixed migration history.
 
 ## Assessment gate
 
-Do not claim shared multi-company support until the tenant model is complete,
-reviewed, and supported by reproducible isolation tests. Passing an assessment
-of the single-organization profile does not prove shared-tenant isolation.
-Customer-specific regulations and production configuration remain separate
-assessment inputs.
+`SHARED` tenancy is implemented in the repository. Do not present its tenant
+isolation as security-verified until the model has been reviewed and the
+isolation guarantees are supported by reproducible tests and assessment
+evidence. Passing an assessment of the single-organization profile does not
+prove shared-tenant isolation. Customer-specific regulations and production
+configuration remain separate assessment inputs.

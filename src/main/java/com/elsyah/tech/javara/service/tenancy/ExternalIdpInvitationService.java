@@ -20,14 +20,16 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.elsyah.tech.javara.entity.user.AuthenticationSource;
 import com.elsyah.tech.javara.exception.ApiException;
 import com.elsyah.tech.javara.middleware.security.ExternalIdpProperties;
 import com.elsyah.tech.javara.middleware.security.ExternalIdpProperties.Provider;
-import com.elsyah.tech.javara.middleware.tenancy.TenantScopeService;
 import com.elsyah.tech.javara.middleware.tenancy.TenantIdentityModel;
 import com.elsyah.tech.javara.middleware.tenancy.TenantRegistrationPolicy;
+import com.elsyah.tech.javara.middleware.tenancy.TenantScopeService;
 import com.elsyah.tech.javara.repository.user.UserRepository;
 import com.elsyah.tech.javara.request.tenancy.ExternalIdpInvitationRequest;
+import com.elsyah.tech.javara.response.tenancy.ExternalIdpRecoveryInvitationResponse;
 import com.elsyah.tech.javara.response.tenancy.TenantInvitationAcceptanceResponse;
 import com.elsyah.tech.javara.response.tenancy.TenantInvitationResponse;
 import com.elsyah.tech.javara.service.email.EmailNotificationService;
@@ -97,6 +99,57 @@ public class ExternalIdpInvitationService {
                 provider,
                 request.targetUserId(),
                 actorUserId);
+    }
+
+    @Transactional
+    public ExternalIdpRecoveryInvitationResponse createRecoveryInvitation(
+            UUID userId, String issuerUri, UUID actorUserId) {
+        Provider provider = requireInvitationProvider(issuerUri);
+        UUID tenantId = tenantScopeService.requireTenantId();
+        if (!emailNotificationService.isEnabled()) {
+            throw new ApiException(
+                    "External IdP recovery requires email delivery to be enabled",
+                    HttpStatus.SERVICE_UNAVAILABLE);
+        }
+
+        UUID identityTenantId = tenantScopeService.identityTenantId(tenantId);
+        var target = userRepository.findByIdForUpdate(userId)
+                .filter(user -> Boolean.TRUE.equals(user.getIsActive())
+                        && user.getDeletedAt() == null
+                        && java.util.Objects.equals(
+                                user.getIdentityTenantId(), identityTenantId))
+                .orElseThrow(() -> new ApiException(
+                        "Recovery target is not an eligible account", HttpStatus.CONFLICT));
+        if (!userRepository.hasActiveMembership(userId, tenantId)
+                || target.getAuthenticationSource() != AuthenticationSource.EXTERNAL
+                || externalIdentityService.hasActiveIdentityLink(userId, identityTenantId)) {
+            throw new ApiException(
+                    "Recovery requires an active external account with no active identity link",
+                    HttpStatus.CONFLICT);
+        }
+        if (identityTenantId == null
+                && tenantScopeService.isSharedMode()
+                && !externalIdentityService.isPlatformAdministrator(actorUserId)) {
+            throw new ApiException(
+                    "Recovering a global identity in SHARED mode requires platform administration",
+                    HttpStatus.FORBIDDEN);
+        }
+
+        IssuedInvitation invitation = issueInvitation(
+                tenantId,
+                target.getEmail(),
+                "USER",
+                provider,
+                userId,
+                actorUserId,
+                true);
+        emailNotificationService.externalIdentityRecoveryInvitation(
+                invitation.email(),
+                invitation.tenantName(),
+                invitation.rawToken(),
+                INVITATION_TTL);
+        return new ExternalIdpRecoveryInvitationResponse(
+                invitation.id(), invitation.email(), invitation.expiresAt());
     }
 
     @Transactional
@@ -186,6 +239,26 @@ public class ExternalIdpInvitationService {
             }
         }
 
+        IssuedInvitation invitation = issueInvitation(
+                tenantId, email, roleKey, provider, targetUserId, actorUserId, false);
+        emailNotificationService.externalIdentityInvitation(
+                invitation.email(),
+                invitation.tenantName(),
+                invitation.roleKey(),
+                invitation.rawToken(),
+                INVITATION_TTL);
+        return new TenantInvitationResponse(
+                invitation.id(), invitation.email(), invitation.roleKey(), invitation.expiresAt());
+    }
+
+    private IssuedInvitation issueInvitation(
+            UUID tenantId,
+            String email,
+            String roleKey,
+            Provider provider,
+            UUID targetUserId,
+            UUID actorUserId,
+            boolean identityRecovery) {
         Instant now = clock.instant();
         jdbcTemplate.update(
                 """
@@ -210,8 +283,8 @@ public class ExternalIdpInvitationService {
                     """
                     INSERT INTO javara_tenant_invitations
                         (id, tenant_id, email, token_hash, invited_by, expires_at,
-                         role_key, external_issuer_uri, target_user_id)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                         role_key, external_issuer_uri, target_user_id, identity_recovery)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     invitationId,
                     tenantId,
@@ -221,7 +294,8 @@ public class ExternalIdpInvitationService {
                     java.sql.Timestamp.from(expiresAt),
                     roleKey,
                     provider.issuerUri(),
-                    targetUserId);
+                    targetUserId,
+                    identityRecovery);
         } catch (DuplicateKeyException exception) {
             throw new ApiException("Invitation could not be created", HttpStatus.CONFLICT);
         }
@@ -229,9 +303,8 @@ public class ExternalIdpInvitationService {
                 "SELECT display_name FROM javara_tenants WHERE id = ? AND status = 'ACTIVE'",
                 String.class,
                 tenantId);
-        emailNotificationService.externalIdentityInvitation(
-                email, tenantName, roleKey, token, INVITATION_TTL);
-        return new TenantInvitationResponse(invitationId, email, roleKey, expiresAt);
+        return new IssuedInvitation(
+                invitationId, email, roleKey, expiresAt, token, tenantName);
     }
 
     @Transactional
@@ -263,6 +336,7 @@ public class ExternalIdpInvitationService {
                        invitation.revoked_at,
                        invitation.invited_by,
                        invitation.target_user_id,
+                       invitation.identity_recovery,
                        tenant.tenant_key
                 FROM javara_tenant_invitations invitation
                 JOIN javara_tenants tenant ON tenant.id = invitation.tenant_id
@@ -284,6 +358,7 @@ public class ExternalIdpInvitationService {
                                 : result.getTimestamp("revoked_at").toInstant(),
                         result.getObject("invited_by", UUID.class),
                         result.getObject("target_user_id", UUID.class),
+                        result.getBoolean("identity_recovery"),
                         result.getString("tenant_key")),
                 hashToken(rawToken),
                 issuer);
@@ -308,7 +383,8 @@ public class ExternalIdpInvitationService {
                 invitation.roleKey(),
                 invitation.tenantId(),
                 invitation.targetUserId(),
-                invitation.invitedBy());
+                invitation.invitedBy(),
+                invitation.identityRecovery());
         int accepted = jdbcTemplate.update(
                 """
                 UPDATE javara_tenant_invitations
@@ -423,5 +499,14 @@ public class ExternalIdpInvitationService {
             Instant revokedAt,
             UUID invitedBy,
             UUID targetUserId,
+            boolean identityRecovery,
             String tenantKey) {}
+
+    private record IssuedInvitation(
+            UUID id,
+            String email,
+            String roleKey,
+            Instant expiresAt,
+            String rawToken,
+            String tenantName) {}
 }

@@ -132,9 +132,37 @@ Authorization: Bearer <linked-administrator-access-token>
 The listing contains configured provider and link status but does not expose
 the raw IdP subject. After an identity is revoked, its historical link remains
 available for audit and the same `(iss, sub)` can be linked again only through
-an explicit authorized provisioning, link, or invitation workflow. JAVARA
-does not provide external IdP password or MFA recovery. Configure MFA and
-account recovery at the identity provider.
+an explicit authorized provisioning, link, or invitation workflow.
+
+If the last active identity is revoked, the JAVARA account remains active and
+`EXTERNAL`, but no identity can authenticate it. Its local password remains
+`NULL`; JAVARA does not restore an old password or enable local sign-in.
+For an active external account that still has an active membership, an
+administrator with `users:manage` can send an identity recovery invitation
+through an `INVITATION`-mode provider:
+
+```http
+POST /api/v1/external/invitations/recovery
+X-Tenant-Key: <tenant-key>
+Authorization: Bearer <linked-administrator-access-token>
+Content-Type: application/json
+
+{
+  "userId": "<local-user-uuid>",
+  "issuerUri": "https://identity.example.com/tenant"
+}
+```
+
+The endpoint emails a single-use token; it does not return the token in the
+API response. The recipient must sign in to that IdP and accept it with a
+verified-email Bearer token using `POST /api/v1/external/invitations/accept`.
+Acceptance adds an external identity only: the account, membership, and roles
+stay unchanged, and no local password is created or restored. Recovery is
+rejected while any active identity remains or if the account is inactive or
+has no active membership. In `SHARED` mode, recovering a `GLOBAL` identity
+requires a platform administrator. If the IdP account itself is unavailable,
+restore access with the IdP first. JAVARA does not provide external IdP
+password or MFA recovery; configure those policies at the identity provider.
 
 In `SHARED` mode, configure at least one `INVITATION`-mode provider and SMTP,
 then run `make tenant-setup` to create the first tenant and invite its initial

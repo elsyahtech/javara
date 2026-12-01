@@ -26,10 +26,23 @@ regulatory, contractual, or jurisdiction-specific obligations. Identify any
 applicable overlays separately, such as payment-card controls or energy/OT
 requirements, based on the client's actual use case.
 
-The shared multi-tenant model is a selected future target. The current
-implementation supports `SINGLE` and rejects `SHARED` at startup. Do not claim
-shared multi-tenancy or tenant isolation until the model is complete and its
-isolation guarantees are verified.
+The current implementation supports both `SINGLE` and `SHARED` tenancy modes.
+In `SHARED`, tenant context is selected with `X-Tenant-Key`, tenant membership
+and identity scope are resolved per request, and tenant setup can provision a
+tenant and its initial administrator. See
+[`TenancyConfiguration`](../../src/main/java/com/elsyah/tech/javara/middleware/tenancy/TenancyConfiguration.java),
+[`TenantContextFilter`](../../src/main/java/com/elsyah/tech/javara/middleware/tenancy/TenantContextFilter.java),
+[`TenantResolver`](../../src/main/java/com/elsyah/tech/javara/middleware/tenancy/TenantResolver.java),
+[`TenantScopeService`](../../src/main/java/com/elsyah/tech/javara/middleware/tenancy/TenantScopeService.java),
+[`TenantSetupRunner`](../../src/main/java/com/elsyah/tech/javara/middleware/tenancy/TenantSetupRunner.java),
+[`ExternalIdpInvitationService`](../../src/main/java/com/elsyah/tech/javara/service/tenancy/ExternalIdpInvitationService.java),
+and the [shared tenant onboarding guide](../guide/shared-tenant-onboarding.md).
+
+This capability statement is not an ASVS pass or an independent verification
+of end-to-end tenant isolation. The assessment status and requirement
+dispositions above remain unchanged; do not claim security-verified tenant
+isolation until it has been reviewed against the agreed scope and supported by
+reproducible evidence.
 
 The matrix lists all 345 v5.0.0 requirements because a Level 3 assessment
 includes the requirements assigned to Levels 1 and 2 as well as Level 3. The

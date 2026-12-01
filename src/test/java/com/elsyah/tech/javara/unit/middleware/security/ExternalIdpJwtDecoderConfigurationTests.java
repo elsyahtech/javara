@@ -48,6 +48,31 @@ class ExternalIdpJwtDecoderConfigurationTests {
                 output.write(body);
             }
         });
+        jwksServer.createContext("/", exchange -> {
+            if (!exchange.getRequestURI().getPath().contains(".well-known/")) {
+                exchange.sendResponseHeaders(404, -1);
+                exchange.close();
+                return;
+            }
+            int currentPort = jwksServer.getAddress().getPort();
+            String discovery = """
+                    {
+                      "issuer": "%s",
+                      "jwks_uri": "http://127.0.0.1:%d/jwks",
+                      "authorization_endpoint": "http://127.0.0.1:%d/authorize",
+                      "token_endpoint": "http://127.0.0.1:%d/token",
+                      "response_types_supported": ["code"],
+                      "subject_types_supported": ["public"],
+                      "id_token_signing_alg_values_supported": ["RS256"]
+                    }
+                    """.formatted(issuer, currentPort, currentPort, currentPort);
+            byte[] body = discovery.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, body.length);
+            try (var output = exchange.getResponseBody()) {
+                output.write(body);
+            }
+        });
         jwksServer.start();
         int port = jwksServer.getAddress().getPort();
         issuer = "http://127.0.0.1:" + port + "/issuer";
@@ -113,28 +138,204 @@ class ExternalIdpJwtDecoderConfigurationTests {
         assertThrows(JwtException.class, () -> decoder.decode(String.join(".", parts)));
     }
 
+    @Test
+    void rejectsTokensMissingSubjectOrExpiry() throws Exception {
+        assertThrows(
+                JwtException.class,
+                () -> decoder.decode(signedToken(
+                        issuer,
+                        List.of("javara-api"),
+                        Instant.now().plusSeconds(300),
+                        null,
+                        null,
+                        true,
+                        JWSAlgorithm.RS256,
+                        signingKey)));
+        assertThrows(
+                JwtException.class,
+                () -> decoder.decode(signedToken(
+                        issuer,
+                        List.of("javara-api"),
+                        null,
+                        null,
+                        "external-subject",
+                        false,
+                        JWSAlgorithm.RS256,
+                        signingKey)));
+    }
+
+    @Test
+    void rejectsUnsupportedSigningAlgorithm() throws Exception {
+        String token = signedToken(
+                issuer,
+                List.of("javara-api"),
+                Instant.now().plusSeconds(300),
+                null,
+                "external-subject",
+                true,
+                JWSAlgorithm.RS512,
+                signingKey);
+
+        assertThrows(JwtException.class, () -> decoder.decode(token));
+    }
+
+    @Test
+    void selectsTheDecoderForTheTokenIssuer() throws Exception {
+        int port = jwksServer.getAddress().getPort();
+        String jwksUri = "http://127.0.0.1:" + port + "/jwks";
+        String firstIssuer = "http://127.0.0.1:" + port + "/first";
+        String secondIssuer = "http://127.0.0.1:" + port + "/second";
+        JwtDecoder multiIssuerDecoder = new ExternalIdpJwtDecoderConfiguration()
+                .externalIdpJwtDecoder(new ExternalIdpProperties(
+                        true,
+                        List.of(
+                                provider("first-idp", firstIssuer, jwksUri, "first-api"),
+                                provider("second-idp", secondIssuer, jwksUri, "second-api")),
+                        null));
+
+        assertThat(multiIssuerDecoder.decode(signedToken(
+                        firstIssuer,
+                        List.of("first-api"),
+                        Instant.now().plusSeconds(300),
+                        null))
+                .getIssuer().toString()).isEqualTo(firstIssuer);
+        assertThat(multiIssuerDecoder.decode(signedToken(
+                        secondIssuer,
+                        List.of("second-api"),
+                        Instant.now().plusSeconds(300),
+                        null))
+                .getIssuer().toString()).isEqualTo(secondIssuer);
+        assertThrows(
+                JwtException.class,
+                () -> multiIssuerDecoder.decode(signedToken(
+                        firstIssuer,
+                        List.of("second-api"),
+                        Instant.now().plusSeconds(300),
+                        null)));
+    }
+
+    @Test
+    void supportsIssuerDiscoveryWhenJwksUriIsNotConfigured() throws Exception {
+        Provider discoveryProvider = new Provider(
+                "discovery-idp",
+                issuer,
+                null,
+                List.of("javara-api"),
+                null,
+                null,
+                Map.of(),
+                null,
+                null,
+                null);
+        JwtDecoder discoveryDecoder = new ExternalIdpJwtDecoderConfiguration()
+                .externalIdpJwtDecoder(
+                        new ExternalIdpProperties(true, List.of(discoveryProvider), null));
+
+        assertThat(discoveryDecoder.decode(signedToken(
+                        issuer,
+                        List.of("javara-api"),
+                        Instant.now().plusSeconds(300),
+                        null))
+                .getIssuer().toString()).isEqualTo(issuer);
+    }
+
+    @Test
+    void refreshesJwksWhenAnUnknownKeyIdAppears() throws Exception {
+        decoder.decode(signedToken(
+                issuer, List.of("javara-api"), Instant.now().plusSeconds(300), null));
+        signingKey = new RSAKeyGenerator(2048).keyID("rotated-key").generate();
+
+        assertThat(decoder.decode(signedToken(
+                        issuer,
+                        List.of("javara-api"),
+                        Instant.now().plusSeconds(300),
+                        null))
+                .getSubject()).isEqualTo("external-subject");
+    }
+
+    @Test
+    void usesCachedKeyDuringJwksOutageAndRejectsAnUnknownKey() throws Exception {
+        String cachedToken =
+                signedToken(issuer, List.of("javara-api"), Instant.now().plusSeconds(300), null);
+        decoder.decode(cachedToken);
+        jwksServer.stop(0);
+
+        assertThat(decoder.decode(cachedToken).getSubject()).isEqualTo("external-subject");
+        RSAKey unknownKey = new RSAKeyGenerator(2048).keyID("unknown-key").generate();
+        assertThrows(
+                JwtException.class,
+                () -> decoder.decode(signedToken(
+                        issuer,
+                        List.of("javara-api"),
+                        Instant.now().plusSeconds(300),
+                        null,
+                        "external-subject",
+                        true,
+                        JWSAlgorithm.RS256,
+                        unknownKey)));
+    }
+
     private String signedToken(
             String tokenIssuer,
             List<String> audiences,
             Instant expiresAt,
             Instant notBefore) throws Exception {
+        return signedToken(
+                tokenIssuer,
+                audiences,
+                expiresAt,
+                notBefore,
+                "external-subject",
+                true,
+                JWSAlgorithm.RS256,
+                signingKey);
+    }
+
+    private String signedToken(
+            String tokenIssuer,
+            List<String> audiences,
+            Instant expiresAt,
+            Instant notBefore,
+            String subject,
+            boolean includeExpiry,
+            JWSAlgorithm algorithm,
+            RSAKey key) throws Exception {
         Instant now = Instant.now();
         JWTClaimsSet.Builder claimsBuilder = new JWTClaimsSet.Builder()
                 .issuer(tokenIssuer)
-                .subject("external-subject")
                 .audience(audiences)
-                .issueTime(Date.from(now))
-                .expirationTime(Date.from(expiresAt));
+                .issueTime(Date.from(now));
+        if (subject != null) {
+            claimsBuilder.subject(subject);
+        }
+        if (includeExpiry) {
+            claimsBuilder.expirationTime(Date.from(expiresAt));
+        }
         if (notBefore != null) {
             claimsBuilder.notBeforeTime(Date.from(notBefore));
         }
         JWTClaimsSet claims = claimsBuilder.build();
         SignedJWT token = new SignedJWT(
-                new JWSHeader.Builder(JWSAlgorithm.RS256)
-                        .keyID(signingKey.getKeyID())
+                new JWSHeader.Builder(algorithm)
+                        .keyID(key.getKeyID())
                         .build(),
                 claims);
-        token.sign(new RSASSASigner(signingKey.toPrivateKey()));
+        token.sign(new RSASSASigner(key.toPrivateKey()));
         return token.serialize();
+    }
+
+    private static Provider provider(
+            String id, String issuer, String jwksUri, String audience) {
+        return new Provider(
+                id,
+                issuer,
+                jwksUri,
+                List.of(audience),
+                null,
+                null,
+                Map.of(),
+                null,
+                null,
+                null);
     }
 }

@@ -2,28 +2,38 @@ package com.elsyah.tech.javara.unit.middleware.tenancy;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.ServletException;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 
+import com.elsyah.tech.javara.exception.ApiException;
 import com.elsyah.tech.javara.middleware.tenancy.TenantContextFilter;
 import com.elsyah.tech.javara.middleware.tenancy.TenantContextHolder;
 import com.elsyah.tech.javara.middleware.tenancy.TenantResolver;
+import com.elsyah.tech.javara.middleware.tenancy.TenantScopeService;
 import com.elsyah.tech.javara.middleware.tenancy.TenancyMode;
 import com.elsyah.tech.javara.middleware.tenancy.TenancyProperties;
 
@@ -86,6 +96,75 @@ class TenantContextFilterTests {
             assertEquals(new FilterObservation(tenantB, null), second.get(5, TimeUnit.SECONDS));
         } finally {
             continueRequests.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void doesNotBindTenantOnAsyncServletDispatchAndTenantAccessFailsClosed() throws Exception {
+        TenantContextFilter filter = new TenantContextFilter(
+                tenantResolver,
+                new TenancyProperties(TenancyMode.SHARED),
+                new ObjectMapper());
+        TenantScopeService tenantScopeService = new TenantScopeService(
+                mock(JdbcTemplate.class), new TenancyProperties(TenancyMode.SHARED));
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setDispatcherType(DispatcherType.ASYNC);
+        request.setRequestURI("/api/v1/users");
+        request.addHeader(TenantContextFilter.TENANT_HEADER, "acme");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+
+        filter.doFilter(request, response, (incomingRequest, outgoingResponse) -> {
+            assertFalse(TenantContextHolder.current().isPresent());
+            ApiException exception = assertThrows(
+                    ApiException.class, tenantScopeService::requireTenantId);
+            assertEquals(HttpStatus.BAD_REQUEST, exception.getHttpStatus());
+        });
+
+        verify(tenantResolver, never()).resolveActiveTenant("acme");
+        assertFalse(TenantContextHolder.current().isPresent());
+    }
+
+    @Test
+    void executorTaskAfterRequestDoesNotInheritTenantAndFailsClosed() throws Exception {
+        var tenant = new TenantContextHolder.TenantContext(UUID.randomUUID(), "acme");
+        when(tenantResolver.resolveActiveTenant("acme")).thenReturn(tenant);
+        TenantContextFilter filter = new TenantContextFilter(
+                tenantResolver,
+                new TenancyProperties(TenancyMode.SHARED),
+                new ObjectMapper());
+        TenantScopeService tenantScopeService = new TenantScopeService(
+                mock(JdbcTemplate.class), new TenancyProperties(TenancyMode.SHARED));
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader(TenantContextFilter.TENANT_HEADER, "acme");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        CountDownLatch requestFinished = new CountDownLatch(1);
+        AtomicReference<Future<UUID>> tenantLookup = new AtomicReference<>();
+        var executor = Executors.newSingleThreadExecutor();
+
+        try {
+            filter.doFilter(request, response, (incomingRequest, outgoingResponse) -> {
+                assertEquals(tenant, TenantContextHolder.current().orElseThrow());
+                tenantLookup.set(executor.submit(() -> {
+                    if (!requestFinished.await(5, TimeUnit.SECONDS)) {
+                        throw new AssertionError("Request did not finish before executor task");
+                    }
+                    assertFalse(TenantContextHolder.current().isPresent());
+                    return tenantScopeService.requireTenantId();
+                }));
+            });
+
+            assertFalse(TenantContextHolder.current().isPresent());
+            requestFinished.countDown();
+
+            ExecutionException exception = assertThrows(
+                    ExecutionException.class,
+                    () -> tenantLookup.get().get(5, TimeUnit.SECONDS));
+            ApiException apiException =
+                    assertInstanceOf(ApiException.class, exception.getCause());
+            assertEquals(HttpStatus.BAD_REQUEST, apiException.getHttpStatus());
+        } finally {
+            requestFinished.countDown();
             executor.shutdownNow();
         }
     }

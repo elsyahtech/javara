@@ -13,8 +13,10 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.AuthenticationServiceException;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.dao.DataAccessResourceFailureException;
 
 import com.elsyah.tech.javara.middleware.security.ExternalIdpJwtAuthenticationConverter;
 import com.elsyah.tech.javara.middleware.security.ExternalIdpProperties;
@@ -130,6 +132,38 @@ class ExternalIdpJwtAuthenticationConverterTests {
                 () -> converter.convert(jwt(Map.of("principal_type", "service"))));
     }
 
+    @Test
+    void rejectsMissingOrBlankSubject() {
+        ExternalIdentityService identityService = mock(ExternalIdentityService.class);
+        UserRoleService roleService = mock(UserRoleService.class);
+        var converter = converter(
+                provider(AuthorizationMode.JAVARA_ROLES, null, null),
+                identityService,
+                roleService);
+
+        assertThrows(BadCredentialsException.class, () -> converter.convert(jwtWithSubject(null)));
+        assertThrows(BadCredentialsException.class, () -> converter.convert(jwtWithSubject(" ")));
+    }
+
+    @Test
+    void failsAuthenticationWhenLocalAuthoritiesCannotBeLoaded() {
+        UUID userId = UUID.randomUUID();
+        ExternalIdentityService identityService = mock(ExternalIdentityService.class);
+        UserRoleService roleService = mock(UserRoleService.class);
+        when(identityService.resolveUserId(ISSUER, "external-subject")).thenReturn(userId);
+        when(roleService.authoritiesForUser(userId))
+                .thenThrow(new DataAccessResourceFailureException("database unavailable"));
+
+        var converter = converter(
+                provider(AuthorizationMode.JAVARA_ROLES, null, null),
+                identityService,
+                roleService);
+
+        assertThrows(
+                AuthenticationServiceException.class,
+                () -> converter.convert(jwt(Map.of())));
+    }
+
     private static ExternalIdpJwtAuthenticationConverter converter(
             Provider provider,
             ExternalIdentityService identityService,
@@ -158,12 +192,20 @@ class ExternalIdpJwtAuthenticationConverterTests {
     }
 
     private static Jwt jwt(Map<String, Object> additionalClaims) {
+        return jwtWithSubject("external-subject", additionalClaims);
+    }
+
+    private static Jwt jwtWithSubject(String subject) {
+        return jwtWithSubject(subject, Map.of());
+    }
+
+    private static Jwt jwtWithSubject(String subject, Map<String, Object> additionalClaims) {
         UUID userId = UUID.randomUUID();
         Instant now = Instant.now();
         return Jwt.withTokenValue("signed-test-token")
                 .header("alg", "RS256")
                 .issuer(ISSUER)
-                .subject("external-subject")
+                .subject(subject)
                 .issuedAt(now)
                 .expiresAt(now.plusSeconds(900))
                 .claims(claims -> claims.putAll(additionalClaims))

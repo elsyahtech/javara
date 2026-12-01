@@ -118,8 +118,15 @@ identity provider's MFA and recovery policies for those accounts.
 
 The `identity-management` module provides explicit external identity
 provisioning, linking, revocation, invitations, and local role administration.
-Revoking an identity link blocks its subsequent authentication; have a
-separately authorized administrator re-link the intended identity after
-recovery. SCIM provisioning and automatic JIT provisioning are not included.
+Revoking an identity link blocks its subsequent authentication. If the last
+link is revoked, the active account remains `EXTERNAL` with no sign-in method;
+its local password is not restored. A tenant administrator can send an
+identity recovery invitation, using an `INVITATION`-mode provider, to an
+active `EXTERNAL` member with no active identity link. The user must first
+regain access to the configured IdP and accept the single-use invitation with
+a verified-email token. Recovery adds only an identity link and preserves the
+account's membership and roles. In SHARED mode, recovery for a `GLOBAL`
+account requires a platform administrator.
+SCIM provisioning and automatic JIT provisioning are not included.
 See [External IdP operations](api-usage.md#external-identity-provider) for the
 available routes and acceptance flow.

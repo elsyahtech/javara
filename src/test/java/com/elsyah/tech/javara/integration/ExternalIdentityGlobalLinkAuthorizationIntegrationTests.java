@@ -128,6 +128,98 @@ class ExternalIdentityGlobalLinkAuthorizationIntegrationTests
         assertThat(countActiveLink("platform-admin-linked-subject")).isEqualTo(1);
     }
 
+    @Test
+    void tenantAdministratorCannotRevokeGlobalIdentityInSharedMode() {
+        TenantFixture fixture = createFixture();
+        UUID platformAdministratorId = createUser("platform-revoker");
+        userRoleService.assignInitialRoles(
+                platformAdministratorId, fixture.tenantAId(), List.of("TENANT_ADMIN"));
+        jdbcTemplate.update(
+                "INSERT INTO javara_platform_administrators (user_id) VALUES (?)",
+                platformAdministratorId);
+
+        TenantContextHolder.set(new TenantContextHolder.TenantContext(
+                fixture.tenantAId(), fixture.tenantAKey()));
+        externalIdentityService.link(
+                fixture.globalUserId(),
+                ISSUER,
+                "global-revoke-subject",
+                platformAdministratorId);
+        UUID identityId = jdbcTemplate.queryForObject(
+                """
+                SELECT id
+                FROM javara_external_identities
+                WHERE issuer_uri = ? AND subject = ? AND revoked_at IS NULL
+                """,
+                UUID.class,
+                ISSUER,
+                "global-revoke-subject");
+
+        ApiException exception = assertThrows(
+                ApiException.class,
+                () -> externalIdentityService.revoke(
+                        identityId, fixture.tenantAdministratorId()));
+        assertThat(exception.getHttpStatus()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(countActiveLink("global-revoke-subject")).isEqualTo(1);
+
+        externalIdentityService.revoke(identityId, platformAdministratorId);
+        assertThat(countActiveLink("global-revoke-subject")).isZero();
+    }
+
+    @Test
+    void listingGlobalIdentitiesRequiresMembershipAndIncludesRevokedLinksAcrossTenants() {
+        TenantFixture fixture = createFixture();
+        UUID platformAdministratorId = createUser("platform-list-admin");
+        userRoleService.assignInitialRoles(
+                platformAdministratorId, fixture.tenantAId(), List.of("TENANT_ADMIN"));
+        jdbcTemplate.update(
+                "INSERT INTO javara_platform_administrators (user_id) VALUES (?)",
+                platformAdministratorId);
+
+        TenantContextHolder.set(new TenantContextHolder.TenantContext(
+                fixture.tenantAId(), fixture.tenantAKey()));
+        UUID identityId;
+        try {
+            externalIdentityService.link(
+                    fixture.globalUserId(),
+                    ISSUER,
+                    "global-list-subject",
+                    platformAdministratorId);
+            var links = externalIdentityService.listForUser(fixture.globalUserId());
+            assertThat(links).hasSize(1);
+            identityId = links.getFirst().id();
+
+            externalIdentityService.revoke(identityId, platformAdministratorId);
+            assertThat(externalIdentityService.listForUser(fixture.globalUserId()))
+                    .singleElement()
+                    .satisfies(link -> assertThat(link.revokedAt()).isNotNull());
+        } finally {
+            TenantContextHolder.clear();
+        }
+
+        TenantContextHolder.set(new TenantContextHolder.TenantContext(
+                fixture.tenantBId(), fixture.tenantBKey()));
+        try {
+            assertThat(externalIdentityService.listForUser(fixture.globalUserId()))
+                    .singleElement()
+                    .satisfies(link -> assertThat(link.id()).isEqualTo(identityId));
+        } finally {
+            TenantContextHolder.clear();
+        }
+
+        TestTenant unrelatedTenant = createTenant("unrelated-identity-list");
+        TenantContextHolder.set(new TenantContextHolder.TenantContext(
+                unrelatedTenant.id(), unrelatedTenant.key()));
+        try {
+            ApiException exception = assertThrows(
+                    ApiException.class,
+                    () -> externalIdentityService.listForUser(fixture.globalUserId()));
+            assertThat(exception.getHttpStatus()).isEqualTo(HttpStatus.NOT_FOUND);
+        } finally {
+            TenantContextHolder.clear();
+        }
+    }
+
     private TenantFixture createFixture() {
         TestTenant tenantA = createTenant("tenant-a");
         TestTenant tenantB = createTenant("tenant-b");
@@ -139,7 +231,12 @@ class ExternalIdentityGlobalLinkAuthorizationIntegrationTests
         userRoleService.assignInitialRoles(globalUserId, tenantA.id(), List.of("USER"));
         userRoleService.assignInitialRoles(globalUserId, tenantB.id(), List.of("USER"));
         return new TenantFixture(
-                tenantA.id(), tenantA.key(), tenantAdministratorId, globalUserId);
+                tenantA.id(),
+                tenantA.key(),
+                tenantB.id(),
+                tenantB.key(),
+                tenantAdministratorId,
+                globalUserId);
     }
 
     private TestTenant createTenant(String prefix) {
@@ -203,6 +300,8 @@ class ExternalIdentityGlobalLinkAuthorizationIntegrationTests
     private record TenantFixture(
             UUID tenantAId,
             String tenantAKey,
+            UUID tenantBId,
+            String tenantBKey,
             UUID tenantAdministratorId,
             UUID globalUserId) {}
 

@@ -18,7 +18,9 @@ import com.elsyah.tech.javara.exception.ApiException;
 import com.elsyah.tech.javara.middleware.feature.IdentityManagementCondition;
 import com.elsyah.tech.javara.request.tenancy.AcceptExternalIdpInvitationRequest;
 import com.elsyah.tech.javara.request.tenancy.ExternalIdpInvitationRequest;
+import com.elsyah.tech.javara.request.tenancy.ExternalIdpRecoveryInvitationRequest;
 import com.elsyah.tech.javara.response.common.ApiResponse;
+import com.elsyah.tech.javara.response.tenancy.ExternalIdpRecoveryInvitationResponse;
 import com.elsyah.tech.javara.response.tenancy.TenantInvitationAcceptanceResponse;
 import com.elsyah.tech.javara.response.tenancy.TenantInvitationResponse;
 import com.elsyah.tech.javara.service.tenancy.ExternalIdpInvitationService;
@@ -54,6 +56,18 @@ public class ExternalIdpInvitationController {
                 HttpStatus.CREATED,
                 "External identity invitation created and emailed",
                 invitationService.create(request, actorUserId(jwt)));
+    }
+
+    @PostMapping("/recovery")
+    @PreAuthorize("hasAuthority('users:manage')")
+    public ApiResponse<ExternalIdpRecoveryInvitationResponse> createRecovery(
+            @Valid @RequestBody ExternalIdpRecoveryInvitationRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+        return ApiResponse.success(
+                HttpStatus.CREATED,
+                "External identity recovery invitation created and emailed",
+                invitationService.createRecoveryInvitation(
+                        request.userId(), request.issuerUri(), actorUserId(jwt)));
     }
 
     @PostMapping("/accept")

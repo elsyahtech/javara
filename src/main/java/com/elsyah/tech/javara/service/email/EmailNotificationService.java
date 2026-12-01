@@ -113,6 +113,26 @@ public class EmailNotificationService {
                         + "verified-email claim.");
     }
 
+    public void externalIdentityRecoveryInvitation(
+            String recipient, String tenantName, String rawToken, Duration tokenTtl) {
+        publish(
+                EmailEventType.TENANT_INVITATION,
+                recipient,
+                "Recover your access to " + tenantName,
+                "A tenant administrator requested recovery of your external sign-in for "
+                        + tenantName + ". This invitation restores only your external identity "
+                        + "link; your account, tenant membership, and roles are unchanged. "
+                        + "A local password will not be created or restored."
+                        + "\n\nFirst sign in with the configured identity provider. Then send "
+                        + "its access token as a Bearer token with this single-use token to POST "
+                        + settings.publicBaseUrl()
+                        + "/api/v1/external/invitations/accept:\n"
+                        + rawToken
+                        + "\n\nThe access token must contain your verified email address."
+                        + "\n\nThis recovery invitation expires in " + tokenTtl
+                        + ". If you did not request it, contact your administrator.");
+    }
+
     private void tenantInvitation(
             String recipient,
             String tenantName,
