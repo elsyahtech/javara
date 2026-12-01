@@ -50,7 +50,14 @@ private key into the child API.
 
 Use the Spring Security, Go, or Python example in the
 [child API JWT guide](../guide/jwt-integration.md) to add validation for your
-framework.
+framework. Give read and write methods different scopes: for example,
+`orders:read` for `GET` and `HEAD`, and `orders:write` for `POST`, `PUT`,
+`PATCH`, and `DELETE`. Do not protect every method under `/api/orders/**`
+with the read scope.
+
+For Go, initialize the JWKS resolver once when the child API starts and reuse
+it in the request middleware. Do not create a resolver or fetch JWKS from each
+request's token-parsing function.
 
 ## 4. Test the child API
 

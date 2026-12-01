@@ -105,7 +105,8 @@ own user database. Service tokens use `principal_type=service` and
 Add Spring Security's resource-server support to the child API. Configure a
 direct JWKS URI because JAVARA does not currently expose OIDC discovery. The
 example below validates issuer, signature, timestamps, audience, and
-`orders:read`; replace the example URLs and scope with deployment values:
+`orders:read` for read-only methods. Write methods require `orders:write`;
+replace the example URLs and scopes with deployment values:
 
 For a Spring Boot API, include the
 `spring-boot-starter-oauth2-resource-server` dependency.
@@ -113,6 +114,7 @@ For a Spring Boot API, include the
 ```java
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
@@ -165,9 +167,19 @@ class ApiSecurityConfiguration {
         return http
                 .authorizeHttpRequests(authorize -> authorize
                         .requestMatchers("/health").permitAll()
-                        .requestMatchers("/api/orders/**")
+                        .requestMatchers(HttpMethod.GET, "/api/orders", "/api/orders/**")
                             .hasAuthority("SCOPE_orders:read")
-                        .anyRequest().authenticated())
+                        .requestMatchers(HttpMethod.HEAD, "/api/orders", "/api/orders/**")
+                            .hasAuthority("SCOPE_orders:read")
+                        .requestMatchers(HttpMethod.POST, "/api/orders", "/api/orders/**")
+                            .hasAuthority("SCOPE_orders:write")
+                        .requestMatchers(HttpMethod.PUT, "/api/orders", "/api/orders/**")
+                            .hasAuthority("SCOPE_orders:write")
+                        .requestMatchers(HttpMethod.PATCH, "/api/orders", "/api/orders/**")
+                            .hasAuthority("SCOPE_orders:write")
+                        .requestMatchers(HttpMethod.DELETE, "/api/orders", "/api/orders/**")
+                            .hasAuthority("SCOPE_orders:write")
+                        .anyRequest().denyAll())
                 .oauth2ResourceServer(resourceServer ->
                         resourceServer.jwt(Customizer.withDefaults()))
                 .build();
@@ -178,7 +190,9 @@ class ApiSecurityConfiguration {
 Spring maps space-delimited `scope` values to
 `SCOPE_<scope>` authorities by default. Add CSRF protection when the child API
 authenticates browsers with cookies; this example is for stateless Bearer
-tokens.
+tokens. The final `denyAll()` makes unlisted paths and methods fail closed.
+Add an explicit matcher with the correct scope for every additional route;
+do not replace it with a read scope shared across all methods.
 
 ## Go example
 
@@ -195,9 +209,11 @@ go get github.com/golang-jwt/jwt/v5 github.com/MicahParks/keyfunc/v3
 package auth
 
 import (
+    "context"
     "errors"
     "fmt"
     "strings"
+    "time"
 
     "github.com/golang-jwt/jwt/v5"
     "github.com/MicahParks/keyfunc/v3"
@@ -210,20 +226,44 @@ type JavaraClaims struct {
     jwt.RegisteredClaims
 }
 
-func ParseAccessToken(raw, jwksURL, issuer, audience string) (*JavaraClaims, error) {
-    jwks, err := keyfunc.NewDefault([]string{jwksURL})
-    if err != nil {
-        return nil, fmt.Errorf("load JAVARA JWKS: %w", err)
-    }
+type AccessTokenParser struct {
+    jwks     keyfunc.Keyfunc
+    issuer   string
+    audience string
+    cancel   context.CancelFunc
+}
 
+func NewAccessTokenParser(jwksURL, issuer, audience string) (*AccessTokenParser, error) {
+    refreshContext, cancel := context.WithCancel(context.Background())
+    jwks, err := keyfunc.NewDefaultOverrideCtx(
+        refreshContext,
+        []string{jwksURL},
+        keyfunc.Override{
+            HTTPTimeout:     5 * time.Second,
+            RefreshInterval: time.Hour,
+        },
+    )
+    if err != nil {
+        cancel()
+        return nil, fmt.Errorf("initialize JAVARA JWKS resolver: %w", err)
+    }
+    return &AccessTokenParser{
+        jwks:     jwks,
+        issuer:   issuer,
+        audience: audience,
+        cancel:   cancel,
+    }, nil
+}
+
+func (parser *AccessTokenParser) ParseAccessToken(raw string) (*JavaraClaims, error) {
     claims := &JavaraClaims{}
     token, err := jwt.ParseWithClaims(
         raw,
         claims,
-        jwks.Keyfunc,
+        parser.jwks.Keyfunc,
         jwt.WithValidMethods([]string{"RS256"}),
-        jwt.WithIssuer(issuer),
-        jwt.WithAudience(audience),
+        jwt.WithIssuer(parser.issuer),
+        jwt.WithAudience(parser.audience),
         jwt.WithExpirationRequired(),
         jwt.WithIssuedAt(),
     )
@@ -240,6 +280,10 @@ func ParseAccessToken(raw, jwksURL, issuer, audience string) (*JavaraClaims, err
     return claims, nil
 }
 
+func (parser *AccessTokenParser) Close() {
+    parser.cancel()
+}
+
 func HasScope(claims *JavaraClaims, required string) bool {
     for _, scope := range strings.Fields(claims.Scope) {
         if scope == required {
@@ -250,11 +294,20 @@ func HasScope(claims *JavaraClaims, required string) bool {
 }
 ```
 
-Call `HasScope` for each protected operation. Treat a missing or invalid token
-as `401`; a valid token without the required scope is `403`. The JWKS URL must
-be a trusted configuration value. Use the library's documented lifecycle and
-cache/refresh settings in a long-running API rather than fetching keys for
-every request.
+At application startup, call `NewAccessTokenParser` once with the configured
+JWKS URL, issuer, and audience. Treat initialization errors as startup errors.
+Inject that parser into the authentication middleware and call
+`ParseAccessToken` for each request; do not construct the resolver in the
+request handler. After stopping the server and finishing in-flight requests,
+call `Close()` to stop the library's background refresh goroutine.
+
+The example sets a five-second JWKS HTTP timeout and refreshes the cached key
+set hourly. Choose values that fit your key-rotation schedule and availability
+requirements. `keyfunc` also rate-limits refresh attempts for an unknown `kid`
+by default; account for that behavior when rotating keys. The JWKS URL must be
+a trusted configuration value. Call `HasScope` for each protected operation.
+Treat a missing or invalid token as `401`; a valid token without the
+method-specific scope is `403`.
 
 ## Python example
 
