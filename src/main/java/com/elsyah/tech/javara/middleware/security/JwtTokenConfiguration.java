@@ -64,11 +64,11 @@ public class JwtTokenConfiguration {
         if (keyMaterial != null) {
             return new NimbusJwtEncoder(keyMaterial.jwkSource());
         }
-        return new NimbusJwtEncoder(new ImmutableSecret<>(properties.secretKey()));
+        return new NimbusJwtEncoder(new ImmutableSecret<>(properties.jwtSigningSecretKey()));
     }
 
     public JwtEncoder jwtEncoder(JwtProperties properties) {
-        return new NimbusJwtEncoder(new ImmutableSecret<>(properties.secretKey()));
+        return new NimbusJwtEncoder(new ImmutableSecret<>(properties.jwtSigningSecretKey()));
     }
 
     @Bean
@@ -116,7 +116,7 @@ public class JwtTokenConfiguration {
                     keyMaterial.jwkSource()));
             decoder = new NimbusJwtDecoder(processor);
         } else {
-            decoder = NimbusJwtDecoder.withSecretKey(properties.secretKey())
+            decoder = NimbusJwtDecoder.withSecretKey(properties.jwtSigningSecretKey())
                     .macAlgorithm(MacAlgorithm.HS256)
                     .build();
         }

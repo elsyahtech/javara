@@ -20,6 +20,7 @@ import com.elsyah.tech.javara.middleware.security.ExternalIdpJwtAuthenticationCo
 import com.elsyah.tech.javara.middleware.security.ExternalIdpProperties;
 import com.elsyah.tech.javara.middleware.security.ExternalIdpProperties.AuthorizationMode;
 import com.elsyah.tech.javara.middleware.security.ExternalIdpProperties.Provider;
+import com.elsyah.tech.javara.middleware.tenancy.TenantContextHolder;
 import com.elsyah.tech.javara.service.user.ExternalIdentityService;
 import com.elsyah.tech.javara.service.user.UserRoleService;
 
@@ -71,6 +72,44 @@ class ExternalIdpJwtAuthenticationConverterTests {
         assertThat(authentication.getAuthorities())
                 .extracting("authority")
                 .containsExactly("users:manage");
+    }
+
+    @Test
+    void javaraRolesAreResolvedAgainWhenTheActiveTenantChanges() {
+        UUID userId = UUID.randomUUID();
+        ExternalIdentityService identityService = mock(ExternalIdentityService.class);
+        UserRoleService roleService = mock(UserRoleService.class);
+        when(identityService.resolveUserId(ISSUER, "external-subject")).thenReturn(userId);
+        when(roleService.authoritiesForUser(userId))
+                .thenReturn(
+                        List.of(new SimpleGrantedAuthority("documents:read")),
+                        List.of(new SimpleGrantedAuthority("billing:read")));
+
+        var converter = converter(
+                provider(AuthorizationMode.JAVARA_ROLES, null, null),
+                identityService,
+                roleService);
+        try {
+            TenantContextHolder.set(new TenantContextHolder.TenantContext(
+                    UUID.randomUUID(), "tenant-documents"));
+            var documentsAuthentication = converter.convert(jwt(Map.of(
+                    "roles", List.of("external-admin"))));
+            assertThat(documentsAuthentication.getAuthorities())
+                    .extracting("authority")
+                    .containsExactly("documents:read");
+
+            TenantContextHolder.set(new TenantContextHolder.TenantContext(
+                    UUID.randomUUID(), "tenant-billing"));
+            var billingAuthentication = converter.convert(jwt(Map.of(
+                    "roles", List.of("external-admin"))));
+            assertThat(billingAuthentication.getAuthorities())
+                    .extracting("authority")
+                    .containsExactly("billing:read");
+
+            verify(roleService, org.mockito.Mockito.times(2)).authoritiesForUser(userId);
+        } finally {
+            TenantContextHolder.clear();
+        }
     }
 
     @Test

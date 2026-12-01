@@ -215,6 +215,13 @@ public class ExternalIdentityService {
                     "User identity scope does not match the selected tenant",
                     HttpStatus.CONFLICT);
         }
+        if (identityTenantId == null
+                && tenantScopeService.isSharedMode()
+                && !isPlatformAdministrator(actorUserId)) {
+            throw new ApiException(
+                    "Linking a global identity in SHARED mode requires platform administration",
+                    HttpStatus.FORBIDDEN);
+        }
 
         user.setAuthenticationSource(AuthenticationSource.EXTERNAL);
         user.setPassword(null);

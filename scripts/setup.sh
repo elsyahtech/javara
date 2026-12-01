@@ -219,6 +219,7 @@ if [[ "$resource_server_enabled" == "true" ]]; then
         exit 1
     }
     jwt_key_id="$(openssl rand -hex 16)"
+    internal_hmac_key="$(openssl rand -base64 32 | tr -d '\n')"
 fi
 
 validate_host "$postgres_host"
@@ -318,6 +319,7 @@ if [[ "$resource_server_enabled" == "true" ]]; then
     jwt:
       issuer: http://localhost:8080
       audience: javara-api
+      internal-hmac-key: $(yaml_quote "$internal_hmac_key")
       active-key-id: $(yaml_quote "$jwt_key_id")
       private-key-location: file:./config/security/jwt-private.pem
       public-key-location: file:./config/security/jwt-public.pem
@@ -402,6 +404,10 @@ if [[ "$rate_limiting_enabled" == "true" ]]; then
         max-requests: 5
         window: 1h
         key-prefix: javara:external:register
+        notification-enabled: true
+        notification-max-requests: 1
+        notification-window: 15m
+        notification-key-prefix: javara:external:register:email-notification
       refresh:
         enabled: true
         max-requests: 30

@@ -66,6 +66,39 @@ class RedisStartupCheckTests {
     }
 
     @Test
+    void requiresRedisWhenOnlyRegistrationEmailNotificationLimitingIsEnabled() {
+        RedisConnectionFactory connectionFactory = connectionFactory();
+        RedisRateLimitStore rateLimitStore = mock(RedisRateLimitStore.class);
+        RedisStartupCheck startupCheck = new RedisStartupCheck(
+                connectionFactory,
+                rateLimitStore,
+                new LoginRateLimitProperties(
+                        10, Duration.ofMinutes(1), "test:login", false),
+                new RegisterRateLimitProperties(
+                        5,
+                        Duration.ofHours(1),
+                        "test:register",
+                        false,
+                        1,
+                        Duration.ofMinutes(15),
+                        "test:register:notice",
+                        true),
+                new RefreshRateLimitProperties(
+                        30, Duration.ofMinutes(1), "test:refresh", false),
+                new SessionReauthRateLimitProperties(
+                        5, Duration.ofMinutes(15), "test:reauth", false),
+                new ApplicationIdentityProperties("Test Application"));
+
+        assertDoesNotThrow(startupCheck::afterSingletonsInstantiated);
+
+        verify(connectionFactory).getConnection();
+        verify(rateLimitStore).incrementAndGetRetryAfterMillis(
+                startsWith("javara:startup-check:"),
+                eq(1),
+                eq(Duration.ofSeconds(1)));
+    }
+
+    @Test
     void doesNotFailStartupWhenRedisIsUnavailableAndAllLimitersAreDisabled() {
         RedisConnectionFactory connectionFactory = mock(RedisConnectionFactory.class);
         RedisRateLimitStore rateLimitStore = mock(RedisRateLimitStore.class);

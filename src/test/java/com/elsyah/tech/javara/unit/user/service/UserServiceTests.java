@@ -227,6 +227,36 @@ class UserServiceTests {
     }
 
     @Test
+    void duplicateRegistrationNotifiesExistingMailboxWithoutChangingThePublicResult() {
+        UserRepository repository = mock(UserRepository.class);
+        EmailNotificationService emailNotifications = mock(EmailNotificationService.class);
+        EmailVerificationService emailVerification = mock(EmailVerificationService.class);
+        when(emailNotifications.isEnabled()).thenReturn(true);
+        when(repository.existsByEmailInIdentityScope("existing@example.com", null))
+                .thenReturn(true);
+        UserService service = new UserService(
+                repository,
+                new PasswordHashService(),
+                new SessionRevocationService(
+                        mock(UserSessionRepository.class), mock(RefreshTokenRepository.class)),
+                allowedPasswordPolicy(),
+                mock(UserRoleService.class),
+                emailNotifications,
+                emailVerification,
+                mock(SuspiciousAuthenticationService.class),
+                Clock.fixed(NOW, ZoneOffset.UTC),
+                tenantScopeService());
+
+        ServiceResult<UserEntity> result = service.registerUser(
+                new UserRequest("existing@example.com", "password123", null));
+
+        assertEquals(HttpStatus.CONFLICT, result.status());
+        assertNull(result.data());
+        verify(emailVerification).notifyDuplicateRegistration("existing@example.com");
+        verify(repository, never()).save(any());
+    }
+
+    @Test
     void sharedRegistrationIsRejectedWhenTenantRequiresAdminInvitation() {
         UserRepository repository = mock(UserRepository.class);
         TenantScopeService tenantScope = tenantScopeService();

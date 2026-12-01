@@ -78,6 +78,10 @@ Provisioning and linking require an `ADMIN`-mode provider. Assigning a role
 other than `USER` additionally requires `roles:assign`. The external identity
 must be the exact issuer and subject from a signed token. Linking changes that
 account to external authentication; its local password is removed.
+In `SHARED` mode, linking a `GLOBAL` account requires a platform administrator;
+the account's authentication source is shared across its tenant memberships,
+so `users:manage` in one tenant is not sufficient. Revoking a link for a
+`GLOBAL` account has the same platform-administrator requirement.
 
 For `INVITATION` mode, invite a new address or explicitly target an existing
 local account:
@@ -135,7 +139,7 @@ account recovery at the identity provider.
 In `SHARED` mode, configure at least one `INVITATION`-mode provider and SMTP,
 then run `make tenant-setup` to create the first tenant and invite its initial
 `TENANT_ADMIN`. See [shared tenant onboarding](shared-tenant-onboarding.md)
-and [external IdP configuration](configuration.md#runtime-modules) for the
+and [external IdP configuration](external-idp-integration.md) for the
 complete setup and trust requirements.
 
 In `BEARER` mode, sign in at `POST /api/v1/auth/login`. If MFA is not required
@@ -154,10 +158,16 @@ mode it follows the configured verification flow. In `SHARED` mode it is
 available only when that tenant uses `SELF_SERVICE_VERIFIED`; the default
 `ADMIN_INVITE` policy disables it. It returns the same generic `202 Accepted`
 response whether the address is new or already registered; the response does
-not return a user record or disclose account existence. New public
-registrations must verify their email before they can sign in. The bootstrap
-administrator is created from configuration, but in `SHARED` mode is not
-automatically a tenant member. Do not expose bootstrap credentials to clients.
+not return a user record or disclose account existence. When the email is
+already registered, JAVARA sends an actionable notice to that mailbox; if
+registration is still awaiting verification, the notice explains how to
+continue without invalidating the existing link. Repeated email notifications
+are throttled per address. New public registrations must verify their email
+before they can sign in. See the
+[email and verification guide](email-and-verification.md#public-registration-and-duplicate-email-addresses)
+for details. The bootstrap administrator is created from configuration, but
+in `SHARED` mode is not automatically a tenant member. Do not expose bootstrap
+credentials to clients.
 
 In shared-mode setup, `make tenant-setup` creates the tenant and emails an
 invitation to the initial tenant administrator. To use the bootstrap account
@@ -339,7 +349,7 @@ configures Spring to honor forwarded headers but does not verify the proxy
 identity or enforce a trusted-proxy allowlist. Enable it only when the
 application port is private to the proxy and the proxy removes client-supplied
 forwarding headers and writes canonical values. See the
-[proxy configuration guide](configuration.md#reverse-proxies-and-client-ips).
+[proxy configuration guide](network-security.md#reverse-proxies-and-client-ips).
 The policy is configurable under
 `app.middleware.rate-limit.session-reauth`.
 
@@ -351,7 +361,7 @@ For browser cookies and CSRF, see the
 | Method and path | Access | Notes |
 |---|---|---|
 | `GET /` | Public | Simple welcome response |
-| `POST /api/v1/auth/register` | Public | Creates an active, unverified USER when eligible; always returns the same generic `202` response to avoid account enumeration |
+| `POST /api/v1/auth/register` | Public | Creates an active, unverified USER when eligible; always returns the same generic `202`; sends verification or duplicate-address guidance to the submitted mailbox |
 | `POST /api/v1/admin/tenant/invitations` | Tenant `users:manage` | Emails a single-use invitation for an assignable tenant-scoped role |
 | `POST /api/v1/auth/invitations/accept` | Public; invitation token and password required | Accepts an invitation, creates or joins the account, and adds its tenant membership |
 | `DELETE /api/v1/admin/tenant/members/{userId}` | Tenant `users:manage` | Suspends only the selected tenant membership |
@@ -389,12 +399,12 @@ For browser cookies and CSRF, see the
 | `GET /api/v1/admin/role-audit?page=0&size=20` | `roles:assign` or `platform:roles:manage` | Reads paginated role definition and assignment audit events |
 | `GET /api/v1/admin/platform/role-audit?page=0&size=20` | Platform administrator | Reads global role-catalog audit events |
 | `GET /api/v1/auth/csrf` | Public in cookie mode | Gets a CSRF token; not found in Bearer mode |
-| `GET /api/v1/users?page=0&size=20` | `users:read` permission | Lists users; built-in ADMIN has this permission by default |
-| `POST /api/v1/users` | `users:manage` permission | Creates a USER; built-in ADMIN has this permission by default |
-| `GET /api/v1/users/{id}` | Same user or `users:read` | Gets a user |
-| `GET /api/v1/users/findUserByIdWithSelectedColumns/{id}` | Same user or `users:manage` | Gets selected fields |
-| `PUT /api/v1/users/{id}` | Same user or `users:manage` | Changes active status only; email and password use dedicated endpoints |
-| `DELETE /api/v1/users/{id}` | Same user or `users:manage` | Soft-deletes the account and revokes its sessions |
+| `GET /api/v1/users?page=0&size=20` | `users:read` permission | Lists users; built-in ADMIN has this permission by default; available with `auth-api` or `identity-management` |
+| `POST /api/v1/users` | `users:manage` | Creates a USER when `auth-api` is enabled; built-in ADMIN has this permission by default |
+| `GET /api/v1/users/{id}` | Same user or `users:read` | Gets a user; available with `auth-api` or `identity-management` |
+| `GET /api/v1/users/findUserByIdWithSelectedColumns/{id}` | Same user or `users:manage` | Gets selected fields; requires `auth-api` |
+| `PUT /api/v1/users/{id}` | Same user or `users:manage` | Changes active status only; requires `auth-api`; email and password use dedicated endpoints |
+| `DELETE /api/v1/users/{id}` | Same user or `users:manage` | Soft-deletes the account and revokes its sessions; requires `auth-api` |
 | `GET /api/v1/users/{userId}/roles` | Same user or `users:read` | Reads the user's assigned roles |
 | `PUT /api/v1/users/{userId}/roles` | `roles:assign` permission | Replaces role assignments in the selected tenant |
 | `GET /api/v1/roles` | `platform:roles:manage` authority | Lists built-in and custom role definitions |
@@ -412,6 +422,22 @@ account and also revokes its sessions. Use these actions carefully. Email and
 password changes have dedicated endpoints with re-authentication/verification
 requirements.
 
+### Expected access and session outcomes
+
+With the built-in permissions, the usual outcomes for a baseline `USER` and
+`ADMIN` are:
+
+| Authenticated account | `GET /api/v1/users` | `GET /api/v1/users/{id}` |
+|---|---|---|
+| Baseline `USER` without `users:read` | `403 Access is denied` | `200` for its own account; `403 Access is denied` for another user's account |
+| Built-in `ADMIN` with `users:read` | `200` with a paginated user list | `200` for users it is authorized to read |
+
+`POST /api/v1/users` requires `users:manage`; the built-in `ADMIN` has this
+permission by default. A successful `POST /api/v1/auth/logout` revokes the
+session. Reusing that session's access token on a protected endpoint then
+returns `401 Authentication is required`; this differs from `403`, which
+means the session is authenticated but lacks permission for that operation.
+
 Authorization checks permissions, not hardcoded role names. The built-in
 ADMIN role receives management permissions by default, but a custom database
 role can also receive catalogued permissions. The code defines which
@@ -420,14 +446,28 @@ endpoint capabilities.
 
 When `auth-api=false` and `identity-management=true`, `GET /api/v1/users` and
 `GET /api/v1/users/{id}` remain available for tenant-scoped user discovery and
-administration. They require the same `users:read` permission as in built-in
-authentication mode. User creation and account mutations remain unavailable
-without `auth-api`. When external IdP support is enabled, use the configured
-identity provider and JAVARA's invitation, membership, role, and
-external-identity management endpoints instead. Other identity-provider
-integrations must provide their own provisioning and linking workflow. If both
-`auth-api` and `identity-management` are disabled, the user routes are not
-registered.
+administration. They require an authenticated principal and the same
+`users:read` permission as in built-in authentication mode. Without an accepted
+Bearer token, these routes return `401 Authentication is required`; a
+validly authenticated caller without permission receives `403 Access is
+denied`. `resource-server=true` validates tokens but does not issue them.
+Enabling `identity-management` adds user-query routes; it does not add a login
+endpoint or issue user tokens. When `external-idp.enabled=false`, the resource
+server accepts only JAVARA-compatible tokens. Configure a trusted external
+issuer to use its tokens; see the
+[External IdP integration guide](external-idp-integration.md).
+
+In this mode, built-in authentication routes such as login, registration, and
+email change are not registered and return `404 Not Found`. The
+identity-management-only user controller provides read endpoints, not
+`POST /api/v1/users` account creation. A create request without a token may
+first receive `401` from the security filter; this does not mean that the
+identity-management-only mode supports creating users through that route.
+Use the configured external identity provider and JAVARA's invitation,
+membership, role, and external-identity management endpoints for onboarding.
+Other identity-provider integrations must provide their own provisioning and
+linking workflow. If both `auth-api` and `identity-management` are disabled,
+the user routes are not registered.
 
 Role definitions, assignments, and permissions are stored in PostgreSQL and
 resolved from the database for each authenticated request. Redis caches the
@@ -837,6 +877,3 @@ Example response:
   hide it and its email can be reused.
 - Flyway migrations manage the schema. Do not edit an already-applied
   migration.
-
-See the root [README API reference](../../README.md#api-reference) for
-additional response examples.

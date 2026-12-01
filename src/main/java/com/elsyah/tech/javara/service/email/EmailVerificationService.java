@@ -11,6 +11,9 @@ import java.util.HexFormat;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -20,6 +23,8 @@ import com.elsyah.tech.javara.entity.auth.EmailVerificationPurpose;
 import com.elsyah.tech.javara.entity.auth.EmailVerificationTokenEntity;
 import com.elsyah.tech.javara.entity.user.UserEntity;
 import com.elsyah.tech.javara.middleware.email.EmailSettings;
+import com.elsyah.tech.javara.middleware.ratelimit.RateLimitUnavailableException;
+import com.elsyah.tech.javara.middleware.ratelimit.RegistrationEmailNotificationLimiter;
 import com.elsyah.tech.javara.middleware.tenancy.TenantScopeService;
 import com.elsyah.tech.javara.repository.auth.EmailVerificationTokenRepository;
 import com.elsyah.tech.javara.repository.user.UserRepository;
@@ -41,6 +46,8 @@ import com.elsyah.tech.javara.service.common.ServiceResult;
         havingValue = "true",
         matchIfMissing = true)
 public class EmailVerificationService {
+    private static final Logger LOGGER =
+            LoggerFactory.getLogger(EmailVerificationService.class);
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
     private final EmailVerificationTokenRepository tokenRepository;
@@ -50,6 +57,27 @@ public class EmailVerificationService {
     private final EmailSettings settings;
     private final TenantScopeService tenantScopeService;
     private final Clock clock;
+    private final RegistrationEmailNotificationLimiter notificationLimiter;
+
+    @Autowired
+    public EmailVerificationService(
+            EmailVerificationTokenRepository tokenRepository,
+            UserRepository userRepository,
+            SessionRevocationService sessionRevocationService,
+            EmailNotificationService emailNotificationService,
+            EmailSettings settings,
+            TenantScopeService tenantScopeService,
+            Clock clock,
+            RegistrationEmailNotificationLimiter notificationLimiter) {
+        this.tokenRepository = tokenRepository;
+        this.userRepository = userRepository;
+        this.sessionRevocationService = sessionRevocationService;
+        this.emailNotificationService = emailNotificationService;
+        this.settings = settings;
+        this.tenantScopeService = tenantScopeService;
+        this.clock = clock;
+        this.notificationLimiter = notificationLimiter;
+    }
 
     public EmailVerificationService(
             EmailVerificationTokenRepository tokenRepository,
@@ -59,13 +87,15 @@ public class EmailVerificationService {
             EmailSettings settings,
             TenantScopeService tenantScopeService,
             Clock clock) {
-        this.tokenRepository = tokenRepository;
-        this.userRepository = userRepository;
-        this.sessionRevocationService = sessionRevocationService;
-        this.emailNotificationService = emailNotificationService;
-        this.settings = settings;
-        this.tenantScopeService = tenantScopeService;
-        this.clock = clock;
+        this(
+                tokenRepository,
+                userRepository,
+                sessionRevocationService,
+                emailNotificationService,
+                settings,
+                tenantScopeService,
+                clock,
+                RegistrationEmailNotificationLimiter.unlimited());
     }
 
     @Transactional
@@ -79,7 +109,7 @@ public class EmailVerificationService {
     }
 
     @Transactional
-    public void resendRegistrationToken(String email) {
+    public void notifyDuplicateRegistration(String email) {
         if (!emailNotificationService.isEnabled()) {
             return;
         }
@@ -88,12 +118,58 @@ public class EmailVerificationService {
         if (optionalUser.isEmpty()) {
             return;
         }
+
+        UserEntity user = optionalUser.get();
+        try {
+            if (!notificationLimiter.tryAcquire(user.getEmail())) {
+                return;
+            }
+        } catch (RateLimitUnavailableException exception) {
+            LOGGER.error(
+                    "Duplicate-registration email was suppressed because the notification "
+                            + "rate limiter is unavailable",
+                    exception);
+            return;
+        }
+
+        if (Boolean.TRUE.equals(user.getIsActive())
+                && user.getDeletedAt() == null
+                && !user.isEmailVerified()) {
+            emailNotificationService.registrationPendingVerification(user.getEmail());
+        } else {
+            emailNotificationService.registrationAlreadyExists(user.getEmail());
+        }
+    }
+
+    @Transactional
+    public RegistrationResendOutcome resendRegistrationToken(String email) {
+        if (!emailNotificationService.isEnabled()) {
+            return RegistrationResendOutcome.NOT_APPLICABLE;
+        }
+        Optional<UserEntity> optionalUser = userRepository.findByEmailForUpdate(
+                email, tenantScopeService.identityTenantId());
+        if (optionalUser.isEmpty()) {
+            return RegistrationResendOutcome.NOT_APPLICABLE;
+        }
         UserEntity user = optionalUser.get();
         if (Boolean.TRUE.equals(user.getIsActive())
                 && user.getDeletedAt() == null
                 && !user.isEmailVerified()) {
+            try {
+                if (!notificationLimiter.tryAcquire(user.getEmail())) {
+                    return RegistrationResendOutcome.THROTTLED;
+                }
+            } catch (RateLimitUnavailableException exception) {
+                LOGGER.error(
+                        "Registration verification resend was suppressed because the "
+                                + "notification rate limiter is unavailable",
+                        exception);
+                return RegistrationResendOutcome.THROTTLED;
+            }
             issue(user, EmailVerificationPurpose.REGISTRATION, null, user.getEmail());
+            return RegistrationResendOutcome.SENT;
         }
+        return RegistrationResendOutcome.NOT_APPLICABLE;
     }
 
     @Transactional
@@ -196,5 +272,11 @@ public class EmailVerificationService {
         } catch (NoSuchAlgorithmException exception) {
             throw new IllegalStateException("SHA-256 is unavailable", exception);
         }
+    }
+
+    public enum RegistrationResendOutcome {
+        SENT,
+        NOT_APPLICABLE,
+        THROTTLED
     }
 }

@@ -125,6 +125,8 @@ public class UserService {
         ServiceResult<UserEntity> result = createUser(request, false);
         if (!result.isError()) {
             emailVerificationService.issueRegistrationToken(result.data());
+        } else if (result.status() == HttpStatus.CONFLICT) {
+            emailVerificationService.notifyDuplicateRegistration(request.email());
         }
         return result;
     }

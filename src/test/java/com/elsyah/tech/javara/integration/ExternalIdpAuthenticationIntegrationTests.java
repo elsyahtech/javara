@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.HexFormat;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -17,6 +18,7 @@ import java.util.concurrent.Executors;
 import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.AfterEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -31,10 +33,12 @@ import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
 import com.elsyah.tech.javara.middleware.security.ExternalIdpProperties;
+import com.elsyah.tech.javara.middleware.security.ExternalIdpJwtAuthenticationConverter;
 import com.elsyah.tech.javara.middleware.security.MfaProperties;
 import com.elsyah.tech.javara.middleware.tenancy.TenantContextHolder;
 import com.elsyah.tech.javara.service.tenancy.ExternalIdpInvitationService;
 import com.elsyah.tech.javara.service.user.ExternalIdentityService;
+import com.elsyah.tech.javara.service.user.UserRoleService;
 import com.elsyah.tech.javara.exception.ApiException;
 import com.elsyah.tech.javara.testsupport.PostgresRedisTestSupport;
 
@@ -81,7 +85,33 @@ class ExternalIdpAuthenticationIntegrationTests extends PostgresRedisTestSupport
     private ExternalIdentityService externalIdentityService;
 
     @Autowired
+    private ExternalIdpJwtAuthenticationConverter externalIdpJwtAuthenticationConverter;
+
+    @Autowired
+    private UserRoleService userRoleService;
+
+    @Autowired
     private ExternalIdpInvitationService externalIdpInvitationService;
+
+    private final List<UUID> tenantIdsToCleanUp = new ArrayList<>();
+    private final List<UUID> userIdsToCleanUp = new ArrayList<>();
+
+    @AfterEach
+    void cleanUpTenantAuthorizationFixture() {
+        TenantContextHolder.clear();
+        userIdsToCleanUp.forEach(userId ->
+                jdbcTemplate.update("DELETE FROM javara_users WHERE id = ?", userId));
+        tenantIdsToCleanUp.forEach(tenantId -> {
+            jdbcTemplate.update(
+                    "DELETE FROM javara_role_audit_events WHERE tenant_id = ?", tenantId);
+            jdbcTemplate.update(
+                    "DELETE FROM javara_tenant_membership_audit_events WHERE tenant_id = ?",
+                    tenantId);
+            jdbcTemplate.update("DELETE FROM javara_tenants WHERE id = ?", tenantId);
+        });
+        userIdsToCleanUp.clear();
+        tenantIdsToCleanUp.clear();
+    }
 
     @Test
     void enablesConfiguredExternalJwtValidationWithoutLocalTokenIssuance() throws Exception {
@@ -178,6 +208,78 @@ class ExternalIdpAuthenticationIntegrationTests extends PostgresRedisTestSupport
                     BadCredentialsException.class,
                     () -> externalIdentityService.resolveUserId(
                             "https://issuer.example/tenant", "bootstrap-subject"));
+        } finally {
+            TenantContextHolder.clear();
+        }
+    }
+
+    @Test
+    void sameExternalJwtClaimDoesNotCarryTenantAdminAuthorityIntoAnotherTenant() {
+        TestTenant tenantA = createTenant("tenant-a");
+        TestTenant tenantB = createTenant("tenant-b");
+        String subject = "cross-tenant-authority-subject";
+        String email = "cross-tenant-authority@example.com";
+        TenantContextHolder.set(
+                new TenantContextHolder.TenantContext(tenantA.id(), tenantA.key()));
+        UUID userId;
+        try {
+            userId = externalIdentityService.provision(
+                    "https://issuer.example/tenant",
+                    subject,
+                    email,
+                    List.of("USER"),
+                    null);
+            userIdsToCleanUp.add(userId);
+        } finally {
+            TenantContextHolder.clear();
+        }
+
+        jdbcTemplate.update(
+                """
+                INSERT INTO javara_user_role_assignments (user_id, tenant_id, role_id)
+                SELECT ?, ?, role.id
+                FROM javara_user_roles role
+                WHERE role.role_key = 'ADMIN'
+                """,
+                userId,
+                tenantA.id());
+        jdbcTemplate.update(
+                """
+                UPDATE javara_tenant_memberships
+                SET authorization_revision = authorization_revision + 1
+                WHERE user_id = ? AND tenant_id = ?
+                """,
+                userId,
+                tenantA.id());
+        userRoleService.assignInitialRoles(userId, tenantB.id(), List.of("USER"));
+
+        Jwt sameJwtWithAdminClaim = Jwt.withTokenValue("same-external-token")
+                .header("alg", "RS256")
+                .issuer("https://issuer.example/tenant")
+                .subject(subject)
+                .issuedAt(Instant.now())
+                .expiresAt(Instant.now().plusSeconds(600))
+                .claim("roles", List.of("tenant-admin"))
+                .build();
+
+        try {
+            TenantContextHolder.set(
+                    new TenantContextHolder.TenantContext(tenantA.id(), tenantA.key()));
+            var tenantAAuthentication =
+                    externalIdpJwtAuthenticationConverter.convert(sameJwtWithAdminClaim);
+            assertThat(tenantAAuthentication.getAuthorities())
+                    .extracting("authority")
+                    .contains("users:manage");
+
+            TenantContextHolder.set(
+                    new TenantContextHolder.TenantContext(tenantB.id(), tenantB.key()));
+            var tenantBAuthentication =
+                    externalIdpJwtAuthenticationConverter.convert(sameJwtWithAdminClaim);
+            assertThat(tenantBAuthentication.getAuthorities())
+                    .extracting("authority")
+                    .doesNotContain("users:manage")
+                    .contains("auth:self");
+            assertThat(tenantBAuthentication.getName()).isEqualTo(userId.toString());
         } finally {
             TenantContextHolder.clear();
         }
@@ -284,6 +386,23 @@ class ExternalIdpAuthenticationIntegrationTests extends PostgresRedisTestSupport
                 "SELECT id FROM javara_tenants WHERE tenant_key = 'default'",
                 UUID.class);
     }
+
+    private TestTenant createTenant(String prefix) {
+        String tenantKey = prefix + "-" + UUID.randomUUID().toString().substring(0, 8);
+        UUID tenantId = jdbcTemplate.queryForObject(
+                """
+                INSERT INTO javara_tenants (tenant_key, display_name)
+                VALUES (?, ?)
+                RETURNING id
+                """,
+                UUID.class,
+                tenantKey,
+                prefix);
+        tenantIdsToCleanUp.add(tenantId);
+        return new TestTenant(tenantId, tenantKey);
+    }
+
+    private record TestTenant(UUID id, String key) {}
 
     private void insertInvitation(
             UUID tenantId, String email, String rawToken, String issuer, Instant expiresAt) {

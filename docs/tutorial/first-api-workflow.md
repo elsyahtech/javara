@@ -1,112 +1,299 @@
-# Tutorial: Complete a First API Workflow
+# Tutorial: From a clean clone to your first authenticated request
 
-This tutorial uses `curl` to connect a client to a local JAVARA server. It
-uses the default `BEARER` token transport.
+This tutorial takes a local JAVARA instance from a fresh clone through setup,
+startup, administrator login, user creation, and a protected API request. It
+uses the built-in authentication API in `SINGLE` mode with Bearer tokens and
+Docker-managed PostgreSQL and Redis. It is for local development, not
+production. Use local-only passwords in the examples; do not paste production
+credentials or tokens into shell commands, history, or shared terminal logs.
 
-## 1. Start JAVARA
+For an existing PostgreSQL/Redis installation, follow
+[Getting started: connect to existing services](../guide/getting-started.md#option-b-connect-to-services-you-already-have).
+For an External IdP deployment, use the
+[External IdP integration guide](../guide/external-idp-integration.md).
+For a multi-organization installation, follow the
+[first shared tenant tutorial](first-tenant-workflow.md) instead; this
+tutorial uses `SINGLE` mode.
 
-From the repository root:
+## Workflow at a glance
+
+```mermaid
+flowchart TD
+    A[Clone JAVARA] --> B[make install]
+    B --> C[Provide SMTP 
+    credentials]
+    C --> D[make run]
+    D --> E[Sign in as ADMIN]
+    E --> F[Create a USER]
+    F --> G[Sign in 
+    as USER and 
+    check permissions]
+    G --> H[Log out 
+    and confirm 
+    token revocation]
+    F -. optional .-> I[Public registration 
+    and email 
+    verification]
+```
+
+## 1. Check prerequisites and clone JAVARA
+
+You need Git, `make`, JDK 25, and Docker with Docker Compose. See
+[Getting Started: requirements](../guide/getting-started.md#requirements) for
+platform-specific setup. `make install` can offer to install missing
+prerequisites on supported systems. Docker must be running so the installer can
+start local PostgreSQL and Redis containers.
+
+```bash
+git clone https://github.com/elsyahtech/javara.git
+cd javara
+```
+
+## 2. Install local services and create the configuration
 
 ```bash
 make install
+```
+
+Choose these options:
+
+- **Organization mode:** Choose `SINGLE` if JAVARA runs a single organization, or `SHARED` only when running multiple organizations. See the [Shared-mode tenant onboarding guide](../guide/shared-tenant-onboarding.md).
+- **Token transport:** Choose `BEARER` for bearer-token authentication, or `COOKIE` for cookie-based sessions. See the [JWT and sessions guide](../guide/jwt-and-sessions.md) for both flows.
+- **Service-to-service authentication:** Choose `N` when clients sign in and call the API directly. Choose `Y` only if another service authenticates directly via OAuth client credentials. See the [service-to-service authentication guide](../guide/service-authentication.md).
+- **Initial administrator:** Enter an accessible email address and a strong local password to sign in as `ADMIN`. See the [initial administrator guide](../guide/initial-admin.md) for bootstrap details.
+- **SMTP:** Enter the host and port of your email service. Add its username
+  and password to `config/application.yml` in the next step.
+- **After installation:** JAVARA starts PostgreSQL and Redis, writes `config/application.yml`, and generates JWT signing keys—without starting the API. Keep the ignored config file private. See [Getting Started: local services](../guide/getting-started.md#option-a-let-javara-create-local-services), and the [Runtime modules guide](../guide/runtime-modules.md) for module options.
+
+## 3. Supply SMTP credentials and start JAVARA
+
+`make install` creates SMTP credential placeholders in
+`config/application.yml`. In its existing `spring.mail` section, replace the
+`username` and `password` values:
+
+```yaml
+username: "your-smtp-username"
+password: "your-smtp-password"
+```
+
+For Gmail, use an App Password, not the account password. These credentials
+are stored as plain text; restrict file access with
+`chmod 600 config/application.yml` and do not commit or share the file. See the
+[email guide](../guide/email-and-verification.md#smtp-and-verification-settings)
+for details.
+
+Start the API:
+
+```bash
 make run
 ```
 
-In another terminal, confirm the server responds:
+Keep this terminal open while the API runs. Start a second terminal for the
+`curl` examples. The first startup applies Flyway migrations and creates the
+bootstrap administrator. If startup reports missing SMTP credentials, check
+the `spring.mail.username` and `spring.mail.password` values in the config.
+
+## 4. Confirm the API is running
 
 ```bash
-curl http://localhost:8080/
+curl -i http://localhost:8080/
 ```
 
-## 2. Register a USER
+Expect `200 OK` and a response containing `"welcome":"Welcome"`. This confirms
+the server is responding; the protected API checks below confirm
+authentication and authorization are working too.
 
-Registration is public and creates a `USER`, not an ADMIN:
+## 5. Sign in as the bootstrap administrator
 
-```bash
-curl -i -X POST http://localhost:8080/api/v1/auth/register \
-  -H "Content-Type: application/json" \
-  -d '{"email":"sam@example.com","password":"local-demo-123"}'
-```
-
-The response is a generic `202 Accepted` and does not reveal whether the email
-was already registered. For a new address, follow the verification instructions
-sent by email before signing in. No demo user is inserted by database
-migrations.
-
-## 3. Sign in
+Use the email and password entered during installation:
 
 ```bash
 curl -i -X POST http://localhost:8080/api/v1/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"email":"sam@example.com","password":"local-demo-123"}'
+  -d '{"email":"<ADMIN_EMAIL>","password":"<ADMIN_PASSWORD>"}'
 ```
 
-The response contains `data.accessToken`, `data.refreshToken`, and the user
-profile. Copy the user ID and token values from the response and set them in
-your terminal:
+Replace both placeholders before running the command. A successful response
+has `200 OK` and includes `data.accessToken`, `data.refreshToken`, and
+`data.user`. The bootstrap administrator is already verified and can sign in
+without using the email-verification flow.
+
+Store the access token in the current client terminal without adding it to
+shell history:
 
 ```bash
-USER_ID="<copy-data.user.id-from-login>"
-ACCESS_TOKEN="<copy-data.accessToken-from-login>"
-REFRESH_TOKEN="<copy-data.refreshToken-from-login>"
+printf 'Paste data.accessToken: '
+read -r -s ADMIN_TOKEN
+printf '\n'
 ```
 
-These placeholders are examples. Replace them with values from your local
-responses.
+Record the administrator's `data.user.id` from the login response:
 
-## 4. Call a protected endpoint
+```bash
+ADMIN_ID="<copy-data.user.id-from-admin-login>"
+```
 
-A USER can read their own ID-based resource:
+The administrator can also inspect their active sessions:
+
+```bash
+curl -i http://localhost:8080/api/v1/auth/sessions \
+  -H "Authorization: Bearer $ADMIN_TOKEN"
+```
+
+Expect `200 OK` and an entry for the current session.
+
+Confirm that the administrator can list users:
+
+```bash
+curl -i http://localhost:8080/api/v1/users \
+  -H "Authorization: Bearer $ADMIN_TOKEN"
+```
+
+Expect `200 OK` with a paginated list. On a fresh database, it includes the
+bootstrap administrator.
+
+## 6. Create and sign in as a USER
+
+Create a local demonstration account with the administrator token. Replace the
+email and password with values appropriate for your local test:
+
+```bash
+curl -i -X POST http://localhost:8080/api/v1/users \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"email":"demo-user@example.com","password":"Local-Demo-Only-9x!"}'
+```
+
+Expect `201 Created`. A user created by an administrator is verified and can
+sign in immediately; public self-registration follows a separate email
+verification flow. Copy the new account's `data.id` for the next request.
+
+```bash
+curl -i -X POST http://localhost:8080/api/v1/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"demo-user@example.com","password":"Local-Demo-Only-9x!"}'
+```
+
+Expect `200 OK`. Store the returned `data.accessToken` and
+`data.refreshToken` in the same way as the administrator token:
+
+```bash
+printf 'Paste USER data.accessToken: '
+read -r -s USER_TOKEN
+printf '\nPaste USER data.refreshToken: '
+read -r -s USER_REFRESH_TOKEN
+printf '\n'
+```
+
+Set `USER_ID` to the new account's `data.id`:
+
+```bash
+USER_ID="<copy-data.id-from-create-response>"
+```
+
+The USER can read their own profile:
 
 ```bash
 curl -i "http://localhost:8080/api/v1/users/$USER_ID" \
-  -H "Authorization: Bearer $ACCESS_TOKEN"
+  -H "Authorization: Bearer $USER_TOKEN"
 ```
 
-The response should contain the user ID and email. A USER cannot list all
-accounts; those routes are reserved for ADMIN.
+Expect `200 OK`. A baseline USER cannot list all users or read another user's
+profile; those requests return `403 Access is denied`. The administrator can
+read those accounts with the required permissions.
 
-## 5. Refresh the session
-
-With the default refresh-token rotation setting, refresh returns a new access
-token and a new refresh token:
+For example, listing users as the USER is denied:
 
 ```bash
-curl -i -X POST http://localhost:8080/api/v1/auth/refresh \
-  -H "Content-Type: application/json" \
-  -d "{\"refreshToken\":\"$REFRESH_TOKEN\"}"
+curl -i http://localhost:8080/api/v1/users \
+  -H "Authorization: Bearer $USER_TOKEN"
 ```
 
-Always replace `ACCESS_TOKEN` with the returned `data.accessToken`. When
-rotation is enabled, also replace `REFRESH_TOKEN` with the returned
-`data.refreshToken` and discard the old refresh token. If rotation is disabled
-in `make security-setup`, the refresh token remains unchanged; only the access
-token needs replacing.
+Reading the administrator's profile as the USER is also denied:
 
-## 6. Log out
+```bash
+curl -i "http://localhost:8080/api/v1/users/$ADMIN_ID" \
+  -H "Authorization: Bearer $USER_TOKEN"
+```
 
-Logout needs only the current refresh token. The access token can be expired:
+## 7. Log out and confirm session revocation
+
+Logout using the USER's refresh token:
 
 ```bash
 curl -i -X POST http://localhost:8080/api/v1/auth/logout \
   -H "Content-Type: application/json" \
-  -d "{\"refreshToken\":\"$REFRESH_TOKEN\"}"
+  -d "{\"refreshToken\":\"$USER_REFRESH_TOKEN\"}"
 ```
 
-This revokes the refresh token. An already-issued access token remains valid
-until its short expiry. If the account password changes, active refresh
-tokens are revoked as well.
+Expect `200 OK`. A subsequent request using that session's access token
+returns `401 Authentication is required`:
 
-## Common outcomes
+```bash
+curl -i "http://localhost:8080/api/v1/users/$USER_ID" \
+  -H "Authorization: Bearer $USER_TOKEN"
+```
 
-- `400`: invalid email or password format.
-- `401`: invalid credentials, token, or missing authentication.
-- `403`: the account is signed in but lacks permission.
-- `404`: the user ID does not exist or is not visible.
-- `409`: the email is already in use.
-- `429`: the endpoint rate limit was reached; wait for `Retry-After`.
-- `503`: Redis, which stores rate-limit counters, is unavailable.
+## 8. Optional: exercise public registration and verification
 
-For a browser application, prefer the
-[cookie authentication tutorial](browser-cookie-authentication.md) rather
-than storing bearer tokens in browser storage.
+This path needs an email address whose inbox you can access and working SMTP
+credentials in the running API environment. Replace the sample address with
+a separate real inbox, not the bootstrap administrator's address:
+
+```bash
+curl -i -X POST http://localhost:8080/api/v1/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{"email":"your-inbox@example.com","password":"Local-Demo-Only-9x!"}'
+```
+
+Expect `202 Accepted`. The response is intentionally generic. Before verifying
+the address, try logging in:
+
+```bash
+curl -i -X POST http://localhost:8080/api/v1/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"your-inbox@example.com","password":"Local-Demo-Only-9x!"}'
+```
+
+Expect the generic `401 Invalid email or password` response. Then:
+
+1. For a new eligible address, find the message in the inbox. Opening its
+   link displays a confirmation form; submitting the form verifies the
+   single-use token and returns `200 Email verified successfully`.
+2. Repeat the login request above; expect `200 OK`.
+
+Registering an already-used address still returns the same generic
+`202 Accepted`; the mailbox receives the appropriate account-status notice
+when the notification cooldown allows it.
+
+For duplicate-address notices, resend cooldowns, and token-handling details,
+see the [Email delivery and verification guide](../guide/email-and-verification.md).
+
+## Understanding common responses
+
+- `401 Authentication is required`: the endpoint requires an accepted token,
+  but none was supplied or the session has been revoked.
+- `401 Invalid email or password`: the login credentials are invalid or the
+  account has not completed required email verification.
+- `403 Access is denied`: the caller is authenticated but lacks permission.
+- `404 Not Found`: the requested route is not enabled, or the requested
+  resource is not visible. For example, disabling `auth-api` removes its login
+  and registration routes.
+- `429 Too Many Requests`: an enabled rate limit was reached; check
+  `Retry-After`.
+- `503 Service Unavailable`: a required rate-limit service is unavailable.
+
+For browser clients, prefer the
+[cookie authentication tutorial](browser-cookie-authentication.md). For
+bootstrap-password cleanup and account lifecycle guidance, see the
+[initial administrator guide](../guide/initial-admin.md).
+
+When finished, stop the API with `Ctrl+C` in its terminal. To stop the local
+database services while keeping their data, run:
+
+```bash
+make db-down
+```
+
+Do not run `make db-reset` unless you intend to permanently delete the local
+database data.

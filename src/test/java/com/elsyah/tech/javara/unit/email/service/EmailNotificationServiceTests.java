@@ -42,6 +42,54 @@ class EmailNotificationServiceTests {
     }
 
     @Test
+    void publishesSpecificButSafeNoticeForAnExistingRegistrationAddress() {
+        ApplicationEventPublisher publisher = mock(ApplicationEventPublisher.class);
+        EmailNotificationService service = service(true, publisher);
+
+        service.registrationAlreadyExists("person@example.com");
+
+        ArgumentCaptor<EmailMessageEvent> eventCaptor =
+                ArgumentCaptor.forClass(EmailMessageEvent.class);
+        verify(publisher).publishEvent(eventCaptor.capture());
+        EmailMessageEvent event = eventCaptor.getValue();
+        org.junit.jupiter.api.Assertions.assertEquals(
+                EmailEventType.REGISTRATION_ALREADY_EXISTS, event.type());
+        org.junit.jupiter.api.Assertions.assertEquals("person@example.com", event.recipient());
+        org.junit.jupiter.api.Assertions.assertEquals(
+                "Registration request for Test Suite App", event.subject());
+        org.junit.jupiter.api.Assertions.assertTrue(event.body().contains(
+                "an account is already registered here"));
+        org.junit.jupiter.api.Assertions.assertTrue(event.body().contains(
+                "No new account was created"));
+        org.junit.jupiter.api.Assertions.assertTrue(event.body().contains(
+                "sign in or use the password recovery option"));
+        org.junit.jupiter.api.Assertions.assertTrue(event.body().contains(
+                "you can ignore this message"));
+        org.junit.jupiter.api.Assertions.assertFalse(event.body().contains("password123"));
+        org.junit.jupiter.api.Assertions.assertFalse(event.body().contains("token="));
+    }
+
+    @Test
+    void publishesVerificationStateNoticeWithoutInvalidatingAnOutstandingLink() {
+        ApplicationEventPublisher publisher = mock(ApplicationEventPublisher.class);
+        EmailNotificationService service = service(true, publisher);
+
+        service.registrationPendingVerification("person@example.com");
+
+        ArgumentCaptor<EmailMessageEvent> eventCaptor =
+                ArgumentCaptor.forClass(EmailMessageEvent.class);
+        verify(publisher).publishEvent(eventCaptor.capture());
+        EmailMessageEvent event = eventCaptor.getValue();
+        org.junit.jupiter.api.Assertions.assertEquals(
+                EmailEventType.REGISTRATION_PENDING_VERIFICATION, event.type());
+        org.junit.jupiter.api.Assertions.assertTrue(event.body().contains(
+                "already waiting for email verification"));
+        org.junit.jupiter.api.Assertions.assertTrue(event.body().contains(
+                "Use the most recent registration verification email"));
+        org.junit.jupiter.api.Assertions.assertFalse(event.body().contains("token="));
+    }
+
+    @Test
     void publishesSecurityNoticeForEachNewSession() {
         ApplicationEventPublisher publisher = mock(ApplicationEventPublisher.class);
         EmailNotificationService service = service(true, publisher);

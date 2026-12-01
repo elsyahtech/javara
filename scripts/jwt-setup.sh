@@ -138,6 +138,25 @@ if [[ -f "$JWT_CONFIG" ]]; then
     fi
 fi
 
+internal_hmac_key=
+if [[ -f "$JWT_CONFIG" ]]; then
+    internal_hmac_key="$(sed -n \
+        "s/^[[:space:]]*internal-hmac-key:[[:space:]]*'\([^']*\)'.*/\1/p" \
+        "$JWT_CONFIG" | tail -n 1)"
+fi
+if [[ -z "$internal_hmac_key" ]]; then
+    internal_hmac_key="$(sed -n \
+        "s/^[[:space:]]*internal-hmac-key:[[:space:]]*'\([^']*\)'.*/\1/p" \
+        "$APPLICATION_CONFIG" | tail -n 1)"
+fi
+if [[ -z "$internal_hmac_key" ]]; then
+    command -v openssl >/dev/null 2>&1 || {
+        printf '%s\n' "OpenSSL is required to generate the internal HMAC key." >&2
+        exit 1
+    }
+    internal_hmac_key="$(openssl rand -base64 32 | tr -d '\n')"
+fi
+
 ensure_runtime_config_imports "$APPLICATION_CONFIG" optional:file:./config/jwt.yml
 temp_file="$(mktemp config/jwt.yml.XXXXXX)"
 cat > "$temp_file" <<EOF
@@ -145,6 +164,7 @@ app:
   security:
     jwt:
       signing-key: ''
+      internal-hmac-key: $(yaml_quote "$internal_hmac_key")
       issuer: $(yaml_quote "$issuer")
       audience: $(yaml_quote "$audience")
       active-key-id: $(yaml_quote "$key_id")

@@ -6,7 +6,7 @@
 |---|---|
 | Standard | OWASP Application Security Verification Standard (ASVS) v5.0.0 |
 | Requested target | Level 3 |
-| Assessment status | In progress; 4 requirements `Fail`, 17 `Pending`, 324 `Not assessed`, none `Pass`; see [assessment record](assessment/README.md) |
+| Assessment status | In progress; 4 requirements `Fail`, 17 `Pending`, 324 `Not assessed`, none `Pass`; see [assessment record](assessment/README.md) and [evidence ledger](assessment/evidence-ledger.md) |
 | Assessor and assessment date | To be completed |
 | Intended use | Reusable JAVARA baseline for banking, finance/fintech, energy, and startup solutions |
 | Product objective | Modular, configurable, secure foundation for multi-company solutions; not yet assessed |
@@ -44,15 +44,18 @@ remediation in commit `b009b8a` and local verification, the current disposition
 is 4 `Fail`, 17 `Pending` retest/evidence, and 324 `Not assessed`. No
 requirement is currently marked `Pass` or excluded. See the
 [authentication and session management
-review](assessment/authentication-session-review.md) for scope, evidence, and
-remaining gaps.
+review](assessment/authentication-session-review.md) for historical findings
+and current dispositions, and the
+[evidence ledger](assessment/evidence-ledger.md) for recorded automated and
+manual evidence, build references, and environment limitations.
 
 ## How to use this matrix
 
 For each requirement, the assessor should:
 
 1. Confirm applicability to the agreed application and deployment scope.
-2. Record a result only after verification, with reproducible evidence.
+2. Record a result only after verification, with reproducible evidence and a
+   ledger ID tied to the exact source/build SHA and environment.
 3. Give a reason and compensating-control details for every non-applicable
    requirement or exception.
 4. Record the finding, remediation owner, and retest result for failures.

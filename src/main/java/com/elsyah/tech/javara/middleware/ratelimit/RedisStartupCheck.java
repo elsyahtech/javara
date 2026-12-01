@@ -96,6 +96,7 @@ public class RedisStartupCheck implements SmartInitializingSingleton {
     private boolean isAnyRateLimitEnabled() {
         return loginProperties.enabled()
                 || registerProperties.enabled()
+                || registerProperties.notificationEnabled()
                 || refreshProperties.enabled()
                 || sessionReauthProperties.enabled();
     }

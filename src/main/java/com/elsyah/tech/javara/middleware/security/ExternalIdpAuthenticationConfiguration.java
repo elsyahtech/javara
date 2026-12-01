@@ -16,6 +16,8 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import org.springframework.security.web.SecurityFilterChain;
 
 import com.elsyah.tech.javara.middleware.tenancy.TenantContextFilter;
+import com.elsyah.tech.javara.middleware.tenancy.TenancyMode;
+import com.elsyah.tech.javara.middleware.tenancy.TenancyProperties;
 import com.elsyah.tech.javara.service.user.ExternalIdentityService;
 import com.elsyah.tech.javara.service.user.UserRoleService;
 
@@ -38,10 +40,32 @@ public class ExternalIdpAuthenticationConfiguration {
     @Primary
     public ExternalIdpJwtAuthenticationConverter externalIdpJwtAuthenticationConverter(
             ExternalIdpProperties properties,
+            TenancyProperties tenancyProperties,
+            JwtProperties jwtProperties,
             ExternalIdentityService externalIdentityService,
             UserRoleService userRoleService) {
+        validateAuthorizationModes(properties, tenancyProperties, jwtProperties);
         return new ExternalIdpJwtAuthenticationConverter(
                 properties, externalIdentityService, userRoleService);
+    }
+
+    static void validateAuthorizationModes(
+            ExternalIdpProperties properties,
+            TenancyProperties tenancyProperties,
+            JwtProperties jwtProperties) {
+        if (jwtProperties.transport() != TokenTransport.BEARER) {
+            throw new IllegalStateException(
+                    "External IdP authentication requires app.security.jwt.transport=BEARER; "
+                            + "COOKIE transport does not accept external user Bearer tokens.");
+        }
+        if (tenancyProperties.mode() == TenancyMode.SHARED
+                && properties.providers().stream().anyMatch(provider ->
+                        provider.authorizationMode()
+                                == ExternalIdpProperties.AuthorizationMode.CLAIMS)) {
+            throw new IllegalStateException(
+                    "External IdP CLAIMS authorization is not supported in SHARED tenancy; "
+                            + "use JAVARA_ROLES so authorities are resolved for the active tenant.");
+        }
     }
 
     @Bean

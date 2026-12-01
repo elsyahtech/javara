@@ -196,6 +196,7 @@ configure_auth_bootstrap() {
         exit 1
     }
     jwt_key_id="$(openssl rand -hex 16)"
+    internal_hmac_key="$(openssl rand -base64 32 | tr -d '\n')"
     generate_jwt_key_pair
 }
 
@@ -538,6 +539,7 @@ app:
     jwt:
       issuer: http://localhost:8080
       audience: javara-api
+      internal-hmac-key: $(yaml_quote "$internal_hmac_key")
       active-key-id: $(yaml_quote "$jwt_key_id")
       private-key-location: file:./config/security/jwt-private.pem
       public-key-location: file:./config/security/jwt-public.pem
@@ -564,6 +566,10 @@ app:
         max-requests: 5
         window: 1h
         key-prefix: javara:local:register
+        notification-enabled: true
+        notification-max-requests: 1
+        notification-window: 15m
+        notification-key-prefix: javara:local:register:email-notification
       refresh:
         enabled: true
         max-requests: 30

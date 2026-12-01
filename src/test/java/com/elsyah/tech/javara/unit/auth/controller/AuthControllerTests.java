@@ -43,6 +43,7 @@ import com.elsyah.tech.javara.request.user.UserRequest;
 import com.elsyah.tech.javara.response.common.ApiResponse;
 import com.elsyah.tech.javara.response.auth.AuthTokenResponse;
 import com.elsyah.tech.javara.response.auth.MfaChallengeResponse;
+import com.elsyah.tech.javara.response.auth.PublicRegistrationResponse;
 import com.elsyah.tech.javara.entity.auth.MfaMethod;
 import com.elsyah.tech.javara.response.user.UserResponse;
 import com.elsyah.tech.javara.service.auth.AuthService;
@@ -165,9 +166,7 @@ class AuthControllerTests {
         assertEquals(HttpStatus.ACCEPTED, response.getStatusCode());
         assertNotNull(response.getBody());
         assertNull(response.getBody().getData());
-        assertEquals(
-                "If an account can be created with this email, verification instructions will be sent.",
-                response.getBody().getMessage());
+        assertEquals(PublicRegistrationResponse.MESSAGE, response.getBody().getMessage());
         verify(userService).registerUser(new UserRequest("new@example.com", "password123", null));
     }
 
@@ -187,9 +186,7 @@ class AuthControllerTests {
         assertEquals(HttpStatus.ACCEPTED, response.getStatusCode());
         assertNotNull(response.getBody());
         assertNull(response.getBody().getData());
-        assertEquals(
-                "If an account can be created with this email, verification instructions will be sent.",
-                response.getBody().getMessage());
+        assertEquals(PublicRegistrationResponse.MESSAGE, response.getBody().getMessage());
     }
 
     // Verifies that invalid login payloads are rejected before authentication is attempted.

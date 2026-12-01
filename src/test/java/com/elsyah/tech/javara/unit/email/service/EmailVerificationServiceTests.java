@@ -31,6 +31,8 @@ import com.elsyah.tech.javara.entity.user.UserEntity;
 import com.elsyah.tech.javara.middleware.config.ApplicationBrandingProperties;
 import com.elsyah.tech.javara.middleware.config.ApplicationIdentityProperties;
 import com.elsyah.tech.javara.middleware.email.EmailSettings;
+import com.elsyah.tech.javara.middleware.ratelimit.RateLimitUnavailableException;
+import com.elsyah.tech.javara.middleware.ratelimit.RegistrationEmailNotificationLimiter;
 import com.elsyah.tech.javara.repository.auth.EmailVerificationTokenRepository;
 import com.elsyah.tech.javara.repository.user.UserRepository;
 import com.elsyah.tech.javara.service.auth.SessionRevocationService;
@@ -107,10 +109,151 @@ class EmailVerificationServiceTests {
         verify(userRepository, never()).findByIdForUpdate(org.mockito.ArgumentMatchers.any());
     }
 
+    @Test
+    void throttlesRegistrationVerificationResendsPerEmailAddress() {
+        EmailVerificationTokenRepository tokenRepository =
+                mock(EmailVerificationTokenRepository.class);
+        UserRepository userRepository = mock(UserRepository.class);
+        UserEntity user = user();
+        user.setEmailVerified(false);
+        when(userRepository.findByEmailForUpdate(user.getEmail(), null))
+                .thenReturn(Optional.of(user));
+        RegistrationEmailNotificationLimiter limiter =
+                mock(RegistrationEmailNotificationLimiter.class);
+        when(limiter.tryAcquire(user.getEmail())).thenReturn(false);
+        EmailVerificationService service = service(
+                tokenRepository,
+                userRepository,
+                notifications(mock(ApplicationEventPublisher.class)),
+                limiter);
+
+        assertEquals(
+                EmailVerificationService.RegistrationResendOutcome.THROTTLED,
+                service.resendRegistrationToken(user.getEmail()));
+
+        verify(limiter).tryAcquire(user.getEmail());
+        verify(tokenRepository, never()).deleteByUserIdAndPurpose(
+                user.getId(), EmailVerificationPurpose.REGISTRATION);
+        verify(tokenRepository, never()).save(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void throttlesRegistrationVerificationResendWhenLimiterIsUnavailable() {
+        EmailVerificationTokenRepository tokenRepository =
+                mock(EmailVerificationTokenRepository.class);
+        UserRepository userRepository = mock(UserRepository.class);
+        UserEntity user = user();
+        user.setEmailVerified(false);
+        when(userRepository.findByEmailForUpdate(user.getEmail(), null))
+                .thenReturn(Optional.of(user));
+        RegistrationEmailNotificationLimiter limiter =
+                mock(RegistrationEmailNotificationLimiter.class);
+        when(limiter.tryAcquire(user.getEmail())).thenThrow(
+                new RateLimitUnavailableException(new IllegalStateException("Redis unavailable")));
+        EmailVerificationService service = service(
+                tokenRepository,
+                userRepository,
+                notifications(mock(ApplicationEventPublisher.class)),
+                limiter);
+
+        assertEquals(
+                EmailVerificationService.RegistrationResendOutcome.THROTTLED,
+                service.resendRegistrationToken(user.getEmail()));
+
+        verify(tokenRepository, never()).deleteByUserIdAndPurpose(
+                user.getId(), EmailVerificationPurpose.REGISTRATION);
+        verify(tokenRepository, never()).save(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void notifiesPendingRegistrantWithoutRotatingAnOutstandingVerificationToken() {
+        UserRepository userRepository = mock(UserRepository.class);
+        EmailNotificationService notifications = mock(EmailNotificationService.class);
+        when(notifications.isEnabled()).thenReturn(true);
+        UserEntity user = user();
+        user.setEmailVerified(false);
+        when(userRepository.findByEmailForUpdate(user.getEmail(), null))
+                .thenReturn(Optional.of(user));
+        RegistrationEmailNotificationLimiter limiter =
+                mock(RegistrationEmailNotificationLimiter.class);
+        when(limiter.tryAcquire(user.getEmail())).thenReturn(true);
+        EmailVerificationService service = service(
+                mock(EmailVerificationTokenRepository.class),
+                userRepository,
+                notifications,
+                limiter);
+
+        service.notifyDuplicateRegistration(user.getEmail());
+
+        verify(limiter).tryAcquire(user.getEmail());
+        verify(notifications).registrationPendingVerification(user.getEmail());
+        verify(notifications, never()).registrationAlreadyExists(user.getEmail());
+    }
+
+    @Test
+    void notifiesVerifiedAccountOwnerThatRegistrationAlreadyExists() {
+        UserRepository userRepository = mock(UserRepository.class);
+        EmailNotificationService notifications = mock(EmailNotificationService.class);
+        when(notifications.isEnabled()).thenReturn(true);
+        UserEntity user = user();
+        when(userRepository.findByEmailForUpdate(user.getEmail(), null))
+                .thenReturn(Optional.of(user));
+        RegistrationEmailNotificationLimiter limiter =
+                mock(RegistrationEmailNotificationLimiter.class);
+        when(limiter.tryAcquire(user.getEmail())).thenReturn(true);
+        EmailVerificationService service = service(
+                mock(EmailVerificationTokenRepository.class),
+                userRepository,
+                notifications,
+                limiter);
+
+        service.notifyDuplicateRegistration(user.getEmail());
+
+        verify(limiter).tryAcquire(user.getEmail());
+        verify(notifications).registrationAlreadyExists(user.getEmail());
+        verify(notifications, never()).registrationPendingVerification(user.getEmail());
+    }
+
+    @Test
+    void suppressesDuplicateRegistrationNoticeWhenLimiterIsUnavailable() {
+        UserRepository userRepository = mock(UserRepository.class);
+        EmailNotificationService notifications = mock(EmailNotificationService.class);
+        when(notifications.isEnabled()).thenReturn(true);
+        UserEntity user = user();
+        when(userRepository.findByEmailForUpdate(user.getEmail(), null))
+                .thenReturn(Optional.of(user));
+        RegistrationEmailNotificationLimiter limiter =
+                mock(RegistrationEmailNotificationLimiter.class);
+        when(limiter.tryAcquire(user.getEmail())).thenThrow(
+                new RateLimitUnavailableException(new IllegalStateException("Redis unavailable")));
+        EmailVerificationService service = service(
+                mock(EmailVerificationTokenRepository.class),
+                userRepository,
+                notifications,
+                limiter);
+
+        service.notifyDuplicateRegistration(user.getEmail());
+
+        verify(notifications, never()).registrationAlreadyExists(user.getEmail());
+        verify(notifications, never()).registrationPendingVerification(user.getEmail());
+    }
+
     private static EmailVerificationService service(
             EmailVerificationTokenRepository tokenRepository,
             UserRepository userRepository,
             EmailNotificationService notifications) {
+        return service(
+                tokenRepository,
+                userRepository,
+                notifications,
+                RegistrationEmailNotificationLimiter.unlimited());
+    }
+
+    private static EmailVerificationService service(
+            EmailVerificationTokenRepository tokenRepository,
+            UserRepository userRepository,
+            EmailNotificationService notifications,
+            RegistrationEmailNotificationLimiter limiter) {
         return new EmailVerificationService(
                 tokenRepository,
                 userRepository,
@@ -118,7 +261,8 @@ class EmailVerificationServiceTests {
                 notifications,
                 settings(),
                 mock(com.elsyah.tech.javara.middleware.tenancy.TenantScopeService.class),
-                Clock.fixed(NOW, ZoneOffset.UTC));
+                Clock.fixed(NOW, ZoneOffset.UTC),
+                limiter);
     }
 
     private static EmailSettings settings() {

@@ -102,7 +102,7 @@ service-to-service authentication must be disabled because service-client
 credentials are not tenant-scoped. The setup prompts to disable it when
 needed. For an external IdP deployment, the wizard does not yet collect issuer,
 JWKS, or audience values; configure those manually as described in
-[External IdP configuration](configuration.md#runtime-modules). In that mode,
+[External IdP integration guide](external-idp-integration.md). In that mode,
 set `identity-management: true`, `auth-api: false`,
 `resource-server: true`, and `service-auth: false`. For SHARED onboarding,
 use an `INVITATION`-mode provider and the external alternative in the
@@ -148,7 +148,7 @@ runtime settings. When HTTPS terminates at a reverse proxy, application TLS
 can remain disabled. If JAVARA is behind that proxy, run `make server-setup`
 to opt in to forwarded-header handling; direct mode remains the secure
 default. Proxy mode does not validate the proxy's identity, so follow the
-[proxy network requirements](configuration.md#reverse-proxies-and-client-ips).
+[proxy network requirements](network-security.md#reverse-proxies-and-client-ips).
 
 `make setup` only writes local runtime configuration; it does not reset the
 database or apply migrations. Flyway creates the schema when `make run` starts
@@ -161,7 +161,7 @@ For a CRUD service that should validate compatible JAVARA tokens but not expose
 JAVARA's user sign-in, choose `auth-api: no`, `resource-server: yes`,
 `service-auth: no`, and `rate-limiting: no`. Choose `resource-server: no` only
 when the service should not validate JWTs at all. See the [runtime modules
-section](configuration.md#runtime-modules) for exact behavior and dependency
+section](runtime-modules.md#runtime-modules) for exact behavior and dependency
 rules.
 
 Configure authentication security separately when ready:
@@ -210,7 +210,8 @@ make test
 Integration tests use temporary PostgreSQL 16 and Redis 7 Testcontainers by
 default and need Docker to be running. They do not use the application's local
 database. Dedicated test services can be configured with the `JAVARA_TEST_*`
-environment variables described in the root [README](../../README.md#testing).
+environment variables described in
+[Development and testing](development-and-testing.md).
 Never point tests at a database containing data you need.
 
 ## Useful commands
@@ -332,5 +333,5 @@ their own scheduler.
 
 If startup fails, check the message first. A missing signing key or stale local
 configuration can usually be fixed by reviewing `config/application.yml` or
-running `make setup` again. See the [README troubleshooting section](../../README.md#troubleshooting)
+running `make setup` again. See the [Troubleshooting guide](troubleshooting.md)
 for database and migration problems.

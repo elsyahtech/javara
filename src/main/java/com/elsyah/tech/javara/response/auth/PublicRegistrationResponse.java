@@ -15,7 +15,9 @@ import com.elsyah.tech.javara.response.common.ApiResponse;
  */
 public final class PublicRegistrationResponse {
     public static final String MESSAGE =
-            "If an account can be created with this email, verification instructions will be sent.";
+            "If this email address can be used to create an account, verification instructions "
+                    + "will be sent. If you already have an account, sign in or use password "
+                    + "recovery. Check your spam folder if no email arrives.";
 
     private PublicRegistrationResponse() {}
 

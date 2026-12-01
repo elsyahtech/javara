@@ -18,6 +18,7 @@ Auditor approval and a documented rationale.
 - [Assessment scope and source baseline](scope.md)
 - [Preliminary repository evidence inventory](repository-inventory.md)
 - [Authentication and session management review](authentication-session-review.md)
+- [ASVS evidence ledger](evidence-ledger.md)
 - [Shared multi-tenant security decision](tenant-model.md)
 - [Evidence preparation checklist](preparation-checklist.md)
 - [ASVS v5.0.0 Level 3 checklist](../asvs-matrix.md)
@@ -28,6 +29,12 @@ Auditor approval and a documented rationale.
 - Current remediation evidence: commit `b009b8a`, including local manual
   authentication/email tests recorded in the
   [V6/V7 review](authentication-session-review.md).
+- Current repository HEAD when the ledger was prepared:
+  `f79aba1e9acbd7a9ba6314c623fd9a9bf1df79dd`. The worktree is dirty; this is
+  not a new clean assessment baseline.
+- Run-level automated and manual evidence, including known SHA and
+  environment limitations, is tracked separately in the
+  [evidence ledger](evidence-ledger.md).
 - Target: reusable JAVARA baseline for multiple companies and customer
   solutions.
 - Selected target: shared multi-tenant.

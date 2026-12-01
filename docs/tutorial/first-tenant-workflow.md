@@ -1,0 +1,132 @@
+# Tutorial: Create your first shared tenant
+
+Create a tenant, accept its invitation, and make a tenant-scoped API request.
+This tutorial uses the built-in authentication API and Bearer tokens.
+
+This is a separate setup path from the
+[first API tutorial](first-api-workflow.md), which uses `SINGLE` mode. Choose
+`SHARED` before the database's first startup. Do not switch an existing
+`SINGLE` database to `SHARED`; see the
+[shared-mode onboarding guide](../guide/shared-tenant-onboarding.md).
+
+## 1. Install JAVARA in shared mode
+
+Clone JAVARA and run the local installer:
+
+```bash
+git clone https://github.com/elsyahtech/javara.git
+cd javara
+make install
+```
+
+Choose these options when prompted:
+
+- **Organization mode:** choose `shared`.
+- **Service-to-service authentication:** choose `N`. Shared mode requires
+  this feature to be disabled.
+- **Token transport:** choose `bearer` for the API requests below.
+- **Initial administrator:** enter an email and password for the platform
+  administrator.
+- **SMTP:** enter your email service's host and port.
+
+The installer starts PostgreSQL and Redis. It creates
+`config/application.yml` but does not start the API.
+
+## 2. Add SMTP credentials
+
+Tenant setup sends an invitation by email. In the existing `spring.mail`
+section of `config/application.yml`, replace the generated `username` and
+`password` values:
+
+```yaml
+username: "your-smtp-username"
+password: "your-smtp-password"
+```
+
+For Gmail, use an App Password. These values are stored as plain text. Restrict
+file access and keep the config private:
+
+```bash
+chmod 600 config/application.yml
+```
+
+See the [email guide](../guide/email-and-verification.md) for SMTP details.
+
+## 3. Create the first tenant
+
+Run the command in an interactive terminal:
+
+```bash
+make tenant-setup
+```
+
+Enter the tenant details when prompted:
+
+- **Tenant key:** enter a unique key, such as `acme-demo`.
+- **Display name:** enter a name, such as `Acme Demo`.
+- **Account identity model:** press Enter to use `GLOBAL`.
+- **Member registration policy:** press Enter to use `ADMIN_INVITE`.
+- **Initial tenant administrator email:** enter an address whose inbox you
+  can access. Use a different address from the platform administrator to
+  receive and test the invitation.
+
+JAVARA creates the tenant and emails a single-use invitation to the initial
+tenant administrator. Record the tenant key. The command starts the application
+for setup and then exits.
+
+## 4. Start the API and accept the invitation
+
+Start JAVARA and leave it running:
+
+```bash
+make run
+```
+
+Copy the token from the invitation email. Accept the invitation in a second
+terminal:
+
+```bash
+curl -i -X POST http://localhost:8080/api/v1/auth/invitations/accept \
+  -H "Content-Type: application/json" \
+  -d '{"token":"<INVITATION_TOKEN>","password":"<NEW_PASSWORD>"}'
+```
+
+Replace both values locally. For a new account, set its password in this
+request. For an existing account, use its current password. Do not send
+`X-Tenant-Key` to this endpoint. The token is single-use and expires after
+seven days.
+
+Expect `200 OK`. The response includes `data.tenantKey`.
+
+## 5. Sign in to the tenant
+
+Use the tenant key from `make tenant-setup` or `data.tenantKey`:
+
+```bash
+curl -i -X POST http://localhost:8080/api/v1/auth/login \
+  -H "X-Tenant-Key: acme-demo" \
+  -H "Content-Type: application/json" \
+  -d '{"email":"<TENANT_ADMIN_EMAIL>","password":"<TENANT_ADMIN_PASSWORD>"}'
+```
+
+Replace the sample tenant key and account values. Expect `200 OK` with
+`data.accessToken`.
+
+## 6. Check tenant-scoped access
+
+Copy the access token from the login response. Keep it private. Use it with
+the tenant key to list tenant members:
+
+```bash
+curl -i http://localhost:8080/api/v1/users \
+  -H "X-Tenant-Key: acme-demo" \
+  -H "Authorization: Bearer <TENANT_ADMIN_ACCESS_TOKEN>"
+```
+
+Expect `200 OK`; the response lists members of that tenant. The bootstrap
+platform administrator is not automatically a member if you used a different
+email for the tenant administrator.
+
+To invite another member, use the
+[shared-mode onboarding guide](../guide/shared-tenant-onboarding.md#7-add-another-member-to-an-existing-tenant).
+Do not rerun `make tenant-setup` for an existing tenant.

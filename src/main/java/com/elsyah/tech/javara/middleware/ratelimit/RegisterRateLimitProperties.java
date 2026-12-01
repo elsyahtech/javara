@@ -7,6 +7,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.ConstructorBinding;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 import org.springframework.validation.annotation.Validated;
 
@@ -24,11 +25,37 @@ public record RegisterRateLimitProperties(
         @Min(1) @DefaultValue("5") int maxRequests,
         @NotNull @DefaultValue("1h") Duration window,
         @NotBlank @DefaultValue("javara:register") String keyPrefix,
-        @DefaultValue("true") boolean enabled) implements RateLimitSettings {
+        @DefaultValue("true") boolean enabled,
+        @Min(1) @DefaultValue("1") int notificationMaxRequests,
+        @NotNull @DefaultValue("15m") Duration notificationWindow,
+        @NotBlank @DefaultValue("javara:register:email-notification")
+                String notificationKeyPrefix,
+        @DefaultValue("true") boolean notificationEnabled) implements RateLimitSettings {
+    @ConstructorBinding
     public RegisterRateLimitProperties {
         if (window != null && (window.isZero() || window.isNegative()
                 || window.toMillis() < 1)) {
             throw new IllegalArgumentException("Registration rate limit window must be positive");
         }
+        if (notificationWindow != null
+                && (notificationWindow.isZero()
+                        || notificationWindow.isNegative()
+                        || notificationWindow.toMillis() < 1)) {
+            throw new IllegalArgumentException(
+                    "Registration notification rate limit window must be positive");
+        }
+    }
+
+    public RegisterRateLimitProperties(
+            int maxRequests, Duration window, String keyPrefix, boolean enabled) {
+        this(
+                maxRequests,
+                window,
+                keyPrefix,
+                enabled,
+                1,
+                Duration.ofMinutes(15),
+                "javara:register:email-notification",
+                enabled);
     }
 }

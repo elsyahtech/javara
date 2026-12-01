@@ -97,6 +97,9 @@ grep -Fq '      required: false' "$FIXTURE/config/application.yml" \
 grep -Fq '      private-key-location: file:./config/security/jwt-private.pem' \
     "$FIXTURE/config/application.yml" \
     || fail "RSA JWT private key location was not configured"
+grep -Eq "      internal-hmac-key: '[A-Za-z0-9+/=]+'" \
+    "$FIXTURE/config/application.yml" \
+    || fail "Internal HMAC key was not configured"
 [[ -f "$FIXTURE/config/security/jwt-private.pem" \
         && -f "$FIXTURE/config/security/jwt-public.pem" \
         && -f "$FIXTURE/config/security/jwt-key-id" ]] \
@@ -139,6 +142,9 @@ grep -Fq "issuer: 'https://auth.example.test'" "$FIXTURE/config/jwt.yml" \
     || fail "JWT setup did not persist the configured issuer"
 grep -Fq "audience: 'inventory-api'" "$FIXTURE/config/jwt.yml" \
     || fail "JWT setup did not persist the configured audience"
+grep -Eq "internal-hmac-key: '[A-Za-z0-9+/]+='" \
+    "$FIXTURE/config/jwt.yml" \
+    || fail "JWT setup did not preserve the internal HMAC key"
 grep -Fq 'user-claim-mappings:' "$FIXTURE/config/jwt.yml" \
     || fail "JWT setup did not configure user token claim aliases"
 grep -Fq 'external_user_id: sub' "$FIXTURE/config/jwt.yml" \

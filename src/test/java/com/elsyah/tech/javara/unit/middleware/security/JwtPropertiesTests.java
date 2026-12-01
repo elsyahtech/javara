@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 
@@ -45,6 +46,60 @@ class JwtPropertiesTests {
                 false);
 
         assertFalse(properties.refreshTokenRotationEnabled());
+    }
+
+    @Test
+    void internalHmacKeyIsIndependentFromAsymmetricJwtSigning() {
+        byte[] internalKey = new byte[32];
+        String encodedInternalKey = Base64.getEncoder().encodeToString(internalKey);
+        JwtProperties properties = new JwtProperties(
+                null,
+                encodedInternalKey,
+                TokenTransport.BEARER,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                "http://localhost:8080",
+                "javara-api",
+                "file:./config/security/jwt-private.pem",
+                "file:./config/security/jwt-public.pem",
+                "test-key",
+                List.of(),
+                Map.of(),
+                Map.of());
+
+        assertTrue(properties.usesAsymmetricSigning());
+        assertEquals(internalKey.length, properties.secretKey().getEncoded().length);
+        assertThrows(IllegalStateException.class, properties::jwtSigningSecretKey);
+    }
+
+    @Test
+    void internalHmacKeyMustContainAtLeast256Bits() {
+        String shortKey = Base64.getEncoder().encodeToString(new byte[31]);
+
+        assertThrows(IllegalArgumentException.class, () -> new JwtProperties(
+                null,
+                shortKey,
+                TokenTransport.BEARER,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                List.of(),
+                Map.of(),
+                Map.of()));
     }
 
     @Test

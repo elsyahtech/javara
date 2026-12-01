@@ -26,6 +26,7 @@ import org.springframework.boot.context.properties.bind.ConstructorBinding;
 @ConfigurationProperties(prefix = "app.security.jwt")
 public record JwtProperties(
         String signingKey,
+        String internalHmacKey,
         TokenTransport transport,
         Duration accessTokenTtl,
         Duration refreshTokenTtl,
@@ -151,17 +152,12 @@ public record JwtProperties(
         if (signingKey == null || signingKey.isBlank()) {
             signingKey = null;
         } else if (!hasPrivateKey) {
-            byte[] keyBytes;
-            try {
-                keyBytes = Base64.getDecoder().decode(signingKey);
-            } catch (IllegalArgumentException exception) {
-                throw new IllegalArgumentException(
-                        "app.security.jwt.signing-key must be valid base64", exception);
-            }
-            if (keyBytes.length < 32) {
-                throw new IllegalArgumentException(
-                        "app.security.jwt.signing-key must decode to at least 32 bytes");
-            }
+            validateHmacKey(signingKey, "app.security.jwt.signing-key");
+        }
+        if (internalHmacKey == null || internalHmacKey.isBlank()) {
+            internalHmacKey = null;
+        } else {
+            validateHmacKey(internalHmacKey, "app.security.jwt.internal-hmac-key");
         }
     }
 
@@ -177,6 +173,7 @@ public record JwtProperties(
             Boolean refreshTokenRotationEnabled) {
         this(
                 signingKey,
+                null,
                 transport,
                 accessTokenTtl,
                 refreshTokenTtl,
@@ -210,9 +207,49 @@ public record JwtProperties(
             String privateKeyLocation,
             String publicKeyLocation,
             String activeKeyId,
+            List<VerificationKey> verificationKeys,
+            Map<String, String> userClaimMappings,
+            Map<String, String> serviceClaimMappings) {
+        this(
+                signingKey,
+                null,
+                transport,
+                accessTokenTtl,
+                refreshTokenTtl,
+                cookieSecure,
+                cookieSameSite,
+                accessCookieName,
+                refreshCookieName,
+                refreshTokenRotationEnabled,
+                issuer,
+                audience,
+                privateKeyLocation,
+                publicKeyLocation,
+                activeKeyId,
+                verificationKeys,
+                userClaimMappings,
+                serviceClaimMappings);
+    }
+
+    public JwtProperties(
+            String signingKey,
+            TokenTransport transport,
+            Duration accessTokenTtl,
+            Duration refreshTokenTtl,
+            Boolean cookieSecure,
+            String cookieSameSite,
+            String accessCookieName,
+            String refreshCookieName,
+            Boolean refreshTokenRotationEnabled,
+            String issuer,
+            String audience,
+            String privateKeyLocation,
+            String publicKeyLocation,
+            String activeKeyId,
             List<VerificationKey> verificationKeys) {
         this(
                 signingKey,
+                null,
                 transport,
                 accessTokenTtl,
                 refreshTokenTtl,
@@ -232,9 +269,18 @@ public record JwtProperties(
     }
 
     public SecretKey secretKey() {
+        String key = internalHmacKey == null ? signingKey : internalHmacKey;
+        if (key == null) {
+            throw new IllegalStateException(
+                    "app.security.jwt.internal-hmac-key is required for internal HMAC operations");
+        }
+        return new SecretKeySpec(Base64.getDecoder().decode(key), "HmacSHA256");
+    }
+
+    public SecretKey jwtSigningSecretKey() {
         if (signingKey == null) {
             throw new IllegalStateException(
-                    "app.security.jwt.signing-key is required for JAVARA-issued tokens");
+                    "app.security.jwt.signing-key is required for HMAC JWT issuance");
         }
         return new SecretKeySpec(Base64.getDecoder().decode(signingKey), "HmacSHA256");
     }
@@ -243,8 +289,24 @@ public record JwtProperties(
         return signingKey != null;
     }
 
+    public boolean hasInternalHmacKey() {
+        return internalHmacKey != null || signingKey != null;
+    }
+
     public boolean usesAsymmetricSigning() {
         return privateKeyLocation != null && !privateKeyLocation.isBlank();
+    }
+
+    private static void validateHmacKey(String value, String propertyName) {
+        byte[] keyBytes;
+        try {
+            keyBytes = Base64.getDecoder().decode(value);
+        } catch (IllegalArgumentException exception) {
+            throw new IllegalArgumentException(propertyName + " must be valid base64", exception);
+        }
+        if (keyBytes.length < 32) {
+            throw new IllegalArgumentException(propertyName + " must decode to at least 32 bytes");
+        }
     }
 
     public record VerificationKey(String keyId, String publicKeyLocation) {}

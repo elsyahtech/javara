@@ -34,6 +34,14 @@ public class JwtDeploymentConfiguration {
             boolean production = java.util.Arrays.stream(environment.getActiveProfiles())
                     .map(String::toLowerCase)
                     .anyMatch(PRODUCTION_PROFILES::contains);
+            boolean authApiEnabled = environment.getProperty(
+                    "app.features.auth-api", Boolean.class, true);
+            if (authApiEnabled && !properties.hasInternalHmacKey()) {
+                throw new IllegalStateException(
+                        "Built-in authentication requires app.security.jwt.internal-hmac-key "
+                                + "for MFA verification and authentication-source fingerprinting; "
+                                + "run 'make jwt-setup' or 'make setup'.");
+            }
             if (production && !properties.usesAsymmetricSigning()) {
                 throw new IllegalStateException(
                         "Production JWT issuance requires configured asymmetric signing keys; "

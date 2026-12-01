@@ -10,9 +10,11 @@ create temporary development services with Docker.
    API, and create the first administrator.
 2. [Shared-mode tenant onboarding](shared-tenant-onboarding.md) — create the
    first tenant, accept its invitation, and understand tenant/platform roles.
-3. [Configuration](configuration.md) — adjust credentials, token transport,
-   CORS, rate limits, and reverse-proxy forwarded-header handling with
-   `make server-setup`.
+3. [Configuration index](configuration.md) — find the focused guide for each
+   configuration area, including
+   [External IdP integration](external-idp-integration.md),
+   [JWT and sessions](jwt-and-sessions.md), and
+   [network security](network-security.md).
 4. [Database migrations and seed data](database-migrations-and-seeding.md) —
    add schema changes and optional development examples safely.
 5. [Service-to-service authentication](service-authentication.md) — provision
@@ -21,12 +23,14 @@ create temporary development services with Docker.
    to validate JAVARA tokens with JWKS and enforce scopes.
 7. [API and access rules](api-usage.md) — understand endpoints, permissions,
    responses, and errors before connecting a client.
-8. [Troubleshooting](troubleshooting.md) — diagnose common setup and runtime
+8. [Development and testing](development-and-testing.md) — build the project,
+   run tests, and configure isolated integration-test services.
+9. [Troubleshooting](troubleshooting.md) — diagnose common setup and runtime
    failures and identify safe recovery steps.
-9. [Production and business adoption](production-and-adoption.md) — check
+10. [Production and business adoption](production-and-adoption.md) — check
    whether the current feature set fits your use case and what must be added
    before production.
-10. [Optional database backups](getting-started.md#optional-database-backups) —
+11. [Optional database backups](getting-started.md#optional-database-backups) —
    configure scheduled database dumps and expired refresh-token cleanup.
 
 ## Who this guide is for
@@ -35,5 +39,5 @@ create temporary development services with Docker.
 - **Developers** setting up JAVARA locally or changing its configuration.
 - **Teams evaluating JAVARA** as a foundation for a business application.
 
-The [tutorials](../tutorial/README.md) provide copyable examples after the
-initial setup.
+The [tutorials](../tutorial/README.md) include an end-to-end flow from a clean
+clone to authenticated API calls, plus a browser-cookie workflow.

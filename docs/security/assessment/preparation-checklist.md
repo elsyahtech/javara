@@ -1,9 +1,9 @@
 # Assessment Preparation Checklist
 
-The Auditor's target is to satisfy all 345 OWASP ASVS v5.0.0 Level 3
-requirements. This checklist identifies evidence that JAVARA owners and
-customer/operations teams will need to provide. It is not a request to share
-secrets or production data in this repository.
+The assessment target is to satisfy all 345 OWASP ASVS v5.0.0 Level 3
+requirements. This checklist identifies evidence required from JAVARA
+engineering and customer/operations owners. Do not store secrets or production
+data in this repository.
 
 ## Is a server needed now?
 
@@ -39,6 +39,12 @@ the evidence is meaningful.
 - [ ] CI results for the assessed commit, code-review/release controls, an
   SBOM or dependency inventory, and available SAST, dependency, and secret-scan
   reports.
+- [ ] Maintain the [evidence ledger](evidence-ledger.md): assign a unique
+  evidence ID, map it to the exact ASVS requirement, record the full build
+  SHA, environment, command or manual procedure, and outcome. Keep automated
+  and manual evidence separate; mark unavailable provenance as `not recorded`
+  rather than inferring it. Do not retain tokens, passwords, OTPs, addresses,
+  or customer data.
 - [ ] Security test evidence, including cross-tenant authorization tests for
   every tenant-owned read/write/list/export path once implemented.
 - [ ] An approved offline password denylist with at least 3,000 common

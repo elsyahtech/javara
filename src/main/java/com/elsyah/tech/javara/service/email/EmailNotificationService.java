@@ -56,6 +56,36 @@ public class EmailNotificationService {
                         + applicationIdentity.name() + " account:");
     }
 
+    public void registrationAlreadyExists(String recipient) {
+        publish(
+                EmailEventType.REGISTRATION_ALREADY_EXISTS,
+                recipient,
+                "Registration request for " + applicationIdentity.name(),
+                "We received a request to register an account with this email address, "
+                        + "but an account is already registered here. No new account was "
+                        + "created and no account details or credentials were changed."
+                        + "\n\nIf this is your account, sign in or use the password recovery "
+                        + "option. If you cannot access your account, contact your administrator."
+                        + "\n\nIf you did not make this request, you can ignore this message. "
+                        + "We will never ask you to share your password or verification code.");
+    }
+
+    public void registrationPendingVerification(String recipient) {
+        publish(
+                EmailEventType.REGISTRATION_PENDING_VERIFICATION,
+                recipient,
+                "Email verification pending for " + applicationIdentity.name(),
+                "We received another request to register an account with this email address. "
+                        + "A registration is already waiting for email verification, so no "
+                        + "new account was created and no account details or credentials were "
+                        + "changed."
+                        + "\n\nUse the most recent registration verification email to continue. "
+                        + "If that link has expired or you cannot find the message, request a "
+                        + "new verification email."
+                        + "\n\nIf you did not make this request, you can ignore this message. "
+                        + "We will never ask you to share your password or verification code.");
+    }
+
     public void tenantInvitation(
             String recipient, String tenantName, String roleKey, String rawToken, Duration tokenTtl) {
         tenantInvitation(

@@ -52,7 +52,9 @@ verification:
 The matrix remains the authoritative per-requirement checklist. Evidence
 references should identify the exact source file and symbol, test name and
 command, or external evidence artifact, and must refer to the assessed commit
-or a later explicitly identified revision.
+or a later explicitly identified revision. Record each run in the
+[evidence ledger](evidence-ledger.md), including its environment and full
+build SHA; keep automated results distinct from manual observations.
 
 ## Outside repository-only verification
 

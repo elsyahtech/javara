@@ -66,6 +66,7 @@ import com.elsyah.tech.javara.request.auth.LoginRequest;
         "app.security.jwt.signing-key=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
         "app.security.jwt.transport=BEARER",
         "app.security.bootstrap-admin.enabled=false",
+        "app.middleware.rate-limit.register.max-requests=100",
         "app.middleware.rate-limit.session-reauth.max-requests=100",
         "app.email.enabled=true",
         "app.email.from-address=notifications@example.com",
@@ -331,6 +332,7 @@ class EmailVerificationIntegrationTests extends PostgresRedisTestSupport {
                 verificationTokenRepository.findAll().stream()
                         .filter(token -> token.getUserId().equals(user.getId()))
                         .count());
+        assertTrue(emailDelivery.has(EmailEventType.REGISTRATION_PENDING_VERIFICATION));
         assertEquals(
                 HttpStatus.UNAUTHORIZED,
                 authService.login(new LoginRequest(email, "unique-password-123")).status());
@@ -356,6 +358,45 @@ class EmailVerificationIntegrationTests extends PostgresRedisTestSupport {
                 HttpStatus.OK,
                 authService.login(new LoginRequest(email, "unique-password-123")).status());
         assertNotNull(emailDelivery.last(EmailEventType.NEW_SESSION));
+    }
+
+    @Test
+    void registrationForAnExistingAccountSendsOnlyOneSpecificNoticeToItsMailbox()
+            throws Exception {
+        UserEntity existing = createVerifiedUser("existing-account-password-123");
+        String requestBody = """
+                {"email":"%s","password":"attempted-registration-password-456"}
+                """.formatted(existing.getEmail());
+
+        String firstResponse = mockMvc.perform(post("/api/v1/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(requestBody))
+                .andExpect(status().isAccepted())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        String secondResponse = mockMvc.perform(post("/api/v1/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(requestBody))
+                .andExpect(status().isAccepted())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        assertEquals(firstResponse, secondResponse);
+        assertEquals(1, emailDelivery.count(EmailEventType.REGISTRATION_ALREADY_EXISTS));
+        EmailMessageEvent notice =
+                emailDelivery.last(EmailEventType.REGISTRATION_ALREADY_EXISTS);
+        assertEquals(existing.getEmail(), notice.recipient());
+        assertTrue(notice.body().contains("an account is already registered here"));
+        assertTrue(notice.body().contains("No new account was created"));
+        assertFalse(notice.body().contains("attempted-registration-password-456"));
+        assertEquals(
+                HttpStatus.OK,
+                authService.login(new LoginRequest(
+                        existing.getEmail(), "existing-account-password-123")).status());
+        assertTrue(verificationTokenRepository.findAll().stream()
+                .noneMatch(token -> token.getUserId().equals(existing.getId())));
     }
 
     @Test
@@ -715,11 +756,23 @@ class EmailVerificationIntegrationTests extends PostgresRedisTestSupport {
             return sentMessages.stream().anyMatch(message -> message.type() == type);
         }
 
+        long count(EmailEventType type) {
+            return sentMessages.stream()
+                    .filter(message -> message.type() == type)
+                    .count();
+        }
+
         void clear() {
             sentMessages.clear();
         }
 
         private static EmailEventType classify(String subject) {
+            if (subject.startsWith("Email verification pending for Integration Portal")) {
+                return EmailEventType.REGISTRATION_PENDING_VERIFICATION;
+            }
+            if (subject.startsWith("Registration request for Integration Portal")) {
+                return EmailEventType.REGISTRATION_ALREADY_EXISTS;
+            }
             if (subject.contains("Verify your Integration Portal")) {
                 return EmailEventType.REGISTRATION_VERIFICATION;
             }

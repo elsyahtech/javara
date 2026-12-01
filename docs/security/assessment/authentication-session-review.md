@@ -5,6 +5,9 @@
 This is an evolving repository evidence review for ASVS v5.0.0 chapters V6
 (Authentication) and V7 (Session Management). It is not an independent audit,
 penetration test, certification, or production-readiness claim.
+Run-level evidence IDs, environment/build caveats, and the separation between
+automated and manual results are maintained in the
+[ASVS evidence ledger](evidence-ledger.md).
 
 - Source baseline: `aacdb7858552fe2cfd35eb40ae04808d0e33c120`, as pinned in
   [assessment scope](scope.md).
@@ -50,6 +53,12 @@ On 2026-11-28, after the fresh-install ERD and session-storage changes,
 regression result does not change the ASVS dispositions above; no requirement
 is thereby marked `Pass`.
 
+On 2026-11-30, `make test` passed 347 tests with 0 failures and 0 errors. The
+invocation SHA and raw output artifact were not retained. Although the source
+was later committed as `f79aba1`, the run cannot be tied conclusively to that
+commit and remains unpinned evidence in the
+[evidence ledger](evidence-ledger.md), not as a requirement-level pass.
+
 ### AUTH-06 local retest checklist
 
 Use disposable verified accounts, not accounts needed for ongoing work.
@@ -89,8 +98,8 @@ using the step-up checklist above before relying on them.
 
 #### Partial local manual retest — 2026-11-27
 
-The user tested two different verified accounts with the configured threshold
-of five attempts:
+Two separate verified accounts were tested locally with the configured
+threshold of five attempts:
 
 - Five incorrect password logins each returned `401` with the same generic
   `"Invalid email or password"` response. On the fifth attempt, the configured
@@ -102,11 +111,10 @@ of five attempts:
   attempt, the configured temporary lock triggered and the MFA security alert
   email arrived with the lock expiry.
 
-The user then tried the correct password while the account was locked; the
-login still returned `401` with the same generic
-`"Invalid email or password"` response. After waiting 15 minutes, login
-succeeded with `200` and access/refresh tokens, confirming sign-in recovery
-after the temporary lock.
+During the lock, a correct-password attempt still returned `401` with the
+same generic `"Invalid email or password"` response. After waiting 15 minutes,
+login succeeded with `200` and access/refresh tokens, confirming sign-in
+recovery after the temporary lock.
 
 A local service unit test passed as part of the 8-test
 `SuspiciousAuthenticationServiceTests` class. It supplied synthetic source
@@ -131,10 +139,10 @@ observed:
 - A login attempt for an account already marked inactive returned `401` with
   the generic `"Invalid email or password"` response. This confirms inactive
   accounts cannot log in.
-- The user clarified that a protected sessions request using a token issued
-  before account deactivation was also attempted and rejected. The exact HTTP
-  status was not restated in that follow-up; this is evidence of session
-  invalidation after deactivation, distinct from the user-deletion check.
+- A protected sessions request using a token issued before account
+  deactivation was also rejected. The exact HTTP status was not recorded; this
+  is evidence of session invalidation after deactivation, distinct from the
+  user-deletion check.
 - In a single-session password-change check, session listing returned `200`;
   changing the password from that authenticated session returned `200`; and
   a subsequent session-list request using its pre-change access token
@@ -145,10 +153,9 @@ observed:
   while the separate ADMIN account could still access its own sessions
   endpoint. This confirms the password change invalidates the changed user's
   session without disrupting an unrelated account.
-- The user clarified that a separate password-change test used two active
-  sessions belonging to the same USER account; both pre-change sessions were
-  invalidated successfully. The precise response status for the second
-  session was not restated.
+- A separate password-change test used two active sessions belonging to the
+  same USER account; both pre-change sessions were invalidated successfully.
+  The precise response status for the second session was not recorded.
 - After that change, login with the old password returned `401` with the
   generic `"Invalid email or password"` response, while login with the new
   password returned `200` and issued fresh tokens. This confirms the old
@@ -189,16 +196,16 @@ observed:
   its own session; the targeted session's access token received `401`. This
   verifies targeted termination of another session locally. Tokens and
   session identifiers are omitted.
-- `POST /api/v1/auth/sessions/terminate-all` returned `200` and reported four
-  sessions terminated. A subsequent request to list sessions with a
-  pre-termination access token returned `401`. This verifies local
+- `POST /api/v1/auth/sessions/terminate-all` returned `200` with a response
+  indicating four sessions terminated. A subsequent request to list sessions
+  with a pre-termination access token returned `401`. This verifies local
   all-session termination, including invalidation of the caller's session.
 - In a later repeat, the original access token had expired; refreshing the
   still-active session returned `200`. Calling
   `POST /api/v1/auth/sessions/terminate-all` with the newly issued access
-  token and current password then returned `200` and reported one session
-  terminated. A post-termination request using that access token has not yet
-  been reported.
+  token and current password then returned `200` with a response indicating
+  one session was terminated. A post-termination request using that access
+  token has not been recorded.
 - Using an administrator account, listing users returned `200`; deleting a
   test user returned `200` and set its deletion timestamp. A protected
   sessions request using that user's pre-deletion access token then returned
@@ -220,7 +227,7 @@ observed:
   addresses and the confirmation link are omitted.
 - A new-session notification email was received during local login testing.
 - The password-change security notification email was also received locally.
-- On 2026-11-27, the user enrolled `EMAIL_OTP` from an authenticated session.
+- On 2026-11-27, `EMAIL_OTP` was enrolled from an authenticated session.
   The enrollment email was received with a five-minute code, and verification
   returned `200` with Email OTP enabled and preferred. As designed, enrollment
   revoked the active sessions: a subsequent sessions request with the old
@@ -261,23 +268,23 @@ observed:
   is confirmed for local tests; retry behavior and production operational
   handling remain unverified.
 - In an emergency password-reset and recovery check, the administrator's reset
-  request returned `202`; the security notice was delivered to the user's
-  verified address. A protected sessions request using the user's pre-reset
+  request returned `202`; the security notice was delivered to the account's
+  verified address. A protected sessions request using the pre-reset
   session returned `401`, and login with the pre-reset password returned
   `401` with the generic `"Invalid email or password"` response.
 - The administrator then authorized recovery. The request returned `202`, and
-  the user received a single-use recovery link with a one-hour expiry. The
+  a single-use recovery link with a one-hour expiry was delivered. The
   previously invalidated password was rejected with an explanatory message;
-  the recovery form remained available for another attempt. The user set a
-  different password successfully. Login with the pre-reset password still
+  the recovery form remained available for another attempt. A different
+  password was set successfully. Login with the pre-reset password still
   returned `401`, while login with the newly set password succeeded. Passwords,
   tokens, account identifiers, and recipient addresses are omitted.
 
 ### Fresh-install local retest (2026-11-28, `SINGLE` tenancy)
 
 After creating a fresh PostgreSQL database and starting JAVARA with tenancy
-mode `SINGLE` and the configured authentication modules enabled, the user
-observed:
+mode `SINGLE` and the configured authentication modules enabled, the following
+results were observed:
 
 - Bootstrap ADMIN login succeeded and a new-session notification email was
   received.
@@ -302,18 +309,18 @@ observed:
   after logout.
 
 Verification links, tokens, session identifiers, account identifiers, email
-addresses, and credentials are omitted. These results cover the reported
-single-tenant local flows only; they do not assess shared multi-tenant mode or
+addresses, and credentials are omitted. These results cover only the recorded
+single-tenant local flows; they do not assess shared multi-tenant mode or
 complete the requirement-specific ASVS review. Existing ASVS dispositions
 remain unchanged.
 
 ### Idle-timeout-disabled local retest (2026-11-28, `SINGLE` tenancy)
 
-The user reported configuring `idle-timeout-enabled: false`,
+The local configuration used `idle-timeout-enabled: false`,
 `idle-timeout: 15m`, `absolute-lifetime: 12h`, and
-`max-concurrent-sessions: 5` with `make security-setup`. The user then reported
-that `make test` passed and `make run` started successfully. After a fresh USER
-login and more than 15 minutes without requests:
+`max-concurrent-sessions: 5`, set through `make security-setup`. The recorded
+results show that `make test` passed and `make run` started successfully.
+After a fresh USER login and more than 15 minutes without requests:
 
 - `GET /api/v1/auth/sessions` with the original access token returned `401`
   (`Authentication is required`). This is expected because the access token
@@ -323,17 +330,18 @@ login and more than 15 minutes without requests:
   Using the new access token, the same session-list request returned `200` and
   showed the current session with recent activity.
 
-This user-reported local result supports the intended behavior: disabling idle
-expiry allows a session to continue past the idle interval when refreshed,
-while the separate access-token lifetime still applies. The test did not reach
-the 12-hour maximum session duration or the refresh-token TTL, so it does not verify
-those expiry boundaries. No tokens, session identifiers, account identifiers,
-email addresses, or credentials are recorded. This remains local smoke-test
-evidence; ASVS dispositions are unchanged.
+This local smoke-test result is consistent with the intended behavior:
+disabling idle expiry allows a session to continue past the idle interval
+when refreshed, while the separate access-token lifetime still applies. The
+test did not reach the 12-hour maximum session duration or the refresh-token
+TTL, so it does not verify those expiry boundaries. Tokens, session
+identifiers, account identifiers, email addresses, and credentials are
+omitted. This remains local smoke-test evidence; ASVS dispositions are
+unchanged.
 
 ### Refresh rotation and logout local retest (2026-11-28, `SINGLE` tenancy)
 
-The user reported that refreshing a USER session returned a different access
+During a USER session refresh check, the response contained a different access
 token and refresh token. Logout with the original login refresh token and then
 logout with the newly issued refresh token each returned `200`. Afterwards,
 protected session-list requests using either access token returned `401`.
@@ -346,8 +354,8 @@ ended the session.
 The implementation now also revokes the associated session when logout is
 called with a stored, already-rotated refresh token. A focused integration test
 verifies that both the pre-refresh and post-refresh access tokens then receive
-`401`. The user-provided token values are intentionally omitted and must not
-be reused. This local observation does not change any ASVS disposition.
+`401`. Token values are intentionally omitted and must not be reused. This
+local observation does not change any ASVS disposition.
 
 Refresh-token rotation is now enabled by default and can be disabled through
 `make security-setup`. With rotation disabled, refresh keeps the same token;
@@ -359,20 +367,20 @@ any assessment disposition.
 
 ### Refresh rotation enabled local retest (2026-11-28)
 
-In a subsequent local test, the user expected refresh-token rotation to be
+In a subsequent local test, refresh-token rotation was expected to be
 disabled, but the recorded wizard input selected `true`, and the saved
 `config/security.yml` also contained `refresh-token-rotation-enabled: true`.
 The refresh response returned a different refresh token, which is the expected
 behavior with rotation enabled; this does not indicate an implementation
-failure. The report verifies the enabled path only, not the disabled path.
-The user-provided token values are intentionally omitted and must not be
-reused. No ASVS disposition is changed by this observation.
+failure. Only the enabled path is verified, not the disabled path.
+Token values are intentionally omitted and must not be reused. No ASVS
+disposition is changed by this observation.
 
 ### Email MFA enrollment and login local retest (2026-11-28)
 
-The user reported that an email MFA enrollment challenge (`ENROLL`) returned
-the generic `401` after one incorrect code, then succeeded when the valid code
-was submitted to the enrollment verification endpoint. The old access token
+During local email MFA enrollment, an `ENROLL` challenge returned the generic
+`401` after one incorrect code, then succeeded when the valid code was
+submitted to the enrollment verification endpoint. The old access token
 then received `401`, consistent with successful MFA enrollment revoking
 existing sessions. A subsequent password login without an explicit
 `mfaMethod` returned a `202` challenge (`VERIFY`) using the preferred
@@ -381,9 +389,9 @@ One incorrect OTP returned `401`, and the valid code for that same still-valid
 challenge then completed login and issued tokens. A protected session-list
 request using the resulting access token returned `200`.
 
-The saved local configuration has idle timeout disabled, maximum session
+The saved local configuration had idle timeout disabled, maximum session
 duration enabled at 12 hours, refresh-token rotation enabled, and five
-concurrent sessions. The reported session expiry was 12 hours after its
+concurrent sessions. The recorded session expiry was 12 hours after its
 start, consistent with the fixed maximum duration; disabling idle expiry does
 not remove that limit. The configured failed-MFA policy is five attempts
 within 10 minutes with `LOCK_AND_NOTIFY`; one wrong code is below that
@@ -530,7 +538,7 @@ Only `Pass` can indicate a verified requirement; none is claimed here.
 | SES-02 | V7.1.2 | The baseline did not document or enforce a concurrent-session limit. | `Pending` — local testing confirmed the configured cap rejects an additional login with `409` and allows another login after a slot is freed. Requirement-specific edge cases and risk rationale remain outstanding. |
 | SES-03 | V7.3.2 | The baseline refresh flow could extend sessions without preserving an absolute start time. | `Pending` — `AuthServiceTests.repeatedRefreshesPreserveAbsoluteExpiryAndRejectAtBoundary` verifies six refresh rotations near the end of a 12-hour session preserve the same absolute expiry, then rejects and revokes the session at the exact expiry boundary. Requirement-specific review remains. |
 | SES-04 | V7.4.1 | The baseline revoked refresh tokens but left already-issued access JWTs usable until expiry. | `Pending` — local two-session logout, targeted termination, and all-session termination confirmed revoked access tokens receive `401`. Other revocation causes and the full requirement still need verification. |
-| SES-05 | V7.4.2 | The baseline did not revoke all access/session state on user disablement or deletion. | `Pending` — local user deletion invalidated a pre-existing access token (`401`); the user also confirmed a pre-disablement token was rejected after account deactivation, though the status was not restated. Full requirement-specific verification remains outstanding. |
+| SES-05 | V7.4.2 | The baseline did not revoke all access/session state on user disablement or deletion. | `Pending` — local user deletion invalidated a pre-existing access token (`401`); a separate deactivation check also rejected a token issued before deactivation, but its status was not recorded. Full requirement-specific verification remains outstanding. |
 | SES-06 | V7.4.3 | The baseline password-change flow did not end already-issued access-token sessions. | `Pending` — local tests confirmed password change invalidates the changed user's session, including two sessions belonging to the same USER; an unrelated ADMIN session remained active. Full requirement-specific review remains outstanding. |
 | SES-07 | V7.4.5 | The baseline had no administrator endpoint to terminate another user's sessions. | `Pending` — local admin-initiated termination returned `200` for one session, and the target's pre-termination access token then received `401`. Audit-trail and complete requirement-specific review remain outstanding. |
 | SES-08 | V7.5.1 | The baseline allowed email updates without re-authentication or new-address verification. | `Pending` — self-service email change requires the current password and confirmation of the new address; local confirmation and login with the new address succeeded. |
