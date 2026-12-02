@@ -19,6 +19,7 @@ import com.elsyah.tech.javara.exception.ApiException;
 import com.elsyah.tech.javara.exception.ApiExceptionHandler;
 import com.elsyah.tech.javara.middleware.ratelimit.RateLimitExceededException;
 import com.elsyah.tech.javara.middleware.ratelimit.RateLimitUnavailableException;
+import com.elsyah.tech.javara.response.auth.PublicRegistrationResponse;
 
 class ApiExceptionTest {
 
@@ -102,8 +103,7 @@ class ApiExceptionTest {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().getMessage())
-                .isEqualTo(
-                        "If an account can be created with this email, verification instructions will be sent.");
+                .isEqualTo(PublicRegistrationResponse.MESSAGE);
         assertThat(response.getBody().getData()).isNull();
     }
 

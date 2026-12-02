@@ -28,6 +28,14 @@ The installer asks before installing system packages, creates local-only
 PostgreSQL and Redis credentials, and starts the database containers. It does
 not start the API.
 
+For normal local use, continue from `make install` directly to `make run`;
+`make test` is a developer regression check, not a prerequisite for using the
+API. Developers may run it after installation and before startup as an
+additional check. It uses temporary PostgreSQL and Redis test containers and
+does not use or modify the application's local database. If the API is already
+running, stop it before testing because the test command cleans and rebuilds
+the application.
+
 Before starting the API, verify the container health and PostgreSQL identity
 using [the first API tutorial's local service check](../tutorial/first-api-workflow.md#verify-local-services-and-postgresql-identity).
 This confirms the database service is reachable; Flyway migrations run later
@@ -49,22 +57,25 @@ downstream APIs.
 `make install` configures the standard JAVARA profile with the built-in
 authentication API, JWT validation, service authentication, email, and
 authentication rate limits enabled.
+Because the built-in authentication API uses email verification and
+notifications, this profile requires working SMTP credentials. Before running
+`make install`, prepare the SMTP host, port, username, and password (use an App
+Password for Gmail). The installer prompts for all four; the password prompt
+does not echo input. It writes the credentials to the ignored local
+`config/application.yml` with owner-only permissions. The installer checks
+that credentials are present but does not test SMTP delivery.
 `make setup` instead asks which runtime modules to enable. SMTP and initial
 administrator prompts appear only when the built-in authentication API is
 enabled. When enabled, setup also asks whether to use the standard Email OTP
 default or the WebAuthn-only phishing-resistant MFA profile. MFA settings are
 not generated when the built-in authentication API is disabled. Redis prompts
-appear only when its rate limits are enabled. The SMTP
-password prompt does not echo input, and supplied credentials are written
-directly into `config/application.yml`.
-`make install` asks only for SMTP host and port and leaves credential
-placeholders, which must be supplied through the environment/secret manager or
-replaced locally. If storing credentials directly in the file, use
-`chmod 600 config/application.yml`. Git ignore is not encryption: do not share
-the file or include it in unprotected backups, screenshots, or logs. Gmail
-requires an App Password, not the account password. Public registration sends a
-verification email, and the account cannot sign in until the address is
-confirmed. Existing and bootstrap administrator accounts are already verified.
+appear only when its rate limits are enabled. If built-in authentication is
+disabled in `make setup`, SMTP is not configured and email-dependent
+authentication flows are unavailable. Git ignore is not encryption: do not
+share `config/application.yml` or include it in unprotected backups,
+screenshots, or logs. Public registration sends a verification email, and the
+account cannot sign in until the address is confirmed. Existing and bootstrap
+administrator accounts are already verified.
 It also copies illustrative password-policy files into `config/security/`
 without overwriting files already there. These small examples let the local
 API start and demonstrate both checks; they are not a real denylist or breach

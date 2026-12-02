@@ -2,6 +2,9 @@
 
 Use this guide for local build and test commands. For installation and
 application startup, begin with [Getting started](getting-started.md).
+`make test` is optional for application users; it is a developer regression
+check and can be run before `make run`. It uses isolated test services rather
+than the application's local database.
 
 ## Common commands
 

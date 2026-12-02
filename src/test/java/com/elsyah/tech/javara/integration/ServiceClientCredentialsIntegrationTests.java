@@ -53,6 +53,9 @@ import com.elsyah.tech.javara.testsupport.SessionTokenTestSupport;
 import com.elsyah.tech.javara.utils.security.PasswordHashService;
 
 @SpringBootTest(properties = {
+        "app.features.auth-api=true",
+        "app.features.resource-server=true",
+        "app.features.rate-limiting=false",
         "app.security.jwt.transport=BEARER",
         "app.security.bootstrap-admin.enabled=false",
         "app.security.service-auth.enabled=true"
@@ -70,6 +73,9 @@ class ServiceClientCredentialsIntegrationTests extends PostgresRedisTestSupport 
         registry.add(
                 "app.security.jwt.public-key-location",
                 () -> TEST_KEY_DIRECTORY.resolve("public.pem").toUri().toString());
+        registry.add(
+                "app.security.jwt.internal-hmac-key",
+                () -> Base64.getEncoder().encodeToString(new byte[32]));
         registry.add("app.security.jwt.active-key-id", () -> TEST_KEY_ID);
         registry.add("app.security.jwt.user-claim-mappings.external_user_id", () -> "sub");
         registry.add("app.security.jwt.service-claim-mappings.service_name", () -> "client_id");

@@ -204,6 +204,9 @@ configure_auth_bootstrap() {
     smtp_host="${smtp_host:-smtp.gmail.com}"
     read -r -p "SMTP port [587]: " smtp_port
     smtp_port="${smtp_port:-587}"
+    read -r -p "SMTP username: " smtp_username
+    read -r -s -p "SMTP password (App Password for Gmail): " smtp_password
+    printf '\n' >&2
     if [[ ! "$bootstrap_admin_email" =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]]; then
         printf '%s\n' "Initial administrator email is invalid." >&2
         exit 1
@@ -234,6 +237,14 @@ configure_auth_bootstrap() {
     if [[ ! "$smtp_port" =~ ^[0-9]{1,5}$ ]] \
             || (( 10#$smtp_port < 1 || 10#$smtp_port > 65535 )); then
         printf '%s\n' "SMTP port must be between 1 and 65535." >&2
+        exit 1
+    fi
+    if [[ -z "$smtp_username" ]]; then
+        printf '%s\n' "SMTP username is required when the authentication API is enabled." >&2
+        exit 1
+    fi
+    if [[ -z "$smtp_password" ]]; then
+        printf '%s\n' "SMTP password is required when the authentication API is enabled." >&2
         exit 1
     fi
     validate_time_zone "$application_timezone"
@@ -478,8 +489,8 @@ spring:
   mail:
     host: $(yaml_quote "$smtp_host")
     port: ${smtp_port}
-    username: \${SMTP_USERNAME}
-    password: \${SMTP_APP_PASSWORD}
+    username: $(yaml_quote "$smtp_username")
+    password: $(yaml_quote "$smtp_password")
     properties:
       mail.smtp.auth: true
       mail.smtp.starttls.enable: true

@@ -318,4 +318,93 @@ grep -Fq 'Local port 15432 is already in use.' \
 [[ ! -e "$INSTALL_FIXTURE/config/application.yml" ]] \
     || fail "Install wrote runtime configuration before reporting the port conflict"
 
-printf '%s\n' "Setup script regression tests passed."
+create_mocked_install_fixture() {
+    local fixture=$1
+    mkdir -p "$fixture/scripts" "$fixture/bin"
+    cp "$ROOT_DIR/scripts/install.sh" \
+        "$ROOT_DIR/scripts/docker-compose.sh" \
+        "$ROOT_DIR/scripts/seed-password-policy-samples.sh" \
+        "$fixture/scripts/"
+    cp -R "$ROOT_DIR/scripts/password-policy-samples" "$fixture/scripts/"
+
+    cat > "$fixture/bin/nc" <<'EOF'
+#!/usr/bin/env bash
+exit 1
+EOF
+    cat > "$fixture/bin/docker" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$DOCKER_CALLS"
+if [[ "$1" == "info" ]]; then
+    exit 0
+fi
+exit 0
+EOF
+    cat > "$fixture/bin/java" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' 'openjdk version "25.0.5"' >&2
+EOF
+    cat > "$fixture/bin/javac" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+    chmod +x "$fixture/bin/nc" "$fixture/bin/docker" \
+        "$fixture/bin/java" "$fixture/bin/javac"
+}
+
+INSTALL_SUCCESS_FIXTURE="$TEMP_DIR/install-success"
+create_mocked_install_fixture "$INSTALL_SUCCESS_FIXTURE"
+smtp_password="smtp-p'\$#:\\word"
+if printf '%s\n' '' '' 'admin@example.test' 'admin-password-123' \
+        'admin-password-123' '' '' '' '' '' '' 'smtp-user@example.test' \
+        "$smtp_password" \
+        | (
+            cd "$INSTALL_SUCCESS_FIXTURE"
+            PATH="$INSTALL_SUCCESS_FIXTURE/bin:$PATH" \
+                DOCKER_CALLS="$TEMP_DIR/install-success-docker-calls.log" \
+                bash scripts/install.sh
+        ) >"$TEMP_DIR/install-success.log" 2>&1; then
+    :
+else
+    fail "Install failed with valid SMTP credentials"
+fi
+grep -Fq "    username: 'smtp-user@example.test'" \
+    "$INSTALL_SUCCESS_FIXTURE/config/application.yml" \
+    || fail "Install did not write the SMTP username"
+grep -Fq "    password: 'smtp-p''\$#:\\word'" \
+    "$INSTALL_SUCCESS_FIXTURE/config/application.yml" \
+    || fail "Install did not safely YAML-quote the SMTP App Password"
+if grep -Eq 'SMTP_(USERNAME|APP_PASSWORD)' \
+        "$INSTALL_SUCCESS_FIXTURE/config/application.yml"; then
+    fail "Install left unresolved SMTP credential placeholders"
+fi
+if grep -Fq "$smtp_password" "$TEMP_DIR/install-success.log"; then
+    fail "Install echoed the SMTP App Password"
+fi
+[[ "$(stat -c '%a' "$INSTALL_SUCCESS_FIXTURE/config/application.yml" 2>/dev/null \
+        || stat -f '%Lp' "$INSTALL_SUCCESS_FIXTURE/config/application.yml")" == 600 ]] \
+    || fail "Generated application config permissions are not restricted to the owner"
+grep -Fq 'compose up -d --wait --wait-timeout 120' \
+    "$TEMP_DIR/install-success-docker-calls.log" \
+    || fail "Install did not start the Docker Compose services"
+
+INSTALL_MISSING_FIXTURE="$TEMP_DIR/install-missing-smtp"
+create_mocked_install_fixture "$INSTALL_MISSING_FIXTURE"
+if printf '%s\n' '' '' 'admin@example.test' 'admin-password-123' \
+        'admin-password-123' '' '' '' '' '' '' '' '' \
+        | (
+            cd "$INSTALL_MISSING_FIXTURE"
+            PATH="$INSTALL_MISSING_FIXTURE/bin:$PATH" \
+                DOCKER_CALLS="$TEMP_DIR/install-missing-docker-calls.log" \
+                bash scripts/install.sh
+        ) >"$TEMP_DIR/install-missing-smtp.log" 2>&1; then
+    fail "Install accepted missing SMTP credentials"
+fi
+grep -Fq 'SMTP username is required' "$TEMP_DIR/install-missing-smtp.log" \
+    || fail "Install did not explain that SMTP credentials are required"
+[[ ! -e "$INSTALL_MISSING_FIXTURE/config/application.yml" ]] \
+    || fail "Install wrote application config with missing SMTP credentials"
+if grep -Fq 'compose up' "$TEMP_DIR/install-missing-docker-calls.log"; then
+    fail "Install started services with missing SMTP credentials"
+fi
+
+printf '%s\n' "Setup and install script regression tests passed."
