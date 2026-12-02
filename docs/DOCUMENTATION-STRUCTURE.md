@@ -39,10 +39,11 @@ Every code-derived feature area receives a stable domain ID, for example
 severity or completion scores. Once published, do not reuse an ID for a
 different capability.
 
-The [Feature Catalog](FEATURE-CATALOG.md) currently contains an initial
-inventory only. Its listed IDs do not establish that the full source tree has
-been inventoried; retain `Not assessed` for unchecked mappings until the
-Phase 2 source-tree review is complete.
+The [Feature Catalog](FEATURE-CATALOG.md) contains the Phase 2 source-tree
+inventory and its current mapping states. The inventory is reconciled against
+the reviewed source areas, but individual feature mappings can still be
+`Not assessed` where scenario-level or documentation-level review remains
+open.
 
 For each feature, the catalog should link:
 

@@ -60,10 +60,10 @@ for the canonical values and definitions.
 ## Tutorial-to-evidence map
 
 The [Feature catalog](../FEATURE-CATALOG.md) is the canonical code-derived
-index for the feature areas identified so far, mapping them to implementation,
-documentation, test locations, and available evidence. This operational
-summary shows the main end-to-end flows; the catalog inventory is still being
-checked against the full source tree.
+index for the 31 feature areas identified in the Phase 2 source-tree review,
+mapping them to implementation, documentation, test locations, and available
+evidence. This operational summary shows the main end-to-end flows; it does
+not claim that every feature has a completed local or deployment workflow.
 
 | Tutorial area | Automated evidence | Local evidence | Scope and remaining gap |
 |---|---|---|---|
