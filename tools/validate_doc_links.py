@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate relative Markdown links and Markdown heading fragments."""
+"""Validate a documented subset of relative Markdown links and heading fragments."""
 
 from __future__ import annotations
 
@@ -10,12 +10,14 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 LINK_PATTERN = re.compile(
     r"!?\[(?:\\.|[^\]])*\]\(\s*(?:<(?P<angle>[^>]+)>|(?P<bare>(?:\\.|[^)\s])+))"
 )
 HEADING_PATTERN = re.compile(r"^ {0,3}#{1,6}\s+(.+?)\s*#*\s*$")
+SETEXT_PATTERN = re.compile(r"^ {0,3}(?:=+|-+)\s*$")
 FENCE_PATTERN = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+INLINE_CODE_PATTERN = re.compile(r"(`+)(.*?)\1", re.DOTALL)
 ANCHOR_PATTERN = re.compile(
     r"""\b(?:id|name)\s*=\s*["']([^"']+)["']""", re.IGNORECASE
 )
@@ -47,6 +49,15 @@ def remove_fenced_blocks(text: str) -> str:
     return "\n".join(output)
 
 
+def remove_inline_code_spans(text: str) -> str:
+    def blank_code(match: re.Match[str]) -> str:
+        return "".join(
+            "\n" if character == "\n" else " " for character in match.group()
+        )
+
+    return INLINE_CODE_PATTERN.sub(blank_code, text)
+
+
 def heading_slug(heading: str) -> str:
     heading = INLINE_LINK_PATTERN.sub(r"\1", heading)
     heading = re.sub(r"`([^`]*)`", r"\1", heading)
@@ -61,18 +72,28 @@ def heading_slug(heading: str) -> str:
 
 def markdown_anchors(path: Path) -> set[str]:
     text = remove_fenced_blocks(path.read_text(encoding="utf-8"))
+    lines = text.splitlines()
     anchors: set[str] = set()
     slug_counts: dict[str, int] = {}
 
-    for line in text.splitlines():
+    for index, line in enumerate(lines):
         heading = HEADING_PATTERN.match(line)
-        if heading:
-            slug = heading_slug(heading.group(1))
+        heading_text = heading.group(1) if heading else None
+        if (
+            heading_text is None
+            and line.strip()
+            and index + 1 < len(lines)
+            and SETEXT_PATTERN.match(lines[index + 1])
+        ):
+            heading_text = line.strip()
+
+        if heading_text is not None:
+            slug = heading_slug(heading_text)
             count = slug_counts.get(slug, 0)
             slug_counts[slug] = count + 1
             anchors.add(slug if count == 0 else f"{slug}-{count}")
 
-        anchors.update(ANCHOR_PATTERN.findall(line))
+        anchors.update(ANCHOR_PATTERN.findall(remove_inline_code_spans(line)))
 
     return anchors
 
@@ -96,31 +117,18 @@ def resolve_target(source: Path, target: str) -> tuple[Path, str]:
     return destination, fragment
 
 
-def main() -> int:
-    repository = Path(__file__).resolve().parents[1]
-    parser = argparse.ArgumentParser(
-        description="Check relative Markdown targets and heading fragments."
-    )
-    parser.add_argument(
-        "docs_dir",
-        nargs="?",
-        type=Path,
-        default=repository / "docs",
-        help="Markdown documentation root (default: repository docs/)",
-    )
-    args = parser.parse_args()
-    docs_dir = args.docs_dir.resolve()
-
-    if not docs_dir.is_dir():
-        parser.error(f"documentation directory does not exist: {docs_dir}")
-
+def validate_links(
+    docs_dir: Path, repository: Path
+) -> tuple[int, int, list[str]]:
     markdown_files = sorted(docs_dir.rglob("*.md"))
     anchor_cache: dict[Path, set[str]] = {}
     unresolved: list[str] = []
     relative_links = 0
 
     for source in markdown_files:
-        text = remove_fenced_blocks(source.read_text(encoding="utf-8"))
+        text = remove_inline_code_spans(
+            remove_fenced_blocks(source.read_text(encoding="utf-8"))
+        )
         for match in LINK_PATTERN.finditer(text):
             target = match.group("angle") or match.group("bare") or ""
             target = target.replace("\\ ", " ")
@@ -129,7 +137,13 @@ def main() -> int:
 
             relative_links += 1
             destination, fragment = resolve_target(source, target)
-            location = f"{source.relative_to(repository)}:{text.count(chr(10), 0, match.start()) + 1}"
+            try:
+                display_path = source.relative_to(repository)
+            except ValueError:
+                display_path = source.relative_to(docs_dir)
+            location = (
+                f"{display_path}:{text.count(chr(10), 0, match.start()) + 1}"
+            )
 
             if not destination.exists():
                 unresolved.append(f"{location}: missing target {target}")
@@ -142,12 +156,35 @@ def main() -> int:
                 if fragment not in anchors and fragment.lower() not in {
                     anchor.lower() for anchor in anchors
                 }:
-                    unresolved.append(
-                        f"{location}: missing fragment {target}"
-                    )
+                    unresolved.append(f"{location}: missing fragment {target}")
+
+    return len(markdown_files), relative_links, unresolved
+
+
+def main(argv: list[str] | None = None) -> int:
+    repository = Path(__file__).resolve().parents[1]
+    parser = argparse.ArgumentParser(
+        description="Check relative Markdown targets and heading fragments."
+    )
+    parser.add_argument(
+        "docs_dir",
+        nargs="?",
+        type=Path,
+        default=repository / "docs",
+        help="Markdown documentation root (default: repository docs/)",
+    )
+    args = parser.parse_args(argv)
+    docs_dir = args.docs_dir.resolve()
+
+    if not docs_dir.is_dir():
+        parser.error(f"documentation directory does not exist: {docs_dir}")
+
+    markdown_count, relative_links, unresolved = validate_links(
+        docs_dir, repository
+    )
 
     print(f"Checker version: {VERSION}")
-    print(f"Markdown files scanned: {len(markdown_files)}")
+    print(f"Markdown files scanned: {markdown_count}")
     print(f"Relative links checked: {relative_links}")
     print(f"Unresolved targets/fragments: {len(unresolved)}")
     for failure in unresolved:

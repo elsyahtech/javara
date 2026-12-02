@@ -162,8 +162,9 @@ For each change, review and update as applicable:
    changes.
 6. Every changed Markdown file's relative links and anchors; confirm navigation
    still reaches the canonical topic and compatibility paths remain valid.
-   Run `python3 tools/validate_doc_links.py` from the repository root to check
-   the full `docs/` tree with the checked-in standard-library helper.
+   Run `python3 tools/validate_doc_links.py` and
+   `python3 -m unittest discover -s tools/tests -v` from the repository root
+   to check the full `docs/` tree and the helper's focused regression suite.
 7. Configuration names/defaults, endpoint paths and HTTP methods, authorization
    boundaries, migration/deployment instructions, and error behavior against
    production source and relevant tests. Treat tutorials as unverified unless
