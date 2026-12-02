@@ -17,7 +17,10 @@ in the [security assessment](../security/assessment/README.md) and
   and evidence.
 - [Functional and operational test evidence](functional-operational-testing.md):
   records automated/local operational test results, limitations, and
-  workflows for which no test evidence is recorded.
+  workflows for which no result is recorded for the specific operational
+  scenario or environment. This is not a claim that unit or integration tests
+  do not exist; see the [Feature Catalog](../FEATURE-CATALOG.md) for mapped
+  test locations and run references.
 
 ## How to read test status
 
@@ -28,8 +31,9 @@ in the [security assessment](../security/assessment/README.md) and
   tied to a particular build.
 - **Partial**: only the stated configuration or path was exercised.
 - **No evidence recorded**: a tutorial or implementation exists, but no
-  completed test result was found in the records reviewed. This does not mean
-  the feature is broken.
+  completed result for the stated workflow/environment was found in the
+  records reviewed. This does not mean that no unit/integration test exists or
+  that the feature is broken.
 
 Tutorials describe how to run a workflow and what to expect. This assessment
 records what has actually been tested. Keep test credentials, email addresses,

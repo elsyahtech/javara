@@ -77,14 +77,16 @@ unredacted production configuration in this repository or assessment evidence.
 
 | Decision | Current status | Required outcome |
 |---|---|---|
-| Multi-company isolation model | At the pinned baseline, `SHARED` was rejected at startup. The current worktree has partial tenant-scoped support; it still requires review and cross-tenant verification before an isolation claim. | Verify every tenant-owned access path and operational boundary with cross-tenant tests; update the assessment against an explicitly identified source revision. |
+| Multi-company isolation model | At the pinned baseline, `SHARED` was rejected at startup. Later worktree code supports `SINGLE` and `SHARED` tenancy, tenant context, membership, and onboarding. Selected automated global-link/tenant authorization paths are recorded in [`AUTO-E006`](evidence-ledger.md), and a partial local onboarding smoke is recorded in [`OPS-MAN-002`](../../assessments/functional-operational-testing.md). These do not establish exhaustive isolation assurance or deployment behavior. | Review tenant-owned access paths and operational boundaries against an explicitly identified source revision. Reuse the existing test evidence and add tests only for uncovered paths; do not repeat tests solely because their results were not linked from an index. |
 | Supported customer deployment profiles | Open | Define supported environments and responsibility boundaries between JAVARA and each customer. |
 | Industry and jurisdiction overlays | Open | Identify applicable requirements per customer use case; do not infer them from ASVS. |
 | Independent assessment scope | Open | Agree assessor, target release, environment, methods, and report expectations. |
 
-The target isolation model is selected, but no multi-company isolation or
-sector-readiness claim should be treated as verified until the design is
-implemented and its evidence is reviewed.
+`SHARED` tenancy is implemented in later worktree code. Existing automated
+tests and local smoke evidence support only their stated paths; they do not
+establish a blanket claim of complete cross-tenant isolation or
+sector-readiness. Review the evidence against the intended assessment revision
+before making either claim.
 
 ## Assessment method
 

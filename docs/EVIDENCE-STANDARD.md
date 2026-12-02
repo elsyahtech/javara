@@ -21,6 +21,22 @@ test sources where available, and states its limits.
 Implementation state, test coverage, run outcome, evidence quality, and ASVS
 disposition must be tracked separately.
 
+## State the test boundary explicitly
+
+When an external service is involved, separate the result of application tests
+from a test against the real provider:
+
+- Say which unit or integration tests passed and whether dependencies were
+  mocked, run in-process, or supplied by Testcontainers.
+- If a real provider or deployment was not exercised, name it precisely—for
+  example, “External IdP live-provider E2E not run”—instead of saying the
+  feature was “not tested.”
+- A passing local unit/integration run is evidence for its stated scope. It
+  does not prove live-provider interoperability, production configuration, or
+  behavior outside the tested scenarios.
+- Conversely, the absence of a live-provider test does not erase existing
+  unit/integration coverage or its recorded passing result.
+
 ## Where evidence belongs
 
 - **Feature behavior and user knowledge:** add a short “Verification notes”
