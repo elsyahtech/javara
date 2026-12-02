@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -85,6 +87,56 @@ class UserControllerTests {
                 .andExpect(status().isBadRequest());
 
         verifyNoInteractions(service);
+    }
+
+    @Test
+    void updateUserAcceptsStatusOnlyPayload() throws Exception {
+        UserService service = mock(UserService.class);
+        UUID userId = UUID.fromString("11111111-1111-1111-1111-111111111111");
+        UserEntity user = user(userId, "user@example.com", false);
+        when(service.updateUser(eq(userId), any(UserUpdateRequest.class))).thenAnswer(invocation -> {
+            UserUpdateRequest request = invocation.getArgument(1);
+            assertFalse(request.emailProvided());
+            return new ServiceResult<>(user, HttpStatus.OK, "User updated successfully");
+        });
+        MockMvc mockMvc = MockMvcBuilders.standaloneSetup(controller(service)).build();
+
+        mockMvc.perform(put("/api/v1/users/" + userId)
+                        .contentType("application/json")
+                        .content("{\"isActive\":false}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true));
+
+        verify(service).updateUser(eq(userId), any(UserUpdateRequest.class));
+    }
+
+    @Test
+    void updateUserRejectsEmailFieldRegardlessOfValue() throws Exception {
+        UserService service = mock(UserService.class);
+        UUID userId = UUID.fromString("11111111-1111-1111-1111-111111111111");
+        String message = "Please omit the email field from PUT /api/v1/users/{id}; "
+                + "this endpoint only updates account status. "
+                + "For your own email, use POST /api/v1/auth/email/change. "
+                + "To update another user's email as an admin, use "
+                + "POST /api/v1/admin/users/{userId}/email/change.";
+        when(service.updateUser(eq(userId), any(UserUpdateRequest.class))).thenAnswer(invocation -> {
+            UserUpdateRequest request = invocation.getArgument(1);
+            assertTrue(request.emailProvided());
+            return new ServiceResult<>(null, HttpStatus.BAD_REQUEST, message);
+        });
+        MockMvc mockMvc = MockMvcBuilders.standaloneSetup(controller(service)).build();
+
+        mockMvc.perform(put("/api/v1/users/" + userId)
+                        .contentType("application/json")
+                        .content("{\"email\":null,\"isActive\":false}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value(message));
+
+        mockMvc.perform(put("/api/v1/users/" + userId)
+                        .contentType("application/json")
+                        .content("{\"email\":\"unchanged@example.com\",\"isActive\":false}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value(message));
     }
 
     // Verifies that malformed ID formats are rejected by route constraints.
@@ -317,7 +369,7 @@ class UserControllerTests {
     @Test
     void updateUserReturnsWrappedResponseUsingServiceStatusAndMessage() {
         UserService service = mock(UserService.class);
-        UserUpdateRequest request = new UserUpdateRequest("updated@example.com", false);
+        UserUpdateRequest request = new UserUpdateRequest(null, false);
         UserEntity user = user(uuid("user-1"), "updated@example.com", false);
         when(service.updateUser(uuid("user-1"), request)).thenReturn(
                 new ServiceResult<>(user, HttpStatus.OK, "User updated successfully"));
@@ -339,7 +391,7 @@ class UserControllerTests {
     @Test
     void updateUserReturnsWrappedNotFoundUsingServiceStatusAndMessage() {
         UserService service = mock(UserService.class);
-        UserUpdateRequest request = new UserUpdateRequest("updated@example.com", false);
+        UserUpdateRequest request = new UserUpdateRequest(null, false);
         when(service.updateUser(uuid("missing-id"), request)).thenReturn(
                 new ServiceResult<>(null, HttpStatus.NOT_FOUND, "User not found with id: missing-id"));
 

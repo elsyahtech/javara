@@ -148,10 +148,10 @@ class UserConcurrentIntegrationTests extends PostgresRedisTestSupport {
 
         Callable<HttpStatus> firstUpdate = () -> userService.updateUser(
                 user.getId(),
-                new UserUpdateRequest(user.getEmail(), false)).status();
+                new UserUpdateRequest(null, false)).status();
         Callable<HttpStatus> secondUpdate = () -> userService.updateUser(
                 user.getId(),
-                new UserUpdateRequest(user.getEmail(), true)).status();
+                new UserUpdateRequest(null, true)).status();
 
         List<Future<HttpStatus>> futures = executor.invokeAll(
                 List.of(firstUpdate, secondUpdate))
@@ -266,7 +266,7 @@ class UserConcurrentIntegrationTests extends PostgresRedisTestSupport {
 
         Callable<HttpStatus> update = () -> userService.updateUser(
                 user.getId(),
-                new UserUpdateRequest(user.getEmail(), true)).status();
+                new UserUpdateRequest(null, true)).status();
         Callable<HttpStatus> delete = () -> userService.deleteUser(user.getId()).status();
 
         List<Future<HttpStatus>> futures = executor.invokeAll(

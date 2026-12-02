@@ -249,6 +249,20 @@ public class UserService {
                     HttpStatus.BAD_REQUEST,
                     "Use the dedicated password-change endpoint");
         }
+        if (request.emailProvided()) {
+            return new ServiceResult<>(
+                    null,
+                    HttpStatus.BAD_REQUEST,
+                    "Please omit the email field from PUT /api/v1/users/{id}; "
+                            + "this endpoint only updates account status. "
+                            + "For your own email, use POST /api/v1/auth/email/change. "
+                            + "To update another user's email as an admin, use "
+                            + "POST /api/v1/admin/users/{userId}/email/change.");
+        }
+        if (request.isActive() == null) {
+            return new ServiceResult<>(
+                    null, HttpStatus.BAD_REQUEST, "At least one update field is required");
+        }
         UUID tenantId = tenantScopeService.requireTenantId();
         if (tenantScopeService.isSharedMode() && request.isActive() != null) {
             return new ServiceResult<>(
@@ -262,17 +276,6 @@ public class UserService {
         Optional<UserEntity> optionalUser = repository.findMemberByIdForUpdate(id, tenantId);
         if (optionalUser.isPresent()) {
             UserEntity userEntity = optionalUser.get();
-
-            if (!userEntity.getEmail().equals(request.email())) {
-                return new ServiceResult<>(
-                        null,
-                        HttpStatus.BAD_REQUEST,
-                        "Use the dedicated email-change endpoint to update an email address");
-            }
-            if (repository.existsByEmailAndIdNotInIdentityScope(
-                    request.email(), id, userEntity.getIdentityTenantId())) {
-                return new ServiceResult<>(null, HttpStatus.CONFLICT, "Email already exists");
-            }
 
             boolean accountDisabled = Boolean.TRUE.equals(userEntity.getIsActive())
                     && Boolean.FALSE.equals(request.isActive());

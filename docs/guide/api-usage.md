@@ -431,7 +431,7 @@ For browser cookies and CSRF, see the
 | `POST /api/v1/users` | `users:manage` | Creates a USER when `auth-api` is enabled; built-in ADMIN has this permission by default |
 | `GET /api/v1/users/{id}` | Same user or `users:read` | Gets a user; available with `auth-api` or `identity-management` |
 | `GET /api/v1/users/findUserByIdWithSelectedColumns/{id}` | Same user or `users:manage` | Gets selected fields; requires `auth-api` |
-| `PUT /api/v1/users/{id}` | Same user or `users:manage` | Changes active status only; requires `auth-api`; email and password use dedicated endpoints |
+| `PUT /api/v1/users/{id}` | Same user or `users:manage` | Changes active status only; omit the `email` field entirely; password is not accepted |
 | `DELETE /api/v1/users/{id}` | Same user or `users:manage` | Soft-deletes the account and revokes its sessions; requires `auth-api` |
 | `GET /api/v1/users/{userId}/roles` | Same user or `users:read` | Reads the user's assigned roles |
 | `PUT /api/v1/users/{userId}/roles` | `roles:assign` permission | Replaces role assignments in the selected tenant |
@@ -440,6 +440,21 @@ For browser cookies and CSRF, see the
 | `POST /api/v1/roles` | `platform:roles:manage` authority | Creates a custom role |
 | `PUT /api/v1/roles/{key}` | `platform:roles:manage` authority | Updates a custom role |
 | `DELETE /api/v1/roles/{key}` | `platform:roles:manage` authority | Deletes an unassigned custom role |
+
+`PUT /api/v1/users/{id}` updates the active status. Send only the `isActive`
+field:
+
+```json
+{
+  "isActive": false
+}
+```
+
+Do not include `email` in this request, even if it is unchanged or set to
+`null`. To change another user's email as an administrator, use
+`POST /api/v1/admin/users/{userId}/email/change`; to change your own email, use
+`POST /api/v1/auth/email/change`. Both flows require confirmation of the new
+address. Password changes use their dedicated endpoints.
 
 “Same user” means the authenticated account ID must match the `{id}` or
 `{userId}` in the path. This gives a regular authenticated user self-service
@@ -717,9 +732,9 @@ Passwords must be 8–72 characters. Public registration creates an active USER
 whose email must be verified before login. Verification links expire after the
 configured duration (24 hours by default) and can only be used once. The
 resend endpoint responds with `202 Accepted` whether or not an account needs
-verification. User-management `PUT` accepts optional `isActive`; email changes
-must use the dedicated confirmation flow, and including a `password` is
-rejected. Self-service password changes require an authenticated USER or ADMIN
+verification. User-management `PUT` accepts `isActive` only; the `email` field
+must be omitted, and including a `password` is rejected. Email changes must use
+the dedicated confirmation flow. Self-service password changes require an authenticated USER or ADMIN
 session and the current password:
 
 ```http

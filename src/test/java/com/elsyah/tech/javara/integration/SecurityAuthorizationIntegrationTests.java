@@ -504,7 +504,7 @@ class SecurityAuthorizationIntegrationTests extends PostgresRedisTestSupport {
 
         var updateResult = userService.updateUser(
                 user.getId(),
-                new UserUpdateRequest(user.getEmail(), false));
+                new UserUpdateRequest(null, false));
 
         assertEquals(HttpStatus.OK, updateResult.status());
         assertTrue(userRoleService.rolesForUser(user.getId()).isEmpty());
@@ -591,7 +591,7 @@ class SecurityAuthorizationIntegrationTests extends PostgresRedisTestSupport {
 
         var updateResult = userService.updateUser(
                 user.getId(),
-                new UserUpdateRequest(user.getEmail(), false));
+                new UserUpdateRequest(null, false));
         assertEquals(HttpStatus.OK, updateResult.status());
 
         mockMvc.perform(get("/api/v1/users/" + user.getId())

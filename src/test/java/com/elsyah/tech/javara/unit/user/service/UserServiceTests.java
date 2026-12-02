@@ -393,11 +393,9 @@ class UserServiceTests {
         PasswordHashService passwordHashService = new PasswordHashService();
         user.setPassword(passwordHashService.encode("oldpassword"));
         user.setIsActive(true);
-        UserUpdateRequest request = new UserUpdateRequest("old@example.com", false);
+        UserUpdateRequest request = new UserUpdateRequest(null, false);
         when(repository.findMemberByIdForUpdate(uuid("user-1"), TENANT_ID))
                 .thenReturn(Optional.of(user));
-        when(repository.existsByEmailAndIdNotInIdentityScope(
-                "old@example.com", uuid("user-1"), null)).thenReturn(false);
         when(repository.saveAndFlush(user)).thenReturn(user);
 
         ServiceResult<UserEntity> result = new UserService(
@@ -425,7 +423,7 @@ class UserServiceTests {
                 .revokeActiveTokensForUser(org.mockito.ArgumentMatchers.eq(uuid("user-1")), any());
     }
 
-    // Verifies that an email used by another user prevents an update.
+    // Verifies that changing an email through the user update route is rejected.
     @Test
     void updateUserRequiresDedicatedEmailChangeFlow() {
         UserRepository repository = mock(UserRepository.class);
@@ -433,45 +431,85 @@ class UserServiceTests {
         user.setId(uuid("user-1"));
         user.setEmail("old@example.com");
         UserUpdateRequest request = new UserUpdateRequest("taken@example.com", true);
-        when(repository.findMemberByIdForUpdate(uuid("user-1"), TENANT_ID))
-                .thenReturn(Optional.of(user));
 
         ServiceResult<UserEntity> result = newService(repository).updateUser(uuid("user-1"), request);
 
         assertEquals(HttpStatus.BAD_REQUEST, result.status());
-        assertTrue(result.message().contains("dedicated email-change endpoint"));
+        assertEquals(
+                "Please omit the email field from PUT /api/v1/users/{id}; "
+                        + "this endpoint only updates account status. "
+                        + "For your own email, use POST /api/v1/auth/email/change. "
+                        + "To update another user's email as an admin, use "
+                        + "POST /api/v1/admin/users/{userId}/email/change.",
+                result.message());
         assertNull(result.data());
         assertEquals("old@example.com", user.getEmail());
-        verify(repository, never()).saveAndFlush(any());
+        verifyNoInteractions(repository);
     }
 
-    // Verifies that a user may keep its own email during an update.
+    // Verifies that including the unchanged email is also rejected.
     @Test
-    void updateAllowsKeepingOwnEmail() {
+    void updateRejectsIncludingUnchangedEmail() {
         UserRepository repository = mock(UserRepository.class);
         UserEntity user = new UserEntity();
         user.setId(uuid("user-1"));
         user.setEmail("current@example.com");
-        user.setPassword("oldpassword");
-        user.setIsActive(true);
         UserUpdateRequest request = new UserUpdateRequest("current@example.com", null);
-        when(repository.findMemberByIdForUpdate(uuid("user-1"), TENANT_ID))
-                .thenReturn(Optional.of(user));
-        when(repository.existsByEmailAndIdNotInIdentityScope(
-                "current@example.com", uuid("user-1"), null)).thenReturn(false);
-        when(repository.saveAndFlush(user)).thenReturn(user);
 
         ServiceResult<UserEntity> result = newService(repository).updateUser(uuid("user-1"), request);
 
-        assertSame(user, result.data());
+        assertEquals(HttpStatus.BAD_REQUEST, result.status());
+        assertTrue(result.message().contains("Please omit the email field"));
+        assertNull(result.data());
+        verifyNoInteractions(repository);
+    }
+
+    @Test
+    void updateRejectsEmailFieldExplicitlySetToNull() {
+        UserRepository repository = mock(UserRepository.class);
+        UserUpdateRequest request = new UserUpdateRequest(null, false);
+        request.setEmail(null);
+
+        ServiceResult<UserEntity> result = newService(repository).updateUser(uuid("user-1"), request);
+
+        assertEquals(HttpStatus.BAD_REQUEST, result.status());
+        assertTrue(result.message().contains("Please omit the email field"));
+        assertNull(result.data());
+        verifyNoInteractions(repository);
+    }
+
+    @Test
+    void updateAllowsStatusChangeWhenEmailIsOmitted() {
+        UserRepository repository = mock(UserRepository.class);
+        UserEntity user = new UserEntity();
+        user.setId(uuid("user-1"));
+        user.setEmail("current@example.com");
+        user.setIsActive(true);
+        when(repository.findMemberByIdForUpdate(uuid("user-1"), TENANT_ID))
+                .thenReturn(Optional.of(user));
+        when(repository.saveAndFlush(user)).thenReturn(user);
+
+        ServiceResult<UserEntity> result = newService(repository).updateUser(
+                uuid("user-1"), new UserUpdateRequest(null, false));
+
         assertEquals(HttpStatus.OK, result.status());
-        assertEquals("current@example.com", user.getEmail());
-        assertEquals("oldpassword", user.getPassword());
-        assertTrue(user.getIsActive());
-        assertEquals(NOW, user.getUpdatedAt());
-        verify(repository).existsByEmailAndIdNotInIdentityScope(
-                "current@example.com", uuid("user-1"), null);
+        assertSame(user, result.data());
+        assertFalse(user.getIsActive());
+        verify(repository, never()).existsByEmailAndIdNotInIdentityScope(
+                any(), any(), any());
         verify(repository).saveAndFlush(user);
+    }
+
+    @Test
+    void updateRejectsRequestWithoutFields() {
+        UserRepository repository = mock(UserRepository.class);
+
+        ServiceResult<UserEntity> result = newService(repository).updateUser(
+                uuid("user-1"), new UserUpdateRequest(null, null));
+
+        assertEquals(HttpStatus.BAD_REQUEST, result.status());
+        assertEquals("At least one update field is required", result.message());
+        verifyNoInteractions(repository);
     }
 
     @Test
@@ -484,11 +522,9 @@ class UserServiceTests {
         user.setEmail("current@example.com");
         user.setPassword(passwordHashService.encode("samepassword"));
         user.setIsActive(true);
-        UserUpdateRequest request = new UserUpdateRequest("current@example.com", true);
+        UserUpdateRequest request = new UserUpdateRequest(null, true);
         when(repository.findMemberByIdForUpdate(uuid("user-1"), TENANT_ID))
                 .thenReturn(Optional.of(user));
-        when(repository.existsByEmailAndIdNotInIdentityScope(
-                "current@example.com", uuid("user-1"), null)).thenReturn(false);
         when(repository.saveAndFlush(user)).thenReturn(user);
 
         ServiceResult<UserEntity> result = new UserService(
@@ -685,7 +721,7 @@ class UserServiceTests {
 
         ServiceResult<UserEntity> result =
                 newService(repository).updateUser(
-                        uuid("missing-id"), new UserUpdateRequest("user@example.com", true));
+                        uuid("missing-id"), new UserUpdateRequest(null, true));
 
         assertEquals(HttpStatus.NOT_FOUND, result.status());
         assertEquals("User not found with id: " + uuid("missing-id"), result.message());
@@ -701,13 +737,11 @@ class UserServiceTests {
         user.setIsActive(true);
         when(repository.findMemberByIdForUpdate(uuid("user-1"), TENANT_ID))
                 .thenReturn(Optional.of(user));
-        when(repository.existsByEmailAndIdNotInIdentityScope(
-                "admin@example.com", uuid("user-1"), null)).thenReturn(false);
         when(repository.hasPermission(uuid("user-1"), "roles:assign", TENANT_ID)).thenReturn(true);
         when(repository.countActiveRoleManagers(TENANT_ID)).thenReturn(1L);
 
         ServiceResult<UserEntity> result = newService(repository).updateUser(
-                uuid("user-1"), new UserUpdateRequest("admin@example.com", false));
+                uuid("user-1"), new UserUpdateRequest(null, false));
 
         assertEquals(HttpStatus.CONFLICT, result.status());
         assertEquals("The final role manager cannot be disabled", result.message());

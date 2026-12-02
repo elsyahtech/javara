@@ -263,7 +263,7 @@ class UserRepositoryTests extends PostgresRedisTestSupport {
 
     // Verifies that a profile update preserves status and never changes the password.
     @Test
-    void updatingProfileWithoutIsActivePreservesActiveStatusAndPassword() {
+    void updatingStatusPreservesPassword() {
         String email = "password-update-" + UUID.randomUUID() + "@example.com";
         UUID userId = UUID.randomUUID();
         UserEntity existing = user(userId, email, null);
@@ -278,7 +278,7 @@ class UserRepositoryTests extends PostgresRedisTestSupport {
         String originalPassword = existing.getPassword();
         entityManager.clear();
 
-        var result = userService.updateUser(userId, new UserUpdateRequest(email, null));
+        var result = userService.updateUser(userId, new UserUpdateRequest(null, true));
 
         assertEquals(HttpStatus.OK, result.status());
         assertTrue(result.data().getIsActive());

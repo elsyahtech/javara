@@ -217,7 +217,8 @@ public class UserController {
      * ============================================================================
      * ============================== UPDATES A USER ==============================
      * ============================================================================
-     * Updates an existing user by their ID.
+     * Updates an existing user's active status by ID. The email field must be
+     * omitted; email and password changes use their dedicated endpoints.
      *
      * @param id the ID of the user to update
      * @param request the UserUpdateRequest containing mutable profile details
@@ -226,7 +227,7 @@ public class UserController {
      * CURL Command:
      * curl -X PUT http://localhost:8080/api/v1/users/{id} \
      *      -H "Content-Type: application/json" \
-     *      -d '{"email": "newemail@example.com", "isActive": true}'
+     *      -d '{"isActive": false}'
      * 
      */
     @PutMapping("/{id:[0-9a-fA-F-]+}")
