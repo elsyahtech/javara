@@ -21,26 +21,30 @@ API-audit boundary.
 
 ## Findings
 
-### STA-001 — V6/V7 review date predates a later recorded test result
+### STA-001 — V6/V7 review date is ambiguous relative to a later test result
 
 - **Document:** [security/assessment/authentication-session-review.md](security/assessment/authentication-session-review.md),
   “Status and scope” and “Verification performed”.
-- **Type:** Stale review metadata / documentation-to-evidence chronology.
+- **Type:** Review-date metadata ambiguity / documentation-to-evidence
+  chronology.
 - **Evidence:** The status block says `Current review date: 2026-11-28`.
   Later in the same page, the record says `On 2026-11-30, make test passed
   347 tests`. It also states that the invocation SHA and raw output were not
-  retained, so that later run is unpinned evidence; that limitation does not
-  make its date precede the header.
+  retained, so that later run is unpinned evidence. The 2026-11-28 date may be
+  a review checkpoint; the document does not say whether it is intended to
+  cover the later entry.
 - **Canonical owner currently recorded:** The V6/V7 review owns chapter-level
   review history; [security/assessment/evidence-ledger.md](security/assessment/evidence-ledger.md)
   owns run-level evidence and provenance.
 - **Impact/severity:** **P2** — assessors may misread the page's freshness or
-  whether the later test is included in its current review.
-- **Recommendation:** In a future approved content update, either advance the
-  review date to the latest reviewed entry or label `2026-11-28` as a
-  checkpoint date and identify the later entry as a subsequent update. Do not
-  convert the unpinned test result into a requirement-level pass.
-- **Confidence:** 10/10. Both dates are explicitly recorded on the same page.
+  whether the later test is included in the review checkpoint.
+- **Recommendation:** Preserve `2026-11-28` as a checkpoint unless the review
+  owner confirms a later full review. In an approved update, label it
+  explicitly as a checkpoint and identify the 2026-11-30 run as a subsequent
+  evidence entry. Do not convert the unpinned test result into a
+  requirement-level pass.
+- **Confidence:** 10/10 that both dates are recorded; 6/10 that the date is
+  stale, because it may intentionally identify a checkpoint.
 
 ### STA-002 — Historical security evidence is older than current tenancy behavior
 

@@ -19,14 +19,69 @@
     | grep -E '\.md$'
   ```
 
-The 70-file corpus was screened for normalized whole-page and substantial
-paragraph matches, then candidate overlaps were read in context. The screen
-found **no normalized exact whole-document duplicates** and no exact repeated
-paragraphs of 180 or more normalized characters. Similar wording or a shared
-feature name alone was not treated as duplication. This was a one-off
-diagnostic, not a maintained parser, CI check, or semantic similarity score.
-The inventory and ownership map were used to distinguish canonical content
-from tutorials, assessments, indexes, and compatibility pointers.
+The following standard-library command reproduces the lexical screen. It
+removes fenced code and inline-link destinations, normalizes Markdown
+punctuation and case, then compares whole-page hashes and exact normalized
+paragraphs of at least 180 characters:
+
+```bash
+python3 - <<'PY'
+import hashlib
+import re
+import subprocess
+from collections import defaultdict
+
+BASELINE = "c4a558969b03caac80410a3bfc0dcb354a52a3ad"
+paths = subprocess.check_output(
+    ["git", "ls-tree", "-r", "--name-only", BASELINE, "--", "docs"],
+    text=True,
+).splitlines()
+paths = [path for path in paths if path.endswith(".md")]
+
+def normalize(text):
+    text = re.sub(r"```.*?```|~~~.*?~~~", " ", text, flags=re.S)
+    text = re.sub(r"\]\([^)]*\)", "]", text)
+    text = re.sub(r"[#>*`_~|]", " ", text).lower()
+    return re.sub(r"[^a-z0-9]+", " ", text).strip()
+
+whole_pages = defaultdict(list)
+paragraph_owners = defaultdict(set)
+for path in paths:
+    text = subprocess.check_output(
+        ["git", "show", f"{BASELINE}:{path}"], text=True
+    )
+    normalized = normalize(text)
+    if normalized:
+        whole_pages[hashlib.sha256(normalized.encode()).hexdigest()].append(path)
+    for paragraph in re.split(r"\n\s*\n", text):
+        normalized_paragraph = normalize(paragraph)
+        if len(normalized_paragraph) >= 180:
+            paragraph_owners[normalized_paragraph].add(path)
+
+exact = [group for group in whole_pages.values() if len(group) > 1]
+repeated = [owners for owners in paragraph_owners.values() if len(owners) > 1]
+print(f"Markdown files scanned: {len(paths)}")
+print(f"Normalized whole-document duplicate groups: {len(exact)}")
+print(
+    "Repeated normalized paragraphs (>=180 chars, >1 document): "
+    f"{len(repeated)}"
+)
+PY
+```
+
+Recorded output:
+
+```text
+Markdown files scanned: 70
+Normalized whole-document duplicate groups: 0
+Repeated normalized paragraphs (>=180 chars, >1 document): 0
+```
+
+This is a lexical screen, not a maintained parser, CI check, or semantic
+similarity score. It does not decide whether two procedures have the same
+intent. Candidate overlaps were classified manually against the
+[inventory](DOCUMENTATION-INVENTORY.md) and
+[ownership map](DOCUMENTATION-OWNERSHIP.md); the detailed decisions follow.
 
 ## Findings
 
@@ -43,22 +98,29 @@ from tutorials, assessments, indexes, and compatibility pointers.
   built-in login route returning `404` and user reads requiring an accepted
   token. The runtime-module tutorial additionally sets
   `rate-limiting: false`; the identity-management tutorial does not state that
-  setting. The identity-management tutorial links to the external IdP tutorial
-  for provider setup.
+  setting. The runtime modules guide says authentication rate limiting is
+  inactive when `auth-api` is off. Source conditions on
+  [`AuthRateLimitInterceptor`](../src/main/java/com/elsyah/tech/javara/middleware/interceptor/AuthRateLimitInterceptor.java)
+  and [`AuthRateLimiter`](../src/main/java/com/elsyah/tech/javara/middleware/ratelimit/AuthRateLimiter.java)
+  require both `rate-limiting=true` and `auth-api=true`. Thus the explicit
+  `false` is optional in this profile, not a requirement; no behavior
+  discrepancy was found. The identity-management tutorial links to the
+  external IdP tutorial for provider setup.
 - **Canonical owner currently recorded:** [guide/runtime-modules.md](guide/runtime-modules.md)
   owns module compatibility; [guide/external-idp-integration.md](guide/external-idp-integration.md)
   owns provider configuration and behavior. The tutorials own their respective
   workflows, per [DOCUMENTATION-OWNERSHIP.md](DOCUMENTATION-OWNERSHIP.md).
-- **Impact/severity:** **P2** — a reader may treat the repeated profile
-  snippets as interchangeable configuration recipes; a later change could
-  leave them inconsistent.
-- **Recommendation:** Keep both workflows for now. If consolidation is
-  approved, make the runtime-module tutorial the shared profile reference and
-  have the focused identity-management tutorial link to it while retaining
-  its route/permission checks. Do not infer that either tutorial was executed
-  in this audit.
-- **Confidence:** 9/10. The shared text and differing profile fields are
-  directly visible; no tutorial execution was performed.
+- **Impact/severity:** **P3** — the current difference is an optional,
+  explicit setting and does not change auth rate limiting while `auth-api` is
+  off. Future profile changes could still create confusing drift.
+- **Recommendation:** Keep both workflows for now. Do not require the two
+  tutorials to set `rate-limiting` identically solely for this profile. If
+  consolidation is approved, make the runtime-module tutorial the shared
+  profile reference and have the focused identity-management tutorial link to
+  it while retaining its route/permission checks. Do not infer that either
+  tutorial was executed in this audit.
+- **Confidence:** 10/10 that `rate-limiting: false` is optional for the
+  built-in auth limiter when `auth-api` is off; 9/10 for the future drift risk.
 
 ### DPA-002 — User tenancy guidance and security model explain adjacent concepts
 

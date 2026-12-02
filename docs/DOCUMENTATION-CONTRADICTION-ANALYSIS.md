@@ -44,8 +44,9 @@ security disposition was changed as part of this analysis.
   should be `Pending` versus `Not assessed`, then reconcile the rollups in all
   four pages from the assessor-approved matrix. Do not choose the row or alter
   a formal disposition based only on this count.
-- **Confidence:** 10/10. The 345 result cells were counted at the pinned
-  baseline; the summary values and matrix header are explicit.
+- **Confidence:** 10/10 that the rollup and row counts disagree. This does not
+  establish which requirement status is correct; that decision belongs to the
+  assessment owner.
 
 Reproduction of the result-column count from the repository root:
 
@@ -55,24 +56,27 @@ git show c4a558969b03caac80410a3bfc0dcb354a52a3ad:docs/security/asvs-matrix.md \
     END {for (s in n) print s, n[s]}'
 ```
 
-### CON-002 — V6/V7 “current review date” predates recorded verification
+### CON-002 — V6/V7 review-date label is ambiguous after a later test entry
 
 - **Document:** [security/assessment/authentication-session-review.md](security/assessment/authentication-session-review.md).
-- **Type:** Documentation vs test-evidence chronology; same-page metadata
-  conflict.
+- **Type:** Documentation vs test-evidence chronology; the date label's
+  intended scope is unclear.
 - **Evidence:** “Status and scope” says `Current review date: 2026-11-28`;
   “Verification performed” later records a `2026-11-30` `make test` result.
   The same later entry says the invocation SHA and raw output were not
-  retained, so the result remains unpinned.
+  retained, so the result remains unpinned. The earlier date may identify a
+  checkpoint rather than a false or superseded date.
 - **Canonical owner currently recorded:** The V6/V7 review owns review
   chronology and chapter-level conclusions; the evidence ledger owns run-level
   provenance.
-- **Impact/severity:** **P2** — the page's freshness and the relation between
-  its review date and later test evidence are unclear.
+- **Impact/severity:** **P2** — readers cannot tell whether the review date
+  includes the later evidence or marks an earlier checkpoint.
 - **Recommendation:** See [STA-001](DOCUMENTATION-STALE-CONTENT-ANALYSIS.md):
-  relabel the date as a checkpoint or advance it in an approved update, while
-  retaining the unpinned limitation.
-- **Confidence:** 10/10. Both dates and the provenance limitation are explicit.
+  retain `2026-11-28` as a checkpoint unless the review owner confirms a later
+  full review; label the subsequent test entry separately and retain its
+  unpinned limitation.
+- **Confidence:** 10/10 that the two dates are present; 6/10 that they
+  contradict, since the earlier date may be a checkpoint.
 
 ## Cross-checks without a verified contradiction
 

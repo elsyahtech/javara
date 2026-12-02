@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 LINK_PATTERN = re.compile(
     r"!?\[(?:\\.|[^\]])*\]\(\s*(?:<(?P<angle>[^>]+)>|(?P<bare>(?:\\.|[^)\s])+))"
 )
@@ -99,7 +99,15 @@ def markdown_anchors(path: Path) -> set[str]:
 
 
 def is_external(target: str) -> bool:
-    return target.startswith(("//", "http://", "https://", "mailto:", "tel:", "data:"))
+    if target.startswith("//"):
+        return True
+    return urlsplit(target).scheme.lower() in {
+        "http",
+        "https",
+        "mailto",
+        "tel",
+        "data",
+    }
 
 
 def resolve_target(source: Path, target: str) -> tuple[Path, str]:

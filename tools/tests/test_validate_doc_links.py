@@ -98,6 +98,14 @@ class ValidateDocLinksTests(unittest.TestCase):
         self.assertEqual(link_count, 1)
         self.assertEqual(failures, [])
 
+    def test_external_uri_scheme_is_case_insensitive(self) -> None:
+        self.write("docs/source.md", "[external](HTTPS://example.com/path)\n")
+
+        _, link_count, failures = self.check()
+
+        self.assertEqual(link_count, 0)
+        self.assertEqual(failures, [])
+
     def test_directory_and_file_outside_docs_resolve(self) -> None:
         self.write(
             "docs/source.md",

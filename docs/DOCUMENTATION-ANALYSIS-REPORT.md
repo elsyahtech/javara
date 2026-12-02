@@ -21,17 +21,18 @@ baseline were limited to documentation-checker material; the application
 source tree was unchanged. All source comparisons in this phase are pinned to
 the requested baseline, not inferred from later commits.
 
-**No existing document, path, heading, anchor, or application source was
-changed.** The four Phase 4 analysis papers are new working artifacts and are
-outside the 70-document baseline they analyze.
+The original Phase 4 pass added four working papers without moving, merging,
+deleting, or rewriting baseline documents. This auditor follow-up updates
+those analysis papers and the checker documentation; it does not change
+application source, the ASVS matrix, or any formal assessment disposition.
 
 ## Findings by priority
 
 | Priority | Finding | Type | Documents | Confidence | Disposition |
 |---|---|---|---|---:|---|
-| P2 | [CON-001](DOCUMENTATION-CONTRADICTION-ANALYSIS.md): ASVS summary says 4/17/324, while the matrix result rows count 4/18/323. | Documentation vs assessment record | ASVS matrix, assessment README, scope, V6/V7 review | 10/10 | Assessment-owner reconciliation required; no disposition changed. |
-| P2 | [CON-002](DOCUMENTATION-CONTRADICTION-ANALYSIS.md) / [STA-001](DOCUMENTATION-STALE-CONTENT-ANALYSIS.md): review date is 2026-11-28, but a later 2026-11-30 test run is recorded. | Documentation vs evidence chronology | V6/V7 review | 10/10 | Clarify date in a future approved update; preserve unpinned evidence limitation. |
-| P2 | [DPA-001](DOCUMENTATION-DUPLICATION-ANALYSIS.md): two tutorials repeat the external-user module profile with a field difference. | Partial duplication / drift risk | Identity-management and runtime-module tutorials | 9/10 | Keep both; consider one shared profile reference if consolidation is approved. |
+| P2 | [CON-001](DOCUMENTATION-CONTRADICTION-ANALYSIS.md): ASVS summary says 4/17/324, while the matrix result rows count 4/18/323. | Documentation vs assessment record | ASVS matrix, assessment README, scope, V6/V7 review | 10/10 for discrepancy | Assessment-owner reconciliation required; no disposition changed. |
+| P2 | [CON-002](DOCUMENTATION-CONTRADICTION-ANALYSIS.md) / [STA-001](DOCUMENTATION-STALE-CONTENT-ANALYSIS.md): `2026-11-28` may be a checkpoint, while a later `2026-11-30` test entry exists. | Date-scope ambiguity | V6/V7 review | 10/10 for dates; 6/10 for staleness | Label the earlier date as a checkpoint if confirmed; preserve unpinned evidence limitation. |
+| P3 | [DPA-001](DOCUMENTATION-DUPLICATION-ANALYSIS.md): two tutorials repeat the external-user module profile; `rate-limiting: false` is optional when `auth-api` is off. | Partial duplication, no behavior mismatch found | Identity-management and runtime-module tutorials | 10/10 for optional setting | Keep both; no need to align this flag solely for the profile. |
 | P2 | [DPA-003](DOCUMENTATION-DUPLICATION-ANALYSIS.md): assessment status rollups are repeated; the current mismatch is recorded in CON-001. | Intentional summary duplication | Four security-assessment pages | 10/10 | Keep concise summaries derived from the matrix; reconcile together. |
 | P3 | [DPA-002](DOCUMENTATION-DUPLICATION-ANALYSIS.md): tenancy behavior and security model share concepts but have distinct audiences and owners. | Conceptual overlap / intentional reference | Tenancy guide and tenant security model | 9/10 | Preserve ownership boundary; no consolidation proposed. |
 | P3 | [DPA-004](DOCUMENTATION-DUPLICATION-ANALYSIS.md): feature IDs recur across the catalog and Phase 3 crosswalks. | Intentional reference | Catalog, inventory, gap analysis, ownership map | 9/10 | Preserve their distinct responsibilities and keep the catalog authoritative for IDs. |
@@ -69,6 +70,11 @@ for snapshot and source-version checks.
 - The review did not re-run application tests or tutorials. Historical test
   records were not upgraded to current evidence, and an unpinned run remains
   unpinned.
+- The duplication screen is reproducible using the command in
+  [DOCUMENTATION-DUPLICATION-ANALYSIS.md](DOCUMENTATION-DUPLICATION-ANALYSIS.md).
+- Link checker v1.2.0 and its 10-test regression suite were run locally for
+  this follow-up. The auditor reported no GitHub Actions run or combined-status
+  evidence; no CI pass is claimed, and CI integration remains deferred.
 - Endpoint comparison remains selected, not exhaustive: this phase did not
   enumerate every DTO, status code, authorization expression, generated API
   schema, or every failure path. The limit in
@@ -84,8 +90,8 @@ Detailed contradiction evidence and bounded source checks are in
 1. Ask the assessment owner to reconcile the matrix result-cell count with its
    four repeated status summaries; retain the matrix as the stated
    per-requirement owner.
-2. Clarify the V6/V7 review date relative to the 2026-11-30 test entry, without
-   implying that its unpinned run is a requirement-level pass.
+2. Confirm whether the V6/V7 `2026-11-28` date is a checkpoint; if so, label
+   it as such and keep the `2026-11-30` run unpinned.
 3. Keep the two module tutorials as distinct workflows unless their owner
    approves a shared configuration reference.
 4. Preserve historical security documents and their pinned baselines. Do not
@@ -95,10 +101,11 @@ Detailed contradiction evidence and bounded source checks are in
 
 ## Completion boundary
 
-The 70-file baseline was enumerated and screened; document states were
-reconciled with the Phase 3 inventory; candidate overlap, known historical
-snapshots, the status-count discrepancy, and the review-date mismatch are
-recorded with owners, evidence, impact, confidence, and recommendations.
+The 70-file baseline was enumerated and screened using the reproducible
+command in the duplication analysis; document states were reconciled with the
+Phase 3 inventory; candidate overlap, known historical snapshots, the
+status-count discrepancy, and the review-date ambiguity are recorded with
+owners, evidence, impact, confidence, and recommendations.
 The source/API comparison remains explicitly bounded. This report completes
 analysis only; it does not approve any proposed consolidation or content
 change.
