@@ -22,18 +22,23 @@ in the [security assessment](../security/assessment/README.md) and
   do not exist; see the [Feature Catalog](../FEATURE-CATALOG.md) for mapped
   test locations and run references.
 
-## How to read test status
+## How to read evidence status
 
-- **Automated regression passed**: the named automated command passed for the
-  recorded run; it does not prove that every tutorial step works.
-- **Observed locally**: a local workflow was reported as exercised. Unless a
-  source SHA and retained artifact are stated, it is not reproducible evidence
-  tied to a particular build.
-- **Partial**: only the stated configuration or path was exercised.
-- **No evidence recorded**: a tutorial or implementation exists, but no
-  completed result for the stated workflow/environment was found in the
-  records reviewed. This does not mean that no unit/integration test exists or
-  that the feature is broken.
+Each evidence record should separate three dimensions:
+
+- **Test coverage:** `mapped`, `partial`, or `not_mapped` for test sources
+  associated with the stated scope.
+- **Execution result:** `passed`, `failed`, `not_run`, or `not_recorded` for
+  the named check. `not_recorded` means the records do not establish the
+  outcome; it must not be silently changed to `not_run`.
+- **Evidence quality:** `reproducible`, `incomplete`, `unpinned`, or
+  `no_evidence`, describing provenance and repeatability.
+
+These values do not replace one another. For example, a local workflow may
+have mapped automated tests, a reported passing manual observation, and
+incomplete evidence because the source SHA or raw result was not retained.
+See the [Evidence Standard](../EVIDENCE-STANDARD.md) for definitions and
+recording rules.
 
 Tutorials describe how to run a workflow and what to expect. This assessment
 records what has actually been tested. Keep test credentials, email addresses,

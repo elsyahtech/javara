@@ -39,14 +39,25 @@ Every code-derived feature area receives a stable domain ID, for example
 severity or completion scores. Once published, do not reuse an ID for a
 different capability.
 
+The [Feature Catalog](FEATURE-CATALOG.md) currently contains an initial
+inventory only. Its listed IDs do not establish that the full source tree has
+been inventoried; retain `Not assessed` for unchecked mappings until the
+Phase 2 source-tree review is complete.
+
 For each feature, the catalog should link:
 
 1. Main production-code entry points and relevant configuration.
-2. Canonical guide and tutorial, or explicitly mark documentation as missing.
-3. Unit, integration, and negative/concurrency tests where they exist.
+2. Canonical guide and tutorial, or explicitly mark the mapping state.
+3. Unit, integration, and negative/concurrency tests as separate mappings
+   where they apply.
 4. Functional/operational evidence and its limitations.
 5. ASVS requirements only when the mapping is established in the security
    assessment. The catalog does not declare ASVS requirements passed.
+
+For each mapping, use `Mapped`, `Partial`, `Missing`, `Not assessed`, or
+`Not applicable — <reason>` as defined in the Feature Catalog. Do not treat
+`Not assessed` as evidence that an artifact is absent, or use `Not applicable`
+without a feature-specific rationale.
 
 Features may be grouped when they share an implementation boundary, but
 related capabilities that need separate verification (for example JWT
@@ -60,13 +71,27 @@ independently:
 
 - **Implementation:** `Implemented`, `Partially implemented`,
   `Not implemented`, or `Not assessed`.
-- **Test coverage:** `Automated coverage mapped`, `Coverage partial`, or
-  `Coverage not mapped`.
-- **Evidence:** `Evidence available`, `Evidence incomplete`, or
-  `No evidence recorded`.
-- **Documentation:** `Mapped`, `Partial`, or `Missing`.
+- **Test coverage:** `mapped`, `partial`, or `not_mapped`. This says whether
+  relevant test sources are linked and how much of the stated feature scope
+  they cover; it does not report a run outcome.
+- **Execution result:** `passed`, `failed`, `not_run`, or `not_recorded`.
+  `not_run` requires an explicit record that the named check was not executed;
+  use `not_recorded` when the run outcome cannot be established from retained
+  records.
+- **Evidence quality:** `reproducible`, `incomplete`, `unpinned`, or
+  `no_evidence`. This describes provenance and reproducibility, not coverage or
+  whether a run passed.
+- **Documentation mapping:** `Mapped`, `Partial`, `Missing`, `Not assessed`,
+  or `Not applicable — <reason>`. `Missing` means the relevant review found no
+  required document; `Not assessed` means the mapping has not been checked.
 - **ASVS:** use the disposition in the security assessment only; never infer
   `Pass` from implementation or a passing test.
+
+Coverage, execution result, and evidence quality are independent dimensions.
+For example, linked test sources can have a recorded passing run while the
+evidence remains unpinned. `No evidence` is an evidence-quality value; it must
+not be used to imply that test coverage is not mapped or that a test was not
+run.
 
 Use `Not assessed` when source inspection has not established absence. Lack of
 a test record is not proof that no test or implementation exists.

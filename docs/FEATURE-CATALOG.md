@@ -5,11 +5,18 @@ implementation. The catalog is derived from production-code entry points
 (controllers, services, middleware/configuration, and setup/migration
 scripts), not from the tutorial list.
 
-This is the initial code-derived inventory for the staged redesign. The IDs
-are stable domain identifiers; the next inventory pass will check whether the
-groupings cover the full source-code feature set and classify implementation,
-coverage, run, evidence, documentation, and ASVS states separately. Do not
-treat a catalog row or a linked test class as a completion or pass claim.
+## Inventory status
+
+**Initial inventory; Phase 2 source-tree completeness review is pending.**
+The 18 IDs currently listed are identified domains, not a confirmed count of
+all JAVARA features. The groupings have not yet been checked against the full
+source tree. Do not treat this catalog as exhaustive or any row, linked test
+class, or evidence reference as a completion or pass claim.
+
+The IDs are stable domain identifiers and may be extended when Phase 2 finds
+additional feature areas; do not reuse an existing ID for a different area.
+Implementation state, test coverage, execution result, evidence quality,
+documentation, and ASVS disposition remain separate dimensions.
 
 A code entry point means the capability exists in the codebase; it does not
 mean every path is complete, enabled in every deployment, or production-ready.
@@ -20,12 +27,22 @@ test or scenario has passed on the current commit.
 
 ## How to interpret this first-pass inventory
 
+- **Inventory completeness:** the source-tree review is still pending. The
+  current 18 rows are a baseline for that review, not a claim that every
+  feature has been found.
+- **Unlisted mappings:** the current grouped columns show known links only.
+  An omitted configuration, guide, tutorial, or test category is `Not
+  assessed` until the relevant Phase 2 search is complete; it is not
+  automatically `Missing` or `Not applicable`.
 - **Implementation:** linked entry points establish that code exists for the
   area; completeness and deployment readiness have not been assessed per row.
 - **Test coverage:** linked classes are test locations. Case-level coverage
   and current-commit run outcomes are not inferred from those links.
-- **Evidence:** only named evidence records have a recorded result. An absent
-  evidence reference means it is not mapped here, not that no test exists.
+- **Execution result and evidence quality:** only named evidence records have
+  a recorded outcome. An absent evidence reference means it is not mapped
+  here, not that no test exists or was never run. Use the separate
+  `test_coverage`, `execution_result`, and `evidence_quality` fields defined in
+  [EVIDENCE-STANDARD.md](EVIDENCE-STANDARD.md) when assigning statuses.
 - **Broad regression:** [`OPS-AUTO-003`](assessments/functional-operational-testing.md)
   records a 347-test project run that
   passed; it is unpinned and has no per-feature breakdown, so it is regression
@@ -35,9 +52,45 @@ test or scenario has passed on the current commit.
 - **ASVS:** the security assessment is authoritative. A feature or test link
   does not imply an ASVS mapping or `Pass`.
 
+## Phase 2 mapping requirements
+
+When the source-tree inventory is completed, normalize each feature ID against
+the same mapping fields. Do not force a document or test type to exist for
+every feature:
+
+| Mapping field | Record |
+|---|---|
+| Implementation entry point | Relevant production classes, scripts, migrations, or other source entry points. |
+| Configuration | Properties, environment variables, profiles, defaults, and configuration classes, where relevant. |
+| Canonical guide | The user-facing guide, or an explicit mapping state. |
+| Tutorial | The executable workflow, or an explicit mapping state. |
+| Unit tests | Relevant test classes/methods, or an explicit mapping state. |
+| Integration tests | Relevant test classes/methods, or an explicit mapping state. |
+| Negative/concurrency tests | Relevant rejection, failure, race, or concurrency cases, or an explicit mapping state. |
+| Functional evidence | Evidence IDs for automated and local operational results, with scope and limits. |
+| ASVS mapping | Requirement IDs only when established by the security assessment; do not infer applicability from a feature name. |
+
+Use the following mapping values consistently, with a reason where required:
+
+- `Mapped`: the relevant source or artifact was found and linked.
+- `Partial`: some relevant sources are linked, but the mapping is known to be
+  incomplete.
+- `Missing`: the applicable source-tree/documentation search was completed and
+  the expected artifact does not exist.
+- `Not assessed`: the mapping has not yet been checked or the review is
+  incomplete. This is the default during the pending Phase 2 inventory.
+- `Not applicable — <reason>`: the category genuinely does not apply to the
+  feature; state why. For ASVS, use this only when supported by the formal
+  assessment, not as a shortcut for an unmapped requirement.
+
+Do not leave a mapping blank: a blank cannot distinguish a missing artifact
+from an unfinished inventory. The current index groups configuration with
+implementation, guides with tutorials, and test types together; this is a
+first-pass presentation, not yet the normalized Phase 2 mapping.
+
 ## Feature index
 
-| ID | Feature area | Main implementation / configuration | Guide and tutorial | Automated test locations | Test/evidence status |
+| ID | Feature area | Main implementation / configuration | Guide and tutorial | Automated test locations | Evidence references and scope |
 |---|---|---|---|---|---|
 | SETUP-001 | Installation, setup, and runtime module selection | [setup scripts](../scripts/setup.sh), [configuration support](../scripts/configuration-support.sh), [feature module configuration](../src/main/java/com/elsyah/tech/javara/middleware/feature/FeatureModulesConfiguration.java), `app.features.*` | [Getting started](guide/getting-started.md), [runtime modules](guide/runtime-modules.md), [module tutorial](tutorial/runtime-module-selection.md), [first API workflow](tutorial/first-api-workflow.md) | [FeatureModulesConfigurationTests](../src/test/java/com/elsyah/tech/javara/unit/middleware/feature/FeatureModulesConfigurationTests.java), [FeatureModulesIntegrationTests](../src/test/java/com/elsyah/tech/javara/integration/FeatureModulesIntegrationTests.java), [setup script regression](../scripts/test-setup-scripts.sh) | [`OPS-AUTO-001`](assessments/functional-operational-testing.md) / [`OPS-AUTO-002`](assessments/functional-operational-testing.md), [`OPS-AUTO-004`](assessments/functional-operational-testing.md), [`OPS-MAN-001`](assessments/functional-operational-testing.md) / [`OPS-MAN-003`](assessments/functional-operational-testing.md). Feature-module configuration is tested; a complete installer-managed Docker installation is not separately evidenced. |
 | AUTH-001 | Built-in authentication and account lifecycle: registration, verification, login, password change/reset, refresh, logout | [AuthController](../src/main/java/com/elsyah/tech/javara/controller/auth/AuthController.java), [AuthService](../src/main/java/com/elsyah/tech/javara/service/auth/AuthService.java), [UserService](../src/main/java/com/elsyah/tech/javara/service/user/UserService.java), `app.features.auth-api` | [Authentication protection](guide/authentication-protection.md), [email and verification](guide/email-and-verification.md), [account lifecycle tutorial](tutorial/account-lifecycle.md), [first API workflow](tutorial/first-api-workflow.md) | [AuthControllerTests](../src/test/java/com/elsyah/tech/javara/unit/auth/controller/AuthControllerTests.java), [AuthServiceTests](../src/test/java/com/elsyah/tech/javara/unit/auth/service/AuthServiceTests.java), [UserServiceTests](../src/test/java/com/elsyah/tech/javara/unit/user/service/UserServiceTests.java), [EmailVerificationIntegrationTests](../src/test/java/com/elsyah/tech/javara/integration/EmailVerificationIntegrationTests.java) | Focused auth/session regression passed in [`AUTO-E005`](security/assessment/evidence-ledger.md); local registration/login/verification/logout observations: [`OPS-MAN-001`](assessments/functional-operational-testing.md) / [`OPS-MAN-004`](assessments/functional-operational-testing.md), [`MAN-E001`](security/assessment/evidence-ledger.md) / [`MAN-E002`](security/assessment/evidence-ledger.md) / [`MAN-E007`](security/assessment/evidence-ledger.md). These do not replace requirement-specific ASVS assessment. |
@@ -68,9 +121,11 @@ When adding or changing a production feature:
    tutorial should be stated rather than inferred.
 3. Add evidence to the appropriate assessment record and link it from the
    feature row. Keep ASVS requirement evidence in `docs/security/assessment/`.
-4. Keep test status factual: a test class existing is not the same as a
-   recorded passing run, and local smoke evidence is not staging/production
-   verification.
+4. Record `test_coverage`, `execution_result`, and `evidence_quality`
+   independently per stated scope, following
+   [EVIDENCE-STANDARD.md](EVIDENCE-STANDARD.md). A test class existing is not
+   the same as a passing run, and local smoke evidence is not
+   staging/production verification.
 
 This catalog is a navigation map, not a substitute for source review,
 requirement-level assessment, or release sign-off.

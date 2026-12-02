@@ -60,22 +60,26 @@ was tested merely because it exists.
 ## Verification note format
 
 Use a concise acknowledgement of the behavior learned. Avoid raw transcripts
-or a play-by-play report.
+or a play-by-play report. YAML is not required. Use this lightweight Markdown
+shape for new or updated evidence, including only fields that apply:
 
 ```text
 ### Verification notes
+- Evidence ID: <stable evidence ID>
 - Feature ID: <stable catalog ID>
-- Coverage: <unit / integration / local E2E / staging>
-- Confirmed behavior: <what succeeded or was correctly rejected>
-- Test reference: <class, method, command, or evidence ID>
-- Build and environment: <commit SHA if known; profile and dependencies>
-- Limits: <what this result does not establish>
+- Verification: <unit / integration / manual / local E2E> — <result>; <date>
+- Build/environment: <commit SHA or not recorded; profile and environment class>
+- Scope: confirmed <behavior>; not verified <relevant boundary>
+- Reference: <class, method, command, or canonical evidence record>
 ```
 
 In a user-facing guide, keep the prose focused on confirmed behavior and
 troubleshooting advice; link the evidence ID or assessment for provenance.
-If a SHA, test command, profile, or result artifact was not retained, say
-`not recorded` rather than infer it from the current checkout.
+Do not duplicate a full run report across documents: keep the canonical result
+in its assessment and link to it from the guide/catalog. If a SHA, command,
+profile, or result artifact is unavailable, say `not recorded` rather than
+infer it from the current checkout. Do not reconstruct missing metadata for
+historical evidence without a source record.
 
 ## Evidence identifiers and provenance
 
@@ -84,9 +88,11 @@ If a SHA, test command, profile, or result artifact was not retained, say
 - New feature-specific evidence may use `EV-<FEATURE-ID>-NNN`, for example
   `EV-TEN-001-001`. Link it from the feature catalog and the relevant
   assessment.
-- Record the date, exact command or manual workflow, test count/result when
-  applicable, commit SHA or `not recorded`, configuration profile, and
-  environment class (`local`, `staging`, or `production`).
+- For new evidence, capture its ID, feature ID, verification type, result,
+  date, scope, and environment class (`local`, `staging`, or `production`).
+  Add the exact command or manual workflow, test count, commit SHA, profile,
+  and relevant dependency details when available; mark unknown values
+  `not recorded`.
 - Preserve failures and corrections as separate observations. A later pass
   does not erase the earlier failure; state which code/configuration was
   retested.
@@ -94,18 +100,51 @@ If a SHA, test command, profile, or result artifact was not retained, say
   tokens, OTPs, private keys, personal email addresses, raw IP addresses, or
   customer data.
 
-## Evidence status
+## Evidence status dimensions
 
-Use distinct values rather than a single “tested” badge:
+Never collapse test coverage, execution outcome, and evidence quality into a
+single status. Record each dimension independently and scope it to a named
+feature, scenario, and evidence reference:
 
-- `Coverage mapped`: test code is linked.
-- `Run passed`: the recorded run passed; include its scope and build binding.
-- `Observed locally`: manual behavior was reported; say whether the build is
-  pinned.
-- `Evidence incomplete`: there is a result, but important provenance or scope
-  is missing.
-- `No evidence recorded`: no result was found in the records reviewed; this
-  does not imply the feature is broken.
+| Dimension | Allowed values | Meaning |
+|---|---|---|
+| `test_coverage` | `mapped`, `partial`, `not_mapped` | Whether relevant automated test sources are linked for the stated scope. `mapped` means locations are identified, not that coverage is complete. |
+| `execution_result` | `passed`, `failed`, `not_run`, `not_recorded` | Outcome of the named check. Use `not_run` only when records explicitly confirm it was not run; use `not_recorded` when the outcome is unknown or not retained. |
+| `evidence_quality` | `reproducible`, `incomplete`, `unpinned`, `no_evidence` | Provenance and repeatability of the result. `no_evidence` means no result was found for the stated scope; it says nothing about test-source coverage. |
+
+Use the most specific scope supported by the record. A passing run for selected
+cases does not make the entire feature `passed`; state the cases and evidence
+reference. A manual observation may have `execution_result: passed` while
+`test_coverage: not_mapped` if no automated test source is linked to that
+workflow.
+
+Evidence-quality values are mutually exclusive summaries:
+
+- `reproducible`: the source/build, exact command or manual steps, environment,
+  and sanitized result are retained well enough to repeat the check.
+- `unpinned`: the scope, command/steps, environment, and result are recorded,
+  but no immutable source/build identifier is available.
+- `incomplete`: other material scope, result, environment, or provenance
+  details are missing; use this instead of `unpinned` when missing details go
+  beyond the source/build binding.
+- `no_evidence`: no result was found for the stated scope in the records
+  reviewed.
+
+Example:
+
+```yaml
+test_coverage: mapped
+execution_result: passed
+evidence_quality: unpinned
+source_sha: not_recorded
+environment: local
+evidence_ref: OPS-AUTO-003
+scope: project regression suite; not a per-feature verification
+```
+
+Keep the evidence reference and scope beside the dimensions. A missing run
+record is not proof that a test was never run, and a passing test or local
+observation is not an ASVS `Pass`.
 
 Never describe a feature as “verified” without stating the verified path and
 environment. Never mark an ASVS requirement `Pass` based only on feature
