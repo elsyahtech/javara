@@ -1,0 +1,102 @@
+# Documentation Structure and Governance
+
+## Purpose
+
+This document defines where JAVARA documentation belongs and which page owns
+each kind of information. The goal is one navigable portal with distinct paths
+for users, engineers, and auditors, without moving existing pages before
+content ownership and duplication have been reviewed.
+
+The [documentation portal](README.md) is the entry point. The
+[Feature Catalog](FEATURE-CATALOG.md) is the code-derived map of capabilities,
+documentation, tests, and evidence.
+
+## Reader paths
+
+| Reader | Need | Start here |
+|---|---|---|
+| JAVARA user/developer | Install, configure, call APIs, and troubleshoot | [Getting started](guide/getting-started.md), [Tutorials](tutorial/README.md), [Guides](guide/README.md) |
+| Engineer/integrator | Understand implementation areas, configuration contracts, tests, and integration points | [Feature Catalog](FEATURE-CATALOG.md), [Development and testing](guide/development-and-testing.md), feature-specific guides |
+| Auditor/assurance | Trace test evidence, security requirements, known limitations, and residual risk | [Functional/operational evidence](assessments/functional-operational-testing.md), [Evidence standard](EVIDENCE-STANDARD.md), [Security assessment](security/assessment/README.md) |
+
+## Canonical ownership
+
+| Content type | Canonical location | Owns |
+|---|---|---|
+| Portal and reader routing | `docs/README.md` | Entry paths and links, not detailed feature instructions. |
+| Feature identity and cross-links | `docs/FEATURE-CATALOG.md` | Stable feature IDs, code entry points, documentation links, test locations, evidence references, implementation/verification state, and known gaps. |
+| Usage, behavior, and configuration | `docs/guide/` | Explanations, configuration contracts, API behavior, and troubleshooting. A guide is the canonical user-facing explanation of its topic. |
+| Executable workflows | `docs/tutorial/` | Prerequisites, exact steps, expected observations, and safe cleanup. A tutorial is not evidence that someone completed it. |
+| Functional and operational verification | `docs/assessments/` | Concise verification knowledge and evidence references for feature workflows. Keep this separate from ASVS dispositions. |
+| Security requirements and assessment | `docs/security/` | Threat/security references, ASVS requirement mapping, formal findings, and security evidence. |
+| Database model reference | `docs/database-logical-model.md` | Logical data model; feature pages should link here rather than reproduce it. |
+| Documentation rules | `docs/DOCUMENTATION-STRUCTURE.md`, `docs/EVIDENCE-STANDARD.md` | Page ownership, evidence semantics, and change requirements. |
+
+## Feature identity and traceability
+
+Every code-derived feature area receives a stable domain ID, for example
+`AUTH-001`, `TEN-001`, `IDP-001`, or `DB-001`. IDs are identifiers, not
+severity or completion scores. Once published, do not reuse an ID for a
+different capability.
+
+For each feature, the catalog should link:
+
+1. Main production-code entry points and relevant configuration.
+2. Canonical guide and tutorial, or explicitly mark documentation as missing.
+3. Unit, integration, and negative/concurrency tests where they exist.
+4. Functional/operational evidence and its limitations.
+5. ASVS requirements only when the mapping is established in the security
+   assessment. The catalog does not declare ASVS requirements passed.
+
+Features may be grouped when they share an implementation boundary, but
+related capabilities that need separate verification (for example JWT
+validation and session lifecycle) should have distinct IDs or clearly
+separable entries.
+
+## State vocabulary
+
+Do not use one status to mean both implementation and validation. Track them
+independently:
+
+- **Implementation:** `Implemented`, `Partially implemented`,
+  `Not implemented`, or `Not assessed`.
+- **Test coverage:** `Automated coverage mapped`, `Coverage partial`, or
+  `Coverage not mapped`.
+- **Evidence:** `Evidence available`, `Evidence incomplete`, or
+  `No evidence recorded`.
+- **Documentation:** `Mapped`, `Partial`, or `Missing`.
+- **ASVS:** use the disposition in the security assessment only; never infer
+  `Pass` from implementation or a passing test.
+
+Use `Not assessed` when source inspection has not established absence. Lack of
+a test record is not proof that no test or implementation exists.
+
+## Existing structure and staged change
+
+The current directories remain in place:
+
+- `guide/` and `tutorial/` continue serving different purposes.
+- `assessments/` records functional and operational verification.
+- `security/assessment/` remains the formal ASVS assessment workspace.
+- `features/README.md`, if linked from an older page, remains a compatibility
+  pointer to the canonical `FEATURE-CATALOG.md`.
+
+The redesign is staged:
+
+1. Establish portal, page ownership, stable feature identity, and evidence
+   rules.
+2. Inventory code features and map existing guides, tutorials, tests, and
+   evidence. Identify missing or uncertain links without claiming completeness.
+3. Review duplication, obsolete pages, conflicts, and missing owners.
+4. Consolidate only confirmed duplicates. Preserve old links with redirects or
+   compatibility pages where possible, and never delete historical assessment.
+5. Apply the documentation quality gate to future feature changes.
+
+Do not perform broad file moves or content consolidation during inventory.
+
+## Documentation change rule
+
+When a code change affects a feature, review the relevant guide, tutorial,
+reference, feature catalog entry, and evidence record. Update only the
+canonical page for each fact and link to it from other pages. Record a gap
+explicitly when a document or verification is not available.

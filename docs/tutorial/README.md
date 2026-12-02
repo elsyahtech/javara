@@ -2,7 +2,12 @@
 
 These tutorials are hands-on workflows. Each one lists prerequisites, the
 settings or commands to use, and the result to check. Some tutorials require a
-separate local installation or an external service.
+separate local installation or an external service. The
+[functional and operational assessment](../assessments/functional-operational-testing.md)
+tracks which workflows have recorded test evidence; tutorial instructions by
+themselves are not proof that a workflow has been tested.
+For a code-based index linking features to all relevant documentation, tests,
+and evidence, see the [Feature catalog](../FEATURE-CATALOG.md).
 
 ## Start here
 

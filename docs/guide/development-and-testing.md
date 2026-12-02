@@ -62,3 +62,8 @@ To run only the user concurrency integration tests:
 The same Testcontainers or dedicated-service configuration applies to
 individual integration tests. Never point tests at a database containing
 data you need.
+
+The test commands above describe automated project coverage. For the recorded
+status of installation, setup, tutorial workflows, and operational procedures,
+see the
+[functional and operational test evidence](../assessments/functional-operational-testing.md).

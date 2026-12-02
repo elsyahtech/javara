@@ -3,6 +3,8 @@
 This guide explains the main decisions needed to run and adopt JAVARA. You do
 not need to run a database or Redis before starting: the local installer can
 create temporary development services with Docker.
+For a code-based map of implemented capabilities and their documentation and
+tests, see the [Feature catalog](../FEATURE-CATALOG.md).
 
 ## Recommended reading order
 

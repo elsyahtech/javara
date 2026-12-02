@@ -1,28 +1,56 @@
-# JAVARA Documentation
+# JAVARA Documentation Portal
 
-This documentation is for the PostgreSQL implementation on the `postgres`
-branch. It is written for developers who want to run JAVARA, connect an
-application to its API, or evaluate it as a starting point for a business
-service.
+Choose a path by what you need to do. The documentation describes the current
+JAVARA implementation; it does not imply that every feature is complete or
+production-ready.
 
-## Choose a path
+## User — Use JAVARA
 
-- **Guides:** Start at the [Guide index](guide/README.md) for the recommended
-  reading order and links to detailed topics.
-- **Tutorials:** Open the [Tutorial index](tutorial/README.md) for
-  step-by-step workflows.
-- **Security reference:** Review the
-  [OWASP ASVS v5.0.0 matrix](security/asvs-matrix.md); its requirements have
-  not been assessed yet.
+For developers adopting JAVARA in an application:
 
-The root [README](../README.md) is the project entry point. The guide index is
-the starting point for setup, operations, API integration, and feature-specific
-documentation. If a guide and the code disagree, the current code and tests
-are the source of truth; please report the mismatch.
+1. Start with [Getting started](guide/getting-started.md).
+2. Follow the [first authenticated API workflow](tutorial/first-api-workflow.md)
+   or choose a workflow from the [tutorial index](tutorial/README.md).
+3. Use the [Guide index](guide/README.md) for API behavior, configuration,
+   authentication, database setup, and troubleshooting.
+
+## Engineer — Build and integrate
+
+For JAVARA developers and integrators:
+
+- Browse implemented code areas from the
+  [Feature Catalog](FEATURE-CATALOG.md).
+- Use [Development and testing](guide/development-and-testing.md) for builds,
+  automated tests, and isolated integration-test services.
+- Refer to the [database logical model](database-logical-model.md), focused
+  guides, and tutorials when changing or integrating a feature.
+- Read [Documentation structure](DOCUMENTATION-STRUCTURE.md) before adding or
+  reorganizing documentation.
+
+## Auditor — Verify and assess
+
+For security, quality, and operational assurance:
+
+- Review [functional and operational test evidence](assessments/functional-operational-testing.md)
+  for installation, setup, and workflow observations.
+- Use the [evidence standard](EVIDENCE-STANDARD.md) to interpret what
+  implemented, tested, locally observed, and verified mean.
+- Review the separate [security assessment records](security/assessment/README.md)
+  and [OWASP ASVS v5.0.0 matrix](security/asvs-matrix.md).
+
+## How to navigate
+
+The [Feature Catalog](FEATURE-CATALOG.md) is the code-derived map from
+implementation areas to guides, tutorials, automated tests, and evidence.
+Guides explain behavior and configuration; tutorials provide executable steps
+and expected outcomes; assessment records summarize verification and limits.
+The [documentation structure](DOCUMENTATION-STRUCTURE.md) defines ownership
+and how these sources should stay consistent.
 
 JAVARA is a starter service, not a complete identity or business platform.
-Use the [Guide index](guide/README.md) to find production-readiness guidance
-before using it with real customers or sensitive data.
+Security and operational evidence for a local environment does not establish
+production readiness.
 
-For a security verification checklist, see the
-[OWASP ASVS v5.0.0 matrix](security/asvs-matrix.md).
+The root [project README](../README.md) remains the repository entry point.
+If documentation disagrees with code or tests, record the mismatch and update
+the canonical feature documentation.
