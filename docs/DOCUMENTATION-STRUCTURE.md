@@ -122,7 +122,41 @@ Do not perform broad file moves or content consolidation during inventory.
 
 ## Documentation change rule
 
-When a code change affects a feature, review the relevant guide, tutorial,
-reference, feature catalog entry, and evidence record. Update only the
-canonical page for each fact and link to it from other pages. Record a gap
-explicitly when a document or verification is not available.
+For every feature change, review each of these documentation areas and record
+the outcome in the change review:
+
+1. **Guide** — check behavior, configuration, API semantics, and
+   troubleshooting affected by the change.
+2. **Tutorial** — check executable steps, prerequisites, and expected results
+   for affected user workflows.
+3. **Reference** — check the relevant API, configuration, or data-model
+   reference. Reference pages include [API Usage](guide/api-usage.md),
+   [Configuration](guide/configuration.md), and the
+   [database logical model](database-logical-model.md), as applicable.
+4. **Feature Catalog** — review the feature row for changed source entry
+   points, tests, documentation links, evidence, and known gaps.
+5. **Evidence ledger** — check
+   [security assessment evidence](security/assessment/evidence-ledger.md)
+   when security evidence changes, and relevant functional/operational
+   evidence records when those change. Add evidence only for checks actually
+   run and retain its scope and provenance.
+
+For each area, record one of `Updated`, `Reviewed — no change`, or
+`Not applicable — <reason>`. If a needed document or verification does not
+exist, record the gap rather than marking it not applicable. A review does
+not require editing every document in all five areas.
+
+Record the review in the pull request or change notes, using this table or an
+equivalent checklist:
+
+| Area | Outcome | Document, rationale, or gap |
+|---|---|---|
+| Guide |  |  |
+| Tutorial |  |  |
+| Reference |  |  |
+| Feature Catalog |  |  |
+| Evidence ledger |  |  |
+
+Update only the canonical page for each fact and link to it from other pages.
+Do not infer an ASVS disposition from implementation, test existence, or a
+local run; formal assessment changes remain with the assessment owner.

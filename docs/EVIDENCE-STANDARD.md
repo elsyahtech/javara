@@ -152,23 +152,40 @@ implementation, test-class existence, or local smoke testing.
 
 ## Quality gate for feature changes
 
-For each change, review and update as applicable:
+For every feature change, review the five documentation areas below and record
+`Updated`, `Reviewed — no change`, or `Not applicable — <reason>` for each in
+the change review. This is an applicability check; it does not require editing
+all five areas for every change. If a needed document or verification is
+missing, record the gap rather than marking it not applicable.
+See [Documentation Structure](DOCUMENTATION-STRUCTURE.md) for the canonical
+ownership rules and a reusable review-record table.
 
-1. The canonical guide for behavior/configuration and troubleshooting.
-2. The tutorial for user-executable steps and expected outcomes.
-3. The Feature Catalog for implementation, tests, and documentation links.
-4. Functional/operational evidence for new run results and limits.
-5. The ASVS assessment only when security requirement evidence or disposition
-   changes.
-6. Every changed Markdown file's relative links and anchors; confirm navigation
-   still reaches the canonical topic and compatibility paths remain valid.
-   Run `python3 tools/validate_doc_links.py` and
+1. **Guide:** check the canonical behavior, configuration, API semantics, and
+   troubleshooting page.
+2. **Tutorial:** check affected executable workflows, prerequisites, and
+   expected results. Do not claim a tutorial was verified unless its steps
+   were actually run and recorded.
+3. **Reference:** check the relevant API, configuration, and data-model
+   reference pages.
+4. **Feature Catalog:** check source entry points, test mappings, documentation
+   links, evidence references, and known gaps for the affected feature.
+5. **Evidence ledger:** check the
+   [security assessment evidence ledger](security/assessment/evidence-ledger.md)
+   when security evidence changes, plus the relevant functional/operational
+   evidence record when its result or scope changes. Record only checks
+   actually run and preserve provenance.
+
+Also:
+
+6. Update the ASVS assessment only when requirement evidence or disposition
+   changes, and follow its assessment-owner approval process.
+7. Check changed Markdown relative links and anchors. Run
+   `python3 tools/validate_doc_links.py` and
    `python3 -m unittest discover -s tools/tests -v` from the repository root
    to check the full `docs/` tree and the helper's focused regression suite.
-7. Configuration names/defaults, endpoint paths and HTTP methods, authorization
-   boundaries, migration/deployment instructions, and error behavior against
-   production source and relevant tests. Treat tutorials as unverified unless
-   their steps were actually executed and that scope is recorded.
+8. Cross-check configuration names/defaults, endpoint paths and HTTP methods,
+   authorization boundaries, migration/deployment instructions, and error
+   behavior against production source and relevant tests.
 
 Do not add duplicate paragraphs to multiple documents; link to the canonical
 explanation and keep each evidence note scoped to its claim.

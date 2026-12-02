@@ -99,9 +99,10 @@ Detailed contradiction evidence and bounded source checks are in
    profile reference unless their owners later identify a need.
 4. Preserve historical source baselines and findings, using additive,
    clearly labeled links to current implementation documentation.
-5. Hold Phase 5 until CON-001 is resolved, or the auditor and assessment
-   owner explicitly approve carrying it forward with a recorded reason.
-   Structural consolidation remains outside this analysis and approval-gated.
+5. Proceed with the Phase 5 documentation quality gate under the recorded
+   carry-forward approval; keep CON-001 open until the assessment owner
+   resolves it. Structural consolidation remains outside this analysis and
+   approval-gated.
 
 ## Completion boundary
 
