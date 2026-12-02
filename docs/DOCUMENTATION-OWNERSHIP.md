@@ -16,22 +16,32 @@ README](README.md) owns reader routing; the guide and tutorial indexes own
 their respective navigation. The [Evidence Standard](EVIDENCE-STANDARD.md)
 owns evidence semantics; assessment records own actual result and scope.
 
+Each row below assigns one canonical owner to a specific subtopic. A feature
+may therefore have multiple owners across distinct subtopics, but two pages
+should not both claim the same behavior or contract as canonical.
+
 ## Canonical topic map
 
-| Topic / Phase 2 IDs | Canonical owner | Reference, tutorial, operations, or compatibility roles |
+| Topic → subtopic / Phase 2 ID | Canonical owner | Reference, tutorial, operations, or compatibility roles |
 |---|---|---|
 | Installation/setup — SETUP-001 | [guide/getting-started.md](guide/getting-started.md) | [guide/README.md](guide/README.md), [tutorial/first-api-workflow.md](tutorial/first-api-workflow.md), setup commands in [assessments/functional-operational-testing.md](assessments/functional-operational-testing.md) |
 | Runtime modules — MODULE-001 | [guide/runtime-modules.md](guide/runtime-modules.md) | [guide/configuration.md](guide/configuration.md), [tutorial/runtime-module-selection.md](tutorial/runtime-module-selection.md), [tutorial/identity-management.md](tutorial/identity-management.md) |
 | App name / timezone — APP-001, TIME-001 | [guide/application-identity.md](guide/application-identity.md) | [tutorial/application-identity.md](tutorial/application-identity.md); setup guide may link but should not restate property behavior |
-| Auth account lifecycle — AUTH-001 | [guide/api-usage.md](guide/api-usage.md) for routes/contract; [guide/email-and-verification.md](guide/email-and-verification.md) for verification-specific behavior | [guide/authentication-protection.md](guide/authentication-protection.md) for protection policy; account lifecycle and first API tutorials are workflow examples |
-| User/identity-management APIs — USER-001 | [guide/api-usage.md](guide/api-usage.md) for endpoints and access; [guide/runtime-modules.md](guide/runtime-modules.md) for module enablement | [tutorial/identity-management.md](tutorial/identity-management.md) |
+| Auth account lifecycle → endpoints and common API contract — AUTH-001 | [guide/api-usage.md](guide/api-usage.md) | [guide/email-and-verification.md](guide/email-and-verification.md) for verification behavior; account lifecycle and first API tutorials are workflow examples |
+| Auth account lifecycle → email verification and duplicate registration behavior — AUTH-001 | [guide/email-and-verification.md](guide/email-and-verification.md) | [guide/api-usage.md](guide/api-usage.md) owns the endpoint/method inventory; account lifecycle tutorial is the workflow |
+| Auth account lifecycle → rate-limit and suspicious-authentication policy — AUTH-001, RATE-001, RISK-001 | [guide/authentication-protection.md](guide/authentication-protection.md) | [tutorial/rate-limits.md](tutorial/rate-limits.md), [tutorial/suspicious-authentication.md](tutorial/suspicious-authentication.md) |
+| User/identity-management APIs → endpoints and access rules — USER-001 | [guide/api-usage.md](guide/api-usage.md) | [tutorial/identity-management.md](tutorial/identity-management.md) |
+| User/identity-management APIs → runtime module enablement — USER-001, MODULE-001 | [guide/runtime-modules.md](guide/runtime-modules.md) | [tutorial/identity-management.md](tutorial/identity-management.md) |
 | Roles/permissions — RBAC-001 | [guide/tenancy-and-roles.md](guide/tenancy-and-roles.md) | [guide/api-usage.md](guide/api-usage.md) endpoint pointer; [tutorial/roles-and-permissions.md](tutorial/roles-and-permissions.md); role seeds in [guide/database-migrations-and-seeding.md](guide/database-migrations-and-seeding.md) are examples only |
 | SINGLE/SHARED tenancy — TEN-001 | [guide/tenancy-and-roles.md](guide/tenancy-and-roles.md) for model and authorization | [guide/shared-tenant-onboarding.md](guide/shared-tenant-onboarding.md) owns onboarding procedure; [tutorial/first-tenant-workflow.md](tutorial/first-tenant-workflow.md); operational evidence remains in assessment |
 | External IdP validation/identity links — IDP-001 | [guide/external-idp-integration.md](guide/external-idp-integration.md) | [guide/api-usage.md](guide/api-usage.md) endpoint reference; [tutorial/external-idp.md](tutorial/external-idp.md) bootstrap workflow |
-| External IdP invitations/recovery — IDP-002 | [guide/external-idp-integration.md](guide/external-idp-integration.md) for behavior; [guide/api-usage.md](guide/api-usage.md) for routes | No dedicated invitation/recovery tutorial; existing shared-tenant tutorial is not a substitute for provider recovery. Proposed addition requires owner approval. |
-| JWT issuance/JWKS/downstream validation — TOKEN-001 | [guide/jwt-and-sessions.md](guide/jwt-and-sessions.md) for JAVARA issuer; [guide/jwt-integration.md](guide/jwt-integration.md) for child API | [tutorial/child-api-jwt.md](tutorial/child-api-jwt.md), service/external-auth guides link rather than duplicate validation contract |
+| External IdP invitations/recovery → behavior and identity semantics — IDP-002 | [guide/external-idp-integration.md](guide/external-idp-integration.md) | [guide/api-usage.md](guide/api-usage.md) owns routes/methods; no dedicated invitation/recovery tutorial exists |
+| External IdP invitations/recovery → routes, methods, and common API contract — IDP-002 | [guide/api-usage.md](guide/api-usage.md) | [guide/external-idp-integration.md](guide/external-idp-integration.md) owns provider/recovery behavior; tutorial proposal requires owner approval |
+| JWT/session domain → JAVARA token issuance, refresh, and session lifecycle — TOKEN-001, SESSION-001 | [guide/jwt-and-sessions.md](guide/jwt-and-sessions.md) | [tutorial/session-management.md](tutorial/session-management.md); API Usage owns the endpoint inventory |
+| JWT domain → downstream API validation and JWKS consumption — TOKEN-001 | [guide/jwt-integration.md](guide/jwt-integration.md) | [tutorial/child-api-jwt.md](tutorial/child-api-jwt.md); issuer guides link here rather than restating downstream validation |
 | Session lifecycle — SESSION-001 | [guide/jwt-and-sessions.md](guide/jwt-and-sessions.md) | [guide/api-usage.md](guide/api-usage.md) route reference; [tutorial/session-management.md](tutorial/session-management.md); assessment records actual evidence |
-| Browser cookies/CSRF — COOKIE-001 | [guide/network-security.md](guide/network-security.md) for browser/network constraints; [guide/jwt-and-sessions.md](guide/jwt-and-sessions.md) for token transport | [tutorial/browser-cookie-authentication.md](tutorial/browser-cookie-authentication.md) is the workflow; avoid parallel protocol descriptions |
+| Browser cookies/CSRF → cookie token transport and session behavior — COOKIE-001 | [guide/jwt-and-sessions.md](guide/jwt-and-sessions.md) | [tutorial/browser-cookie-authentication.md](tutorial/browser-cookie-authentication.md) is the workflow; network constraints belong to Network Security |
+| Browser cookies/CSRF → CORS, CSRF, and browser network requirements — COOKIE-001, CORS-001 | [guide/network-security.md](guide/network-security.md) | [tutorial/browser-cookie-authentication.md](tutorial/browser-cookie-authentication.md) is the workflow; it should link here for normative policy |
 | Email OTP/policy — MFA-001 | [guide/mfa.md](guide/mfa.md) | [guide/email-and-verification.md](guide/email-and-verification.md) owns SMTP delivery; [tutorial/mfa-email-otp.md](tutorial/mfa-email-otp.md) |
 | WebAuthn/passkeys — MFA-002 | [guide/mfa.md](guide/mfa.md) | [tutorial/webauthn-passkeys.md](tutorial/webauthn-passkeys.md); full browser/provider execution is not established by tutorial presence |
 | Service-client auth — SVC-001 | [guide/service-authentication.md](guide/service-authentication.md) | [tutorial/service-clients.md](tutorial/service-clients.md); [guide/runtime-modules.md](guide/runtime-modules.md) owns compatibility/enablement |
@@ -44,8 +54,11 @@ owns evidence semantics; assessment records own actual result and scope.
 | Reverse proxy/forwarded-header trust — PROXY-001 | [guide/network-security.md](guide/network-security.md) | [tutorial/reverse-proxy.md](tutorial/reverse-proxy.md); deployment network controls remain operator-owned |
 | TLS/inbound mTLS — TLS-001 | [guide/network-security.md](guide/network-security.md) | [tutorial/tls-https.md](tutorial/tls-https.md), [tutorial/inbound-mtls.md](tutorial/inbound-mtls.md); test certificates do not establish deployment lifecycle |
 | Request IDs — REQID-001 | [guide/api-usage.md](guide/api-usage.md) is the current API-level reference | [guide/network-security.md](guide/network-security.md) currently has only a partial pointer; dedicated topic location/tutorial ownership is unresolved |
-| Bootstrap admin/recovery controls — ADMIN-001 | [guide/initial-admin.md](guide/initial-admin.md) for bootstrap settings; [guide/api-usage.md](guide/api-usage.md) for admin endpoints | [tutorial/initial-admin.md](tutorial/initial-admin.md); recovery/session evidence in assessment |
-| Persistence/migrations — DB-001 | [guide/database-configuration.md](guide/database-configuration.md) for connection; [guide/database-migrations-and-seeding.md](guide/database-migrations-and-seeding.md) for schema changes | [database-logical-model.md](database-logical-model.md) owns logical model; connection/migration tutorials are workflows |
+| Bootstrap admin/recovery controls → initial bootstrap settings — ADMIN-001 | [guide/initial-admin.md](guide/initial-admin.md) | [tutorial/initial-admin.md](tutorial/initial-admin.md); recovery/session evidence in assessment |
+| Bootstrap admin/recovery controls → administrator API routes and access — ADMIN-001 | [guide/api-usage.md](guide/api-usage.md) | [guide/initial-admin.md](guide/initial-admin.md) owns bootstrap settings; assessment owns observed recovery evidence |
+| Persistence/migrations → database connection and runtime settings — DB-001 | [guide/database-configuration.md](guide/database-configuration.md) | [tutorial/database-connection.md](tutorial/database-connection.md) is the workflow |
+| Persistence/migrations → schema change and seeding policy — DB-001 | [guide/database-migrations-and-seeding.md](guide/database-migrations-and-seeding.md) | [tutorial/database-migrations.md](tutorial/database-migrations.md) is the workflow; [database-logical-model.md](database-logical-model.md) owns logical schema description |
+| Persistence/migrations → logical data model — DB-001 | [database-logical-model.md](database-logical-model.md) | Migration guide owns physical Flyway workflow; do not duplicate migration ordering here |
 | Backup/restore/storage — BACKUP-001 | **No canonical operations guide currently exists.** [guide/getting-started.md](guide/getting-started.md) has brief setup references only. | [tutorial/database-backups.md](tutorial/database-backups.md) is a short setup/run workflow; operational test evidence belongs to assessment. A guide proposal requires approval (see [restructure plan](DOCUMENTATION-RESTRUCTURE-PLAN.md)). |
 | Welcome/root response — API-001 | [guide/api-usage.md](guide/api-usage.md) | [guide/troubleshooting.md](guide/troubleshooting.md) links the observed endpoint; no dedicated tutorial is warranted absent a use case |
 | API errors/validation — API-002 | [guide/api-usage.md](guide/api-usage.md) for response contract | [guide/troubleshooting.md](guide/troubleshooting.md) owns diagnosed recovery procedures; test/evidence links stay in catalog/assessments |
@@ -87,7 +100,7 @@ nor compatibility routes:
 
 The ownership assignments use current page purpose and existing links; they
 are not approval to relocate documents or change user-facing URL structure.
-Where a single topic has two canonical pages, the split is named explicitly
-above. Ownership changes involving the security assessment, migration safety,
-tenant isolation, backup/recovery, or external identity require review by the
+The rows define the canonical owner at subtopic level, not one universal owner
+for an entire feature ID. Ownership changes involving the security assessment,
+migration safety, tenant isolation, backup/recovery, or external identity require review by the
 relevant engineering, operations, or assessment owner.

@@ -162,6 +162,8 @@ For each change, review and update as applicable:
    changes.
 6. Every changed Markdown file's relative links and anchors; confirm navigation
    still reaches the canonical topic and compatibility paths remain valid.
+   Run `python3 tools/validate_doc_links.py` from the repository root to check
+   the full `docs/` tree with the checked-in standard-library helper.
 7. Configuration names/defaults, endpoint paths and HTTP methods, authorization
    boundaries, migration/deployment instructions, and error behavior against
    production source and relevant tests. Treat tutorials as unverified unless
@@ -170,8 +172,9 @@ For each change, review and update as applicable:
 Do not add duplicate paragraphs to multiple documents; link to the canonical
 explanation and keep each evidence note scoped to its claim.
 
-This is a required review gate, not an automated CI check. The repository
-currently has no documentation-link or source-claim checker in `make test` or
-the checked-in GitHub Actions configuration. Until one is added, record the
-manual link check, source/test references, and any unverified tutorial steps
-in the change review; never report an unrun check as passing.
+This is a required review gate, not an automated CI check. The repository has
+a local link/anchor helper, but it is not part of `make test` or the checked-in
+GitHub Actions configuration, and it does not validate source claims. Until CI
+integration is approved, run and record the helper manually alongside source/
+test references and any unverified tutorial steps; never report an unrun check
+as passing.

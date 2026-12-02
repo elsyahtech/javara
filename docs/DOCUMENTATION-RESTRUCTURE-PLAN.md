@@ -34,11 +34,11 @@ The stable Phase 2 feature index remains
 | Stage | Work | Approval and dependency | Exit condition |
 |---|---|---|---|
 | 1. Stabilize inventory (current) | Record document state, owner, reader, Phase 2 IDs, observed mismatches, and uncertainty. Preserve paths. | No content reorganization approval required; source owner review still recommended. | Every Markdown document and all 31 IDs are accounted for; unresolved state is explicit. |
-| 2. Establish manual quality gate (current) | Require link/anchor validation, guide/tutorial/catalog/evidence review, and code/test cross-check for relevant claims. Record non-execution. | Engineering maintainers must adopt the checklist in review practice. Automated enforcement is not available in current build/workflows. | Reviewers have a repeatable checklist and do not claim unrun validation. |
+| 2. Establish manual quality gate (current) | Require link/anchor validation, guide/tutorial/catalog/evidence review, and code/test cross-check for relevant claims. Record non-execution. Use `python3 tools/validate_doc_links.py` for the local link/anchor check. | Engineering maintainers must adopt the checklist in review practice. The local helper is not wired into current build/workflows. | Reviewers have a repeatable checklist and do not claim unrun validation. |
 | 3. Fill approved high-priority content gaps | Propose an operations guide for backup/restore; an External IdP invitation/recovery tutorial; and clearer request-ID/security-header/error pointers. | Backup guide requires an operations owner and approved restore/DR safety boundaries. IdP tutorial requires an identity owner and controlled provider/account. Other guides require feature owner approval. | Content has named owner, reviewed assumptions, linked tests/evidence and explicit environment limits. |
 | 4. Refresh historical assurance references | Decide whether to refresh the old repository inventory and authentication/session review against a pinned current source revision. | **Explicit assessor approval required.** Keep original source baseline, findings, dates, and run evidence; do not overwrite historical disposition. | New review is dated/pinned and explicitly distinguishes baseline, remediations, retests and current disposition. |
 | 5. Consider deduplication (deferred) | Only after owner sign-off, replace genuinely redundant passages with links to the approved canonical page. | **Explicit maintainer + content-owner approval required.** Check inbound links, compatibility URLs, release/docs links and historical evidence first. | No path is removed; old path remains a valid pointer where feasible; link test passes. |
-| 6. Consider automation (deferred) | Evaluate a Markdown relative-link/anchor check in CI and possibly catalog-ID consistency checks. | **Separate tooling/CI approval required.** Choose parser and anchor behavior compatible with project renderer; this task did not add code or CI. | A tested check runs in CI, reports actionable failures, and is not mistaken for source-truth validation. |
+| 6. Consider CI enforcement (deferred) | Evaluate wiring the existing local Markdown relative-link/anchor helper into CI and possibly adding catalog-ID consistency checks. | **Separate CI approval required.** Confirm parser/anchor behavior against the project renderer; local helper does not validate source truth or API contracts. | A tested check runs in CI, reports actionable failures, and is not mistaken for source-truth validation. |
 
 ## Approval and dependency register
 
@@ -49,7 +49,7 @@ The stable Phase 2 feature index remains
 | Add dedicated browser WebAuthn evidence | MFA owner and test-environment owner | Compatible browser/authenticator and controlled origin; tutorial existence is not an execution result. |
 | Update dated security assessment documents | Security assessor | Pin source/build and preserve historical baseline evidence; only assessor may change formal ASVS disposition. |
 | Change canonical ownership or retire/convert a page | Existing content owner and maintainer | Link inventory, compatibility path plan, reader impact and review of duplicate content. No such change authorized here. |
-| Add CI documentation checker | Maintainer/CI owner | Tooling decision and renderer-compatible anchor semantics; manual source/config/API cross-check remains necessary regardless. |
+| Wire local documentation checker into CI | Maintainer/CI owner | Review existing helper semantics and renderer compatibility; manual source/config/API cross-check remains necessary regardless. |
 
 ## Quality gate for future documentation and feature changes
 
@@ -73,5 +73,5 @@ checklist. At minimum:
    complete.
 
 Today this gate is manual. `make test` validates application code/tests, not
-Markdown navigation or documentation claims. The current review did not
-introduce a link-check script or CI job.
+Markdown navigation or documentation claims. A local link-check helper exists
+at `tools/validate_doc_links.py`, but no CI job invokes it.

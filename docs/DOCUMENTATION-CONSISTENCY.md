@@ -12,6 +12,12 @@ providers, or re-perform historical tests. Statements below distinguish
 observed source facts from documentation/evidence limitations. No ASVS status
 or production-readiness conclusion is inferred.
 
+**Scope boundary:** this is a bounded documentation consistency review, not an
+exhaustive API-contract audit. Endpoint review compared selected controller
+routes/methods and security annotations. It did not enumerate and verify every
+request/response DTO, status code, authorization expression, generated API
+schema, or every route-specific failure case.
+
 ## Consistency findings
 
 | Area | Source cross-check | Documentation result and remaining limit |
@@ -24,7 +30,7 @@ or production-readiness conclusion is inferred.
 | Errors and troubleshooting | Compared common error contract references with `ApiExceptionHandler` and reviewed troubleshooting instructions for setup, invitation acceptance, tenant header and SHARED/service-auth errors. | Current known-issue playbooks state their remediation and avoid destructive database recovery. The API guide owns common status/response semantics; troubleshooting owns incident-like procedures. It is not a complete error-code catalogue. Avoid treating historical error descriptions as universal current behavior without rechecking source. |
 | Database, migrations and deployment | Counted 16 versioned migrations (`V1`–`V16`), reviewed datasource/Flyway guidance and deployment scripts. Confirmed TLS is opt-in in packaged defaults; backup/restore scripts are separate from Flyway migrations. | Two example-migration instructions used `V14`, which is not the next version after current `V16`; corrected to `V17` with an instruction to re-check the live migration directory. Backup tutorial exists, but no canonical backup/restore operations guide exists. Restore and S3-compatible local evidence is not AWS S3 or production DR evidence. Upgrade/rollback and production migration drills are not documented as completed. |
 | Catalog and evidence | Parsed the feature index and distinct mapping sections in `FEATURE-CATALOG.md`; verified **31 distinct IDs** and separate implementation, normalized mapping, and configuration tables. Linked tests/evidence were treated as locations/records rather than proof of current execution. | Catalog structure and count agree with the source inventory claim; its explicit gaps remain relevant. It should be updated when source paths, config, docs, or test evidence change. Historical evidence remains bounded by its recorded provenance and environment. |
-| Internal navigation | Checked relative Markdown file links and fragments under `docs/`. Initial static check found 582 relative links and 22 non-resolving assessment-row fragments; added explicit stable row anchors for AUTH-01..11 and SES-01..10. | Final static check after all artifacts: **820 relative Markdown links/fragments checked, 0 unresolved targets/anchors**. It also confirmed 65 pre-existing inventory entries and 31 distinct feature-crosswalk rows. |
+| Internal navigation | An initial manual check found 582 relative links and 22 unresolved assessment-row fragments; explicit stable row anchors were added for AUTH-01..11 and SES-01..10. The earlier final count of 820 had no retained command or parser and is not reproducible. The first scripted run counted 821 before these auditor-driven documentation refinements. | Reproducible current check: `python3 tools/validate_doc_links.py` (`Checker version: 1.0.0`) using Python 3.13.2 and only the Python standard library. The checker scans Markdown files under `docs/`, removes fenced code blocks, checks inline Markdown link/image targets and Markdown heading/HTML `id`/`name` fragments, and excludes external URLs. On the current 70-file tree it checked **839 relative links, 0 unresolved targets/fragments**. Reference-style links and raw HTML `href` links are outside the helper's scope; a source search found none in the reviewed docs. |
 
 ## Confirmed corrections made during this audit
 
@@ -34,12 +40,13 @@ or production-readiness conclusion is inferred.
    next version if the migration set changes.
 2. `security/assessment/authentication-session-review.md` now publishes
    explicit AUTH/SES row anchors used by `security/asvs-matrix.md`.
-3. `EVIDENCE-STANDARD.md` now makes link/anchor checking and source/test
-   cross-checks part of the manual documentation quality gate, and states
-   that the gate is not currently automated.
+3. `EVIDENCE-STANDARD.md` now includes the repeatable link-check command and
+   keeps source/test cross-checks in the manual documentation quality gate.
+   The helper is not currently wired into CI.
 
-These are documentation-only corrections. No source, tests, configuration,
-migrations, or operational scripts were changed.
+These are documentation-only corrections plus a local documentation
+validation helper at `tools/validate_doc_links.py`. No product source, tests,
+configuration, migrations, or runtime/operational scripts were changed.
 
 ## Remaining discrepancies and blockers
 
@@ -53,7 +60,7 @@ migrations, or operational scripts were changed.
 | P1 | Feature-level authorization and SHARED isolation, live IdP/SMTP interoperability, production proxy/TLS, migration rollback, and real-provider backup/DR remain unproven or only partially assessed. | Engineering/operations/assessor approvals and environment-specific evidence are prerequisites; these are not documentation-only claims to resolve. |
 | P1 | The security assessment contains explicit historical baselines and an evolving review that predate some current changes. | Preserve as historical evidence; an assessor must review before changing any formal disposition or calling an old record current. |
 | P2 | `NET-001`, `REQID-001`, and `BACKUP-001` lack a complete, dedicated tutorial/guide/test story; several routes have only broad or source-level references. | Improve ownership and scenario-level mapping incrementally; first approve the scope and canonical owner in the restructure plan. |
-| P2 | No automated Markdown-link checker or documentation CI quality gate exists in the checked-in build/workflow configuration. | Current gate is manual and must be recorded. Automation requires separate approval/tooling work. |
+| P2 — partly addressed | No CI-enforced documentation quality gate exists. A reproducible local Markdown link/anchor helper is now available, but it does not validate source claims or API contracts. | Run the helper locally; CI integration and broader API-contract checks remain separate approved work. |
 
 The details of document state and feature crosswalk are in
 [DOCUMENTATION-INVENTORY.md](DOCUMENTATION-INVENTORY.md) and

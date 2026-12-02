@@ -2,11 +2,31 @@
 
 ## Scope and method
 
-Inventory of all **65 Markdown files** under `docs/` in this checkout: 23
-guides, 26 tutorials, and 16 portal, catalog, reference, assessment, and
-security-assessment documents. Metadata was compiled by reading each page's
-title, stated purpose, navigation and body, then mapping its topic to the
-31 IDs in [FEATURE-CATALOG.md](FEATURE-CATALOG.md). Feature associations are
+The baseline inventory covers all **65 tracked Markdown files** under `docs/`
+at commit `e898410684582c53135d6caf7673c4bcd78f5b9f`: 23 guides, 26 tutorials,
+and 16 portal, catalog, reference, assessment, and security-assessment
+documents. Five Phase 3 audit working papers were added afterward; they are
+listed separately below. The current documentation tree therefore contains
+70 Markdown files.
+
+To reproduce the baseline count from the repository root:
+
+```bash
+git ls-tree -r --name-only e898410684582c53135d6caf7673c4bcd78f5b9f -- docs \
+  | grep -E '\.md$' \
+  | wc -l
+```
+
+The inventory includes tracked paths ending in `.md` at that commit,
+including indexes and historical assessments. It excludes non-Markdown files
+and files not tracked at the baseline commit. No separate generated-Markdown
+exclusion was applied; any tracked `.md` file at that snapshot would be
+included. The five Phase 3 working papers are post-baseline additions, not
+silently omitted files.
+
+Metadata was compiled by reading each page's title, stated purpose,
+navigation and body, then mapping its topic to the 31 IDs in
+[FEATURE-CATALOG.md](FEATURE-CATALOG.md). Feature associations are
 navigation-level mappings, not claims that the page completely covers the
 feature. Status describes this document's present usefulness, not feature
 implementation or security disposition:
@@ -94,6 +114,20 @@ review observations; it does not assert that every tutorial was executed.
 | [tutorial/suspicious-authentication.md](tutorial/suspicious-authentication.md) | Operators/testers: trigger risk step-up with a disposable account. | RISK-001, AUTH-001, MFA-001, EMAIL-001 | Active | Executable workflow; policy owned by authentication-protection guide |
 | [tutorial/tls-https.md](tutorial/tls-https.md) | Operators: configure local HTTPS and test endpoint. | TLS-001 | Active | Executable workflow; TLS policy owned by network guide |
 | [tutorial/webauthn-passkeys.md](tutorial/webauthn-passkeys.md) | Browser developers: perform WebAuthn enrollment and login. | MFA-002, MFA-001, COOKIE-001 | Active | Workflow exists; no recorded full browser/authenticator E2E verification |
+
+## Phase 3 audit working papers
+
+These pages were created after the 65-file baseline above and are included in
+the current documentation tree. They are working audit artifacts; feature
+status and evidence claims remain owned by the catalog and assessment records.
+
+| Document | Purpose and intended reader | Phase 2 feature IDs | State | Canonical document / ownership |
+|---|---|---|---|---|
+| [DOCUMENTATION-INVENTORY.md](DOCUMENTATION-INVENTORY.md) | Engineers and auditors: document inventory and snapshot method. | All 31 | Active | This inventory |
+| [DOCUMENTATION-CONSISTENCY.md](DOCUMENTATION-CONSISTENCY.md) | Engineers and auditors: bounded source-to-documentation findings. | All 31 | Active | This consistency assessment |
+| [DOCUMENTATION-OWNERSHIP.md](DOCUMENTATION-OWNERSHIP.md) | Documentation owners: topic/subtopic responsibility map. | All 31 | Active | This ownership map |
+| [DOCUMENTATION-GAP-ANALYSIS.md](DOCUMENTATION-GAP-ANALYSIS.md) | Engineers and owners: prioritized documentation gaps. | All 31 | Active | This gap analysis |
+| [DOCUMENTATION-RESTRUCTURE-PLAN.md](DOCUMENTATION-RESTRUCTURE-PLAN.md) | Maintainers and content owners: approval-gated consolidation proposal. | All 31 | Active | This restructure proposal |
 
 ## Material caveats
 
