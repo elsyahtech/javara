@@ -71,6 +71,8 @@ make test
 
 For build, test-service, and targeted test instructions, continue from the
 [JAVARA Guide](docs/guide/README.md).
+Current project roles and open contributor positions are listed in
+[Project Governance](docs/PROJECT-GOVERNANCE.md).
 
 ## Technology
 

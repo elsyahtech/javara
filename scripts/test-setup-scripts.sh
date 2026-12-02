@@ -273,4 +273,49 @@ assert_file_equals "$TEMP_DIR/application-before-valid-toggle.yml" "$FIXTURE/con
 assert_file_equals "$TEMP_DIR/database-before-valid-toggle.yml" "$FIXTURE/config/database.yml"
 assert_file_equals "$TEMP_DIR/security-before-valid-toggle.yml" "$FIXTURE/config/security.yml"
 
+INSTALL_FIXTURE="$TEMP_DIR/install-existing-env"
+mkdir -p "$INSTALL_FIXTURE/scripts" "$INSTALL_FIXTURE/bin"
+cp "$ROOT_DIR/scripts/install.sh" "$INSTALL_FIXTURE/scripts/"
+cat > "$INSTALL_FIXTURE/.env" <<'EOF'
+POSTGRES_USER=test
+POSTGRES_PASSWORD=test
+POSTGRES_DB=test
+POSTGRES_PORT=15432
+REDIS_PASSWORD=test
+REDIS_PORT=16379
+EOF
+cat > "$INSTALL_FIXTURE/bin/nc" <<'EOF'
+#!/usr/bin/env bash
+port=
+for argument in "$@"; do
+    port=$argument
+done
+[[ "$port" == "15432" ]]
+EOF
+cat > "$INSTALL_FIXTURE/bin/docker" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$DOCKER_CALLS"
+exit 1
+EOF
+cat > "$INSTALL_FIXTURE/bin/open" <<'EOF'
+#!/usr/bin/env bash
+touch "$OPEN_CALLED"
+EOF
+chmod +x "$INSTALL_FIXTURE/bin/nc" "$INSTALL_FIXTURE/bin/docker" \
+    "$INSTALL_FIXTURE/bin/open"
+if PATH="$INSTALL_FIXTURE/bin:$PATH" \
+        DOCKER_CALLS="$TEMP_DIR/install-docker-calls.log" \
+        OPEN_CALLED="$TEMP_DIR/install-open-called" \
+        bash "$INSTALL_FIXTURE/scripts/install.sh" \
+            >"$TEMP_DIR/install-port-conflict.log" 2>&1; then
+    fail "Install continued despite an occupied configured PostgreSQL port"
+fi
+grep -Fq 'Local port 15432 is already in use.' \
+    "$TEMP_DIR/install-port-conflict.log" \
+    || fail "Install did not report the configured port conflict"
+[[ ! -e "$TEMP_DIR/install-open-called" ]] \
+    || fail "Docker Desktop was started before the port conflict was reported"
+[[ ! -e "$INSTALL_FIXTURE/config/application.yml" ]] \
+    || fail "Install wrote runtime configuration before reporting the port conflict"
+
 printf '%s\n' "Setup script regression tests passed."

@@ -26,6 +26,7 @@ documentation, tests, and evidence.
 | Portal and reader routing | `docs/README.md` | Entry paths and links, not detailed feature instructions. |
 | Feature identity and cross-links | `docs/FEATURE-CATALOG.md` | Stable feature IDs, code entry points, documentation links, test locations, evidence references, implementation/verification state, and known gaps. |
 | Usage, behavior, and configuration | `docs/guide/` | Explanations, configuration contracts, API behavior, and troubleshooting. A guide is the canonical user-facing explanation of its topic. |
+| Troubleshooting navigation and playbooks | `docs/guide/troubleshooting.md`, `docs/troubleshoot/` | The guide page is the symptom index; each file in `docs/troubleshoot/` owns one detailed diagnosis and recovery procedure. Add new cases to the detail directory and the index without duplicating procedures. |
 | Executable workflows | `docs/tutorial/` | Prerequisites, exact steps, expected observations, and safe cleanup. A tutorial is not evidence that someone completed it. |
 | Functional and operational verification | `docs/assessments/` | Concise verification knowledge and evidence references for feature workflows. Keep this separate from ASVS dispositions. |
 | Security requirements and assessment | `docs/security/` | Threat/security references, ASVS requirement mapping, formal findings, and security evidence. |

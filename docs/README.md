@@ -57,6 +57,9 @@ analysis and the [remediation decision register](DOCUMENTATION-REMEDIATION-DECIS
 record findings and dispositions; they do not authorize moving or
 consolidating existing pages.
 
+See [Project Governance](PROJECT-GOVERNANCE.md) for the current role
+assignments and open contributor positions.
+
 JAVARA is a starter service, not a complete identity or business platform.
 Security and operational evidence for a local environment does not establish
 production readiness.

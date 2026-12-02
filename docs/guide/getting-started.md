@@ -28,6 +28,11 @@ The installer asks before installing system packages, creates local-only
 PostgreSQL and Redis credentials, and starts the database containers. It does
 not start the API.
 
+Before starting the API, verify the container health and PostgreSQL identity
+using [the first API tutorial's local service check](../tutorial/first-api-workflow.md#verify-local-services-and-postgresql-identity).
+This confirms the database service is reachable; Flyway migrations run later
+when `make run` starts the API.
+
 Then start JAVARA:
 
 ```bash

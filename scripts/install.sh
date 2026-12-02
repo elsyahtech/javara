@@ -34,6 +34,52 @@ docker_daemon_ready() {
     return 1
 }
 
+configured_port() {
+    local name=$1
+    local default=$2
+    local value
+
+    if [[ ! -f .env ]]; then
+        printf '%s\n' "$default"
+        return
+    fi
+
+    value="$(sed -n "s/^${name}=//p" .env | tail -n 1)"
+    if [[ ! "$value" =~ ^[0-9]{1,5}$ ]] \
+            || (( 10#$value < 1 || 10#$value > 65535 )); then
+        printf 'The .env value %s must be a TCP port from 1 to 65535.\n' \
+            "$name" >&2
+        return 1
+    fi
+    printf '%s\n' "$value"
+}
+
+check_install_ports() {
+    command -v nc >/dev/null 2>&1 || return 0
+
+    local docker_ready=false
+    docker_daemon_ready && docker_ready=true
+
+    local service name default port
+    for service in postgres redis; do
+        case "$service" in
+            postgres) name=POSTGRES_PORT; default=5432 ;;
+            redis) name=REDIS_PORT; default=6379 ;;
+        esac
+        port="$(configured_port "$name" "$default")" || return 1
+        if nc -z -w 1 127.0.0.1 "$port"; then
+            if [[ "$docker_ready" == true ]] \
+                    && bash scripts/docker-compose.sh ps --status running --services \
+                        2>/dev/null | grep -Fqx "$service"; then
+                continue
+            fi
+            printf 'Local port %s is already in use. Use make setup for existing services, or configure another port before installing.\n' \
+                "$port" >&2
+            return 1
+        fi
+    done
+}
+
 start_docker_service() {
     [[ "$(uname -s)" == "Linux" ]] || return 0
     docker_daemon_ready && return 0
@@ -292,14 +338,8 @@ if [[ -f config/application.yml ]] \
     exit 1
 fi
 
-if [[ ! -f .env ]] && command -v nc >/dev/null 2>&1; then
-    for port in 5432 6379; do
-        if nc -z -w 1 127.0.0.1 "$port"; then
-            printf 'Local port %s is already in use. Use make setup for existing services, or configure another port before installing.\n' \
-                "$port" >&2
-            exit 1
-        fi
-    done
+if ! check_install_ports; then
+    exit 1
 fi
 
 if ! has_java_25 || ! command -v docker >/dev/null 2>&1 \
@@ -581,18 +621,12 @@ EOF
 }
 
 create_local_env
+if ! check_install_ports; then
+    exit 1
+fi
 configure_auth_bootstrap
 write_managed_config
 bash scripts/seed-password-policy-samples.sh
-if command -v nc >/dev/null 2>&1; then
-    for port in "$(env_value POSTGRES_PORT)" "$(env_value REDIS_PORT)"; do
-        if nc -z -w 1 127.0.0.1 "$port"; then
-            printf 'Local port %s is already in use. Use make setup for existing services or change the port in .env and retry.\n' \
-                "$port" >&2
-            exit 1
-        fi
-    done
-fi
 bash scripts/docker-compose.sh up -d --wait --wait-timeout 120
 
 printf '\n%s\n' "PostgreSQL and Redis are running in Docker."

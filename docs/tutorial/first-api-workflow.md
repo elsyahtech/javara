@@ -65,6 +65,53 @@ Choose these options:
   and password to `config/application.yml` in the next step.
 - **After installation:** JAVARA starts PostgreSQL and Redis, writes `config/application.yml`, and generates JWT signing keys—without starting the API. Keep the ignored config file private. See [Getting Started: local services](../guide/getting-started.md#option-a-let-javara-create-local-services), and the [Runtime modules guide](../guide/runtime-modules.md) for module options.
 
+### Verify local services and PostgreSQL identity
+
+Check only the services in this Compose project:
+
+```bash
+docker compose ps
+```
+
+PostgreSQL and Redis should be running and report healthy. The Docker Desktop
+window does not determine service health; the Docker Engine and Compose status
+do.
+
+Connect using the PostgreSQL role and database configured for this Compose
+instance:
+
+```bash
+docker compose exec -it postgres sh -lc \
+  'printf "POSTGRES_USER=%s POSTGRES_DB=%s\n" "$POSTGRES_USER" "$POSTGRES_DB"; exec psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+```
+
+At the `psql` prompt, inspect the connection, roles, and databases:
+
+```text
+\conninfo
+\du
+\l
+```
+
+The default local configuration reports `POSTGRES_USER=javara` and
+`POSTGRES_DB=javara`; a customized `.env` can use different names. `\du` lists
+login roles, while `\l` lists databases. A database named `postgres` in `\l`
+does not imply a login role named `postgres` exists. Likewise, running `psql`
+without `-U` inside the container uses the container's operating-system user,
+often `root`; use the configured `POSTGRES_USER` instead. Exit the pager with
+`q` if it opens, then leave `psql` with `\q`.
+
+The local Docker setup's configured `POSTGRES_USER` is a bootstrap
+superuser. This is for local development only; production deployments must
+use separately provisioned database credentials. See
+[Database configuration](../guide/database-configuration.md#local-docker-postgresql-role).
+
+This check verifies service connectivity, not application schema or migration
+status. `make run` starts the API and applies Flyway migrations. A database
+created on another PostgreSQL server, such as `javara_test`, will not
+automatically appear in this Compose instance; use `make setup` to configure
+JAVARA for a different existing database.
+
 ## 3. Supply SMTP credentials and start JAVARA
 
 `make install` creates SMTP credential placeholders in

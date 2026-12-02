@@ -27,8 +27,8 @@ tests, see the [Feature catalog](../FEATURE-CATALOG.md).
    responses, and errors before connecting a client.
 8. [Development and testing](development-and-testing.md) — build the project,
    run tests, and configure isolated integration-test services.
-9. [Troubleshooting](troubleshooting.md) — diagnose common setup and runtime
-   failures and identify safe recovery steps.
+9. [Troubleshooting](troubleshooting.md) — find the symptom index for common
+   setup and runtime failures and follow its linked recovery playbook.
 10. [Production and business adoption](production-and-adoption.md) — check
    whether the current feature set fits your use case and what must be added
    before production.
