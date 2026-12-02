@@ -81,23 +81,27 @@ for snapshot and source-version checks.
   [DOCUMENTATION-CONSISTENCY.md](DOCUMENTATION-CONSISTENCY.md) remains valid.
 - Security status totals require the assessment owner's decision. This report
   does not alter ASVS results or claim security verification.
+- Decisions made after auditor review and the remaining Phase 5 gate are
+  recorded in the
+  [Remediation Decision Register](DOCUMENTATION-REMEDIATION-DECISIONS.md).
 
 Detailed contradiction evidence and bounded source checks are in
 [DOCUMENTATION-CONTRADICTION-ANALYSIS.md](DOCUMENTATION-CONTRADICTION-ANALYSIS.md).
 
 ## Recommended next actions
 
-1. Ask the assessment owner to reconcile the matrix result-cell count with its
-   four repeated status summaries; retain the matrix as the stated
-   per-requirement owner.
-2. Confirm whether the V6/V7 `2026-11-28` date is a checkpoint; if so, label
-   it as such and keep the `2026-11-30` run unpinned.
-3. Keep the two module tutorials as distinct workflows unless their owner
-   approves a shared configuration reference.
-4. Preserve historical security documents and their pinned baselines. Do not
-   rewrite them as current-state assessments.
-5. Keep all structural consolidation, deletion, or source-document edits
-   outside this analysis phase and approval-gated.
+1. Keep CON-001 open until the assessment owner selects the correct
+   requirement-level status and approves reconciliation of the matrix and
+   summaries; do not select a row by inference.
+2. Treat `2026-11-28` as the V6/V7 review checkpoint and `2026-11-30` as a
+   separate, unpinned test result. The checkpoint label is now explicit.
+3. Keep the two DPA-001 tutorials as distinct workflows; do not add a shared
+   profile reference unless their owners later identify a need.
+4. Preserve historical source baselines and findings, using additive,
+   clearly labeled links to current implementation documentation.
+5. Hold Phase 5 until CON-001 is resolved, or the auditor and assessment
+   owner explicitly approve carrying it forward with a recorded reason.
+   Structural consolidation remains outside this analysis and approval-gated.
 
 ## Completion boundary
 
@@ -106,6 +110,6 @@ command in the duplication analysis; document states were reconciled with the
 Phase 3 inventory; candidate overlap, known historical snapshots, the
 status-count discrepancy, and the review-date ambiguity are recorded with
 owners, evidence, impact, confidence, and recommendations.
-The source/API comparison remains explicitly bounded. This report completes
-analysis only; it does not approve any proposed consolidation or content
-change.
+The source/API comparison remains explicitly bounded. The register records
+follow-up dispositions; it does not approve consolidation or change formal
+security assessment results.

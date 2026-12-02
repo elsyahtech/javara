@@ -14,8 +14,9 @@ automated and manual results are maintained in the
 - Initial assessment documentation checkout: `0a1c7108a4b5ba74cbb2c99eb36d943464b75381`;
   changes from the source baseline at that point were assessment
   documentation only.
-- Current review date: 2026-11-28. Remediation evidence below reflects commit
-  `b009b8a` and local manual tests, not an independent reassessment.
+- Review checkpoint date: 2026-11-28. It does not include the subsequent
+  2026-11-30 test entry below. Remediation evidence reflects commit `b009b8a`
+  and local manual tests, not an independent reassessment.
 - Initial baseline: 21 requirements marked `Fail`. Current disposition: 4
   `Fail`, 17 `Pending` retest/evidence, and 324 `Not assessed`.
 - No requirement is marked `Pass` or excluded.
@@ -575,3 +576,17 @@ Recommended next steps are:
    support authorization, and recovery after SMTP failure.
 5. Continue requirement-by-requirement V6/V7 review, then assess all remaining
    ASVS chapters and the multi-tenant and deployment/operations workstreams.
+
+## Current documentation pointers
+
+Added 2026-12-02 as navigation only; these links do not update the pinned
+assessment baseline, findings, or requirement dispositions:
+
+- Current feature/source/test mapping:
+  [Feature Catalog](../../FEATURE-CATALOG.md).
+- Current authentication and protection guidance:
+  [Authentication protection](../../guide/authentication-protection.md),
+  [JWT and sessions](../../guide/jwt-and-sessions.md), and
+  [MFA](../../guide/mfa.md).
+- Run-level evidence provenance:
+  [ASVS evidence ledger](evidence-ledger.md).

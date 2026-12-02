@@ -93,3 +93,15 @@ and resolve its remaining design questions before implementation. Then verify
 authentication, authorization, token lifecycle, and API security behavior
 against the versioned ASVS requirements, recording the exact source/test
 evidence and leaving unverified controls as `Pending`.
+
+## Current documentation pointers
+
+Added 2026-12-02 as navigation only; these links do not change the pinned
+assessment baseline or historical observations:
+
+- Current feature/source/test mapping:
+  [Feature Catalog](../../FEATURE-CATALOG.md).
+- Current tenancy behavior:
+  [Tenancy and roles guide](../../guide/tenancy-and-roles.md).
+- Bounded source-to-documentation reconciliation:
+  [Documentation consistency assessment](../../DOCUMENTATION-CONSISTENCY.md).

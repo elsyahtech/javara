@@ -52,8 +52,9 @@ For the Phase 3 documentation audit, see the
 [source consistency assessment](DOCUMENTATION-CONSISTENCY.md),
 [topic ownership map](DOCUMENTATION-OWNERSHIP.md),
 [31-feature gap crosswalk](DOCUMENTATION-GAP-ANALYSIS.md), and
-[controlled restructure proposal](DOCUMENTATION-RESTRUCTURE-PLAN.md). These
-are assessment records and proposals; they do not authorize moving or
+[controlled restructure proposal](DOCUMENTATION-RESTRUCTURE-PLAN.md). Phase 4
+analysis and the [remediation decision register](DOCUMENTATION-REMEDIATION-DECISIONS.md)
+record findings and dispositions; they do not authorize moving or
 consolidating existing pages.
 
 JAVARA is a starter service, not a complete identity or business platform.
