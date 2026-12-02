@@ -160,6 +160,18 @@ For each change, review and update as applicable:
 4. Functional/operational evidence for new run results and limits.
 5. The ASVS assessment only when security requirement evidence or disposition
    changes.
+6. Every changed Markdown file's relative links and anchors; confirm navigation
+   still reaches the canonical topic and compatibility paths remain valid.
+7. Configuration names/defaults, endpoint paths and HTTP methods, authorization
+   boundaries, migration/deployment instructions, and error behavior against
+   production source and relevant tests. Treat tutorials as unverified unless
+   their steps were actually executed and that scope is recorded.
 
 Do not add duplicate paragraphs to multiple documents; link to the canonical
 explanation and keep each evidence note scoped to its claim.
+
+This is a required review gate, not an automated CI check. The repository
+currently has no documentation-link or source-claim checker in `make test` or
+the checked-in GitHub Actions configuration. Until one is added, record the
+manual link check, source/test references, and any unverified tutorial steps
+in the change review; never report an unrun check as passing.

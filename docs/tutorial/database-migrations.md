@@ -16,17 +16,18 @@ Never edit a migration that has already run on a shared database.
 
 ## 1. Add the example migration
 
-Choose the next unused version number. If the latest migration is `V13`, use
-`V14`; otherwise change `V14` in the commands below to the next available
-number. Confirm the destination file does not exist, then copy the example:
+Choose the next unused version number. The current JAVARA migration set ends
+at `V16`, so the example below uses `V17`. If the migration set has changed,
+use its next available number instead. Confirm the destination file does not
+exist, then copy the example:
 
 ```bash
-test ! -e src/main/resources/db/migration/V14__create_products.sql
+test ! -e src/main/resources/db/migration/V17__create_products.sql
 cp examples/postgres/products/V4__create_products.sql \
-  src/main/resources/db/migration/V14__create_products.sql
+  src/main/resources/db/migration/V17__create_products.sql
 ```
 
-Change `V14` in both commands to your chosen next version. The example creates
+Change `V17` in both commands to your chosen next version. The example creates
 a `products` table and index. It is not run automatically while it remains
 under `examples/`.
 

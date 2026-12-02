@@ -45,7 +45,7 @@ drivers need vendor-specific DDL while preserving the same model and behavior.
    format:
 
    ```text
-   V14__create_products.sql
+   V17__create_products.sql
    ```
 
    Use two underscores between the version and description. Keep the
@@ -62,9 +62,9 @@ local JAVARA checkout, copy it into the migration directory and then start the
 application:
 
 ```bash
-test ! -e src/main/resources/db/migration/V14__create_products.sql
+test ! -e src/main/resources/db/migration/V17__create_products.sql
 cp examples/postgres/products/V4__create_products.sql \
-  src/main/resources/db/migration/V14__create_products.sql
+  src/main/resources/db/migration/V17__create_products.sql
 make run
 ```
 

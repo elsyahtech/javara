@@ -47,6 +47,15 @@ and expected outcomes; assessment records summarize verification and limits.
 The [documentation structure](DOCUMENTATION-STRUCTURE.md) defines ownership
 and how these sources should stay consistent.
 
+For the Phase 3 documentation audit, see the
+[complete inventory](DOCUMENTATION-INVENTORY.md),
+[source consistency assessment](DOCUMENTATION-CONSISTENCY.md),
+[topic ownership map](DOCUMENTATION-OWNERSHIP.md),
+[31-feature gap crosswalk](DOCUMENTATION-GAP-ANALYSIS.md), and
+[controlled restructure proposal](DOCUMENTATION-RESTRUCTURE-PLAN.md). These
+are assessment records and proposals; they do not authorize moving or
+consolidating existing pages.
+
 JAVARA is a starter service, not a complete identity or business platform.
 Security and operational evidence for a local environment does not establish
 production readiness.
