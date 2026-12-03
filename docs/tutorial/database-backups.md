@@ -1,7 +1,11 @@
 # Tutorial: Configure and run a database backup
 
+## What you will do
+
 Configure a local backup schedule, run one backup immediately, and verify the
 result.
+
+**Difficulty:** Intermediate | **Time:** About 20-30 minutes
 
 ## Before you start
 

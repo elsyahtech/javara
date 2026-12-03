@@ -1,7 +1,11 @@
 # Tutorial: Disable bootstrap administrator creation
 
+## What you will do
+
 Keep the ADMIN account created during installation, but stop JAVARA from
 creating it again on a future empty database.
+
+**Difficulty:** Intermediate | **Time:** About 10-15 minutes
 
 ## Before you start
 

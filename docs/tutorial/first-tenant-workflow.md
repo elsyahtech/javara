@@ -1,7 +1,11 @@
 # Tutorial: Create your first shared tenant
 
+## What you will do
+
 Create a tenant, accept its invitation, and make a tenant-scoped API request.
 This tutorial uses the built-in authentication API and Bearer tokens.
+
+**Difficulty:** Intermediate | **Time:** About 30-45 minutes, plus email delivery
 
 This is a separate setup path from the
 [first API tutorial](first-api-workflow.md), which uses `SINGLE` mode. Choose
@@ -23,6 +27,21 @@ This is a separate setup path from the
   `javara` folder; if you already have this repository, open its folder and
   skip the clone command.
 
+## Who does what
+
+```text
+JAVARA installation
+  -> Platform ADMIN: manages the installation and creates a tenant
+       -> Tenant ADMIN: manages members of that tenant
+            -> USER: a member who uses tenant APIs
+```
+
+Tenant API requests include two separate pieces of information:
+
+- `Authorization: Bearer ...` identifies the signed-in person.
+- `X-Tenant-Key` selects which tenant the request is about. It does not replace
+  sign-in or the permission check.
+
 ## 1. Install JAVARA in shared mode
 
 Clone JAVARA and run the local installer:
@@ -41,32 +60,17 @@ Choose these options when prompted:
 - **Token transport:** choose `bearer` for the API requests below.
 - **Initial administrator:** enter an email and password for the platform
   administrator.
-- **SMTP:** enter your email service's host and port.
+- **SMTP:** enter your email service's host, port, username, and password. The
+  password prompt does not echo input. For Gmail, use an App Password.
 
-The installer starts PostgreSQL and Redis. It creates
-`config/application.yml` but does not start the API.
+The installer starts PostgreSQL and Redis, writes all four SMTP values to the
+Git-ignored `config/application.yml`, and does not start the API. It checks
+that the SMTP settings are present but does not test mail delivery. Keep the
+config file private; you do not need to edit it again for this tutorial.
+See the [email guide](../guide/email-and-verification.md) for provider
+details.
 
-## 2. Add SMTP credentials
-
-Tenant setup sends an invitation by email. In the existing `spring.mail`
-section of `config/application.yml`, replace the generated `username` and
-`password` values:
-
-```yaml
-username: "your-smtp-username"
-password: "your-smtp-password"
-```
-
-For Gmail, use an App Password. These values are stored as plain text. Restrict
-file access and keep the config private:
-
-```bash
-chmod 600 config/application.yml
-```
-
-See the [email guide](../guide/email-and-verification.md) for SMTP details.
-
-## 3. Create the first tenant
+## 2. Create the first tenant
 
 Run the command in an interactive terminal:
 
@@ -88,7 +92,7 @@ JAVARA creates the tenant and emails a single-use invitation to the initial
 tenant administrator. Record the tenant key. The command starts the application
 for setup and then exits.
 
-## 4. Start the API and accept the invitation
+## 3. Start the API and accept the invitation
 
 Start JAVARA and leave it running:
 
@@ -112,7 +116,7 @@ seven days.
 
 Expect `200 OK`. The response includes `data.tenantKey`.
 
-## 5. Sign in to the tenant
+## 4. Sign in to the tenant
 
 Use the tenant key from `make tenant-setup` or `data.tenantKey`:
 
@@ -126,7 +130,7 @@ curl -i -X POST http://localhost:8080/api/v1/auth/login \
 Replace the sample tenant key and account values. Expect `200 OK` with
 `data.accessToken`.
 
-## 6. Check tenant-scoped access
+## 5. Check tenant-scoped access
 
 Copy the access token from the login response. Keep it private. Use it with
 the tenant key to list tenant members:

@@ -1,9 +1,13 @@
 # Tutorial: Connect a Spring Boot API to JAVARA JWTs
 
+## What you will do
+
 Set up a small second API from an empty folder, configure JAVARA to publish
 its public signing key, and require a JAVARA service token to call the second
 API. The second API is called a **child API** because it trusts JAVARA to
 issue the token.
+
+**Difficulty:** Advanced | **Time:** About 45-60 minutes, prerequisites ready
 
 ## Before you start
 

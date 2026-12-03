@@ -1,7 +1,11 @@
 # Tutorial: Register, verify, and recover an account
 
+## What you will do
+
 Use this tutorial to test public registration, email verification, and password
 recovery on a local JAVARA instance.
+
+**Difficulty:** Intermediate | **Time:** About 20-30 minutes, plus email delivery
 
 ## Before you start
 

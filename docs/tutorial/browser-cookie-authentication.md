@@ -1,5 +1,7 @@
 # Tutorial: Browser Authentication with Cookies
 
+## What you will do
+
 Build a small browser page that signs in to a local JAVARA server using
 HttpOnly cookies. The page will get a CSRF token, sign in, call a protected
 endpoint, refresh the session, and log out. You do not need an existing
@@ -9,6 +11,8 @@ An HttpOnly cookie is a browser-managed value that JavaScript cannot read.
 JAVARA uses it to send access and refresh tokens without putting those token
 values in the page. A CSRF token is a separate value used to protect
 state-changing requests such as login, refresh, and logout.
+
+**Difficulty:** Advanced | **Time:** About 45-60 minutes, prerequisites ready
 
 ## Before you start
 
@@ -347,7 +351,7 @@ Click **Sign out**. Then click **Check signed-in account** again. The
 protected request should fail with `401`, because logout cleared the
 authentication cookies. This `401` after logout is the expected result.
 
-## Troubleshooting
+## If something goes wrong
 
 - **Browser reports a CORS error:** check the exact origin, set
   `allow-credentials: true`, and allow the `X-XSRF-TOKEN` header. Do not use

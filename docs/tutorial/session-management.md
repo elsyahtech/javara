@@ -1,7 +1,11 @@
 # Tutorial: Refresh and revoke a session
 
+## What you will do
+
 Refresh a Bearer session, then log out and confirm that its access token is
 revoked.
+
+**Difficulty:** Intermediate | **Time:** About 10-15 minutes
 
 ## Before you start
 

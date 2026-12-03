@@ -42,6 +42,7 @@ import com.elsyah.tech.javara.repository.user.UserRepository;
 import com.elsyah.tech.javara.service.auth.AccessTokenService;
 import com.elsyah.tech.javara.service.auth.AuthService;
 import com.elsyah.tech.javara.service.auth.AuthServiceResult;
+import com.elsyah.tech.javara.service.user.BootstrapAdminService;
 import com.elsyah.tech.javara.request.auth.LoginRequest;
 import com.elsyah.tech.javara.request.user.RoleRequest;
 import com.elsyah.tech.javara.request.user.UserRequest;
@@ -82,6 +83,9 @@ class SecurityAuthorizationIntegrationTests extends PostgresRedisTestSupport {
     private AuthService authService;
 
     @Autowired
+    private BootstrapAdminService bootstrapAdminService;
+
+    @Autowired
     private UserService userService;
 
     @Autowired
@@ -97,6 +101,7 @@ class SecurityAuthorizationIntegrationTests extends PostgresRedisTestSupport {
     private JdbcTemplate jdbcTemplate;
 
     private final List<UUID> createdUserIds = new ArrayList<>();
+    private final List<UUID> createdPlatformAdminIds = new ArrayList<>();
     private final List<String> createdRoleKeys = new ArrayList<>();
 
     @Test
@@ -144,6 +149,12 @@ class SecurityAuthorizationIntegrationTests extends PostgresRedisTestSupport {
 
     @AfterEach
     void cleanUpTestUser() {
+        for (UUID userId : createdPlatformAdminIds) {
+            jdbcTemplate.update(
+                    "DELETE FROM javara_platform_administrators WHERE user_id = ?",
+                    userId);
+        }
+        createdPlatformAdminIds.clear();
         for (UUID userId : createdUserIds) {
             clearAuthorizationCache(userId);
             refreshTokenRepository.deleteByUserId(userId);
@@ -154,6 +165,34 @@ class SecurityAuthorizationIntegrationTests extends PostgresRedisTestSupport {
             userRoleService.deleteRole(roleKey, null);
         }
         createdRoleKeys.clear();
+    }
+
+    @Test
+    void wrongBootstrapPasswordIsDeniedWithoutCreatingSession() throws Exception {
+        String email = "bootstrap-" + UUID.randomUUID() + "@example.com";
+        String password = "Bootstrap-Integration-Password-27!";
+        bootstrapAdminService.createInitialAdmin(email, password);
+        UserEntity admin = userRepository.findGlobalByEmail(email).orElseThrow();
+        createdUserIds.add(admin.getId());
+        createdPlatformAdminIds.add(admin.getId());
+
+        mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "email": "%s",
+                                  "password": "Wrong-Bootstrap-Password-29!"
+                                }
+                                """.formatted(email)))
+                .andExpect(status().isUnauthorized());
+
+        assertTrue(refreshTokenRepository
+                .findByUserIdAndRevokedAtIsNull(admin.getId()).isEmpty());
+        assertEquals(
+                0L,
+                userSessionRepository.findAll().stream()
+                        .filter(session -> session.getUserId().equals(admin.getId()))
+                        .count());
     }
 
     // Verifies that the welcome endpoint is public while user endpoints reject anonymous requests.

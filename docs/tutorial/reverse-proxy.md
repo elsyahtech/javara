@@ -1,5 +1,7 @@
 # Tutorial: Configure forwarded headers from a trusted proxy
 
+## What you will do
+
 Run a local Nginx reverse proxy in front of JAVARA, configure JAVARA to accept
 the proxy's forwarded request information, and send a request through Nginx.
 This is a local HTTP demonstration, not a production HTTPS configuration.
@@ -8,6 +10,8 @@ A reverse proxy receives a browser or API request and passes it to JAVARA.
 Forwarded headers tell JAVARA which host, protocol, and client address the
 proxy received. JAVARA trusts those headers only when proxy mode is enabled,
 so the proxy must remove caller-supplied values and write its own.
+
+**Difficulty:** Advanced | **Time:** About 20-30 minutes
 
 ## Before you start
 

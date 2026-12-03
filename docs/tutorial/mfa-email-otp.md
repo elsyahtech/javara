@@ -1,7 +1,11 @@
 # Tutorial: Enroll and sign in with email OTP
 
+## What you will do
+
 This tutorial enrolls email one-time codes as a second factor, then uses one
 to sign in.
+
+**Difficulty:** Intermediate | **Time:** About 15-20 minutes, plus email delivery
 
 ## Before you start
 

@@ -9,18 +9,33 @@ themselves are not proof that a workflow has been tested.
 For a code-based index linking features to all relevant documentation, tests,
 and evidence, see the [Feature catalog](../FEATURE-CATALOG.md).
 
+## Tutorial format
+
+Tutorials follow the same reader path: **What you will do**, difficulty and
+estimated time, **Before you start**, numbered steps, and the result to check.
+Troubleshooting, cleanup, and next steps are included where they help the
+reader complete or safely leave the exercise. Estimates assume prerequisites
+are ready; email delivery and large downloads can take longer. A difficulty
+label or time estimate is not evidence that a first-time JAVARA user has
+completed the tutorial unaided.
+
 ## Start here
 
-1. [From a clean clone to your first authenticated request](first-api-workflow.md):
-   install local services, sign in as ADMIN, create a USER, and call a
-   protected endpoint.
-2. [Create your first shared tenant](first-tenant-workflow.md): use a separate
+1. [First Run: install and start JAVARA locally](first-run.md): install local
+   services, start the API, and check that it responds.
+2. [Make your first authenticated API request](first-api-workflow.md): sign in
+   as ADMIN, create a USER, and call an authenticated endpoint.
+3. [Understand API access, permissions, and logout](understanding-access.md):
+   see allowed access, a permission denial, and session revocation.
+4. Optional: [register and verify a local account](public-registration.md)
+   using SMTP and an inbox you can access.
+5. [Create your first shared tenant](first-tenant-workflow.md): use a separate
    `SHARED` installation, accept a tenant invitation, and call a tenant API.
 
 ## How to follow a tutorial
 
-If you are new to JAVARA, start with the first API tutorial above. It explains
-how to install and start a local copy before you try a feature tutorial.
+If you are new to JAVARA, start with **First Run**, then continue to the first
+authenticated API request. Other tutorials link back to the step they need.
 
 For each tutorial:
 

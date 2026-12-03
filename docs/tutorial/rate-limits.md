@@ -1,7 +1,11 @@
 # Tutorial: Observe an authentication rate limit
 
+## What you will do
+
 Trigger a local login rate limit and inspect the response. Do not run this
 exercise against a shared or production server.
+
+**Difficulty:** Intermediate | **Time:** About 10-15 minutes
 
 ## Before you start
 

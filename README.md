@@ -16,8 +16,8 @@ security reference. Follow the links in the guide to reach detailed
 feature-specific documentation.
 
 For a step-by-step walkthrough from a clean clone to your first authenticated
-API request, start with the
-[first API workflow tutorial](docs/tutorial/first-api-workflow.md).
+API request, start with [First Run](docs/tutorial/first-run.md), then continue
+to the [first API workflow tutorial](docs/tutorial/first-api-workflow.md).
 For a multi-organization setup, follow the
 [first tenant tutorial](docs/tutorial/first-tenant-workflow.md).
 Browse the [feature tutorial index](docs/tutorial/README.md) for account,

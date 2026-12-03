@@ -1,7 +1,11 @@
 # Tutorial: Select JAVARA runtime modules
 
+## What you will do
+
 Use this tutorial to choose which APIs JAVARA starts. Module switches do not
 remove code from the application package.
+
+**Difficulty:** Intermediate | **Time:** About 15-20 minutes
 
 ## Before you start
 

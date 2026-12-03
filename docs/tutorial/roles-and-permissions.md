@@ -1,7 +1,11 @@
 # Tutorial: Create and assign a role
 
+## What you will do
+
 Create a role with `users:read`, assign it to a test user, then remove it and
 confirm access changes immediately.
+
+**Difficulty:** Intermediate | **Time:** About 15-20 minutes
 
 ## Before you start
 

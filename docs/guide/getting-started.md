@@ -36,10 +36,11 @@ does not use or modify the application's local database. If the API is already
 running, stop it before testing because the test command cleans and rebuilds
 the application.
 
-Before starting the API, verify the container health and PostgreSQL identity
-using [the first API tutorial's local service check](../tutorial/first-api-workflow.md#verify-local-services-and-postgresql-identity).
-This confirms the database service is reachable; Flyway migrations run later
-when `make run` starts the API.
+For the shortest path, continue directly to `make run`. If you are
+troubleshooting a connection or need to inspect the local PostgreSQL role,
+follow the optional
+[local service and database identity check](../tutorial/first-run.md#verify-local-services-and-postgresql-identity).
+Flyway migrations run when `make run` starts the API.
 
 Then start JAVARA:
 

@@ -1,5 +1,7 @@
 # Tutorial: Enroll and use a passkey
 
+## What you will do
+
 This tutorial starts with an empty folder and builds a small browser page for
 testing passkeys with a local JAVARA server. No existing browser application
 is required.
@@ -15,6 +17,8 @@ In this tutorial:
   only with the method and purpose returned with that challenge.
 - A credential/assertion is the signed response created by the browser and
   authenticator. Do not type a made-up value or replace it with a string.
+
+**Difficulty:** Advanced | **Time:** About 60-90 minutes, plus email delivery
 
 ## Before you start
 
@@ -74,16 +78,16 @@ In this tutorial:
 ## 1. Create the browser-client folder
 
 Open a second terminal window. Keep JAVARA running in the first terminal.
-In the second terminal, create a separate folder for the browser page and
-move into it:
+Create the browser-client folder and move into it:
 
 ```bash
 mkdir javara-passkey-client
 cd javara-passkey-client
 ```
 
-If you already created and entered your `webauth` folder, stay there and do
-not run these two commands again.
+If `javara-passkey-client` already exists, run only `cd javara-passkey-client`.
+Use this folder name for the rest of the tutorial; the commands below assume
+you are inside it.
 
 Initialize the folder and install the browser package and Vite:
 
@@ -95,6 +99,9 @@ npm pkg set type=module
 npm pkg set 'scripts.dev=vite --host localhost --port 3000'
 mkdir -p src
 ```
+
+If this folder already contains `package.json`, skip `npm init -y`. The other
+setup commands can be rerun from this folder.
 
 What these commands do:
 
@@ -109,17 +116,6 @@ What these commands do:
   and adds a `dev` command that serves the page at `http://localhost:3000`.
 - `mkdir -p src` creates a folder for the page's JavaScript file. If it
   already exists, this command leaves it in place.
-
-For the existing `webauth` folder in this walkthrough, `package.json` and
-`@simplewebauthn/browser` already exist. In that folder, run only the
-remaining setup commands:
-
-```bash
-npm install --save-dev vite
-npm pkg set type=module
-npm pkg set 'scripts.dev=vite --host localhost --port 3000'
-mkdir -p src
-```
 
 ## 2. Create the page
 
@@ -522,7 +518,7 @@ the [ASVS evidence ledger](../security/assessment/evidence-ledger.md). These
 records cover only the observed local flows; they are not a full ASVS
 verification.
 
-## If something does not work
+## If something goes wrong
 
 - If the page says `Failed to fetch` and the browser Console says the request
   was blocked by CORS or that `Access-Control-Allow-Origin` is missing,

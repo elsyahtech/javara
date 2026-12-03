@@ -1,7 +1,11 @@
 # Tutorial: Connect JAVARA to an existing PostgreSQL database
 
+## What you will do
+
 Configure an existing PostgreSQL database, then let JAVARA apply its
 migrations.
+
+**Difficulty:** Intermediate | **Time:** About 15-20 minutes, database ready
 
 ## Before you start
 

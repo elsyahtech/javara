@@ -1,17 +1,21 @@
 # Tutorial: Accept access tokens from an external IdP
 
+## What you will do
+
 Start a local Keycloak identity provider, configure JAVARA to trust it, and
 call JAVARA with a Keycloak-issued access token. You can use the JAVARA steps
 with another OIDC provider after collecting that provider's values.
+
+**Difficulty:** Advanced | **Time:** About 30-45 minutes, plus image download
 
 ## Before you start
 
 - Install Docker and make sure Docker is running.
 - Make sure ports `8180` and `8080` are available for the test IdP and JAVARA.
 - Use a fresh local JAVARA installation with a disposable `SINGLE` database.
-  Follow steps 1 and 2 of the [first API tutorial](first-api-workflow.md) to
-  clone the repository and install local services. Stop before its login
-  exercise; this tutorial selects a different authentication profile.
+  Follow [First Run](first-run.md) to clone the repository and install local
+  services. Stop before the first API exercise; this tutorial selects a
+  different authentication profile.
 - This tutorial uses Keycloak in local development mode. It is not a
   production IdP setup. Do not use the sample passwords or HTTP URLs outside
   your own computer.

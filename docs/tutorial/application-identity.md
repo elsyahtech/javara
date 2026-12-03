@@ -1,7 +1,11 @@
 # Tutorial: Set the application name and timezone
 
+## What you will do
+
 Change the name and attribution shown in newly generated JAVARA emails, then
 set the timezone used by application date and time behavior.
+
+**Difficulty:** Beginner | **Time:** About 10-15 minutes, plus email delivery
 
 ## Before you start
 

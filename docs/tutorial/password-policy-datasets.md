@@ -1,7 +1,11 @@
 # Tutorial: Configure password-policy datasets
 
+## What you will do
+
 Replace the local sample datasets with approved password-policy files before
 using JAVARA beyond local development.
+
+**Difficulty:** Advanced | **Time:** About 20-30 minutes, approved files ready
 
 ## Before you start
 

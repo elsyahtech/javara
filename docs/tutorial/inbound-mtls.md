@@ -1,6 +1,10 @@
 # Tutorial: Require client certificates with inbound mTLS
 
+## What you will do
+
 Require a trusted client certificate for HTTPS connections to JAVARA.
+
+**Difficulty:** Advanced | **Time:** About 30-45 minutes
 
 ## Before you start
 

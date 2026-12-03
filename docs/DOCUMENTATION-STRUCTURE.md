@@ -33,6 +33,25 @@ documentation, tests, and evidence.
 | Database model reference | `docs/database-logical-model.md` | Logical data model; feature pages should link here rather than reproduce it. |
 | Documentation rules | `docs/DOCUMENTATION-STRUCTURE.md`, `docs/EVIDENCE-STANDARD.md` | Page ownership, evidence semantics, and change requirements. |
 
+## Tutorial authoring and usability
+
+Every tutorial starts with **What you will do**, a **Beginner**,
+**Intermediate**, or **Advanced** label, an approximate time estimate, and
+**Before you start**. Continue with numbered actions and show the expected
+result where the reader needs to decide whether to proceed. Include
+troubleshooting, cleanup, and a next step when they help the reader complete
+the task or leave the environment safely; do not add empty sections.
+Define unfamiliar terms briefly before relying on them.
+
+Time estimates assume listed prerequisites are ready and are not usability
+results. Do not claim a tutorial works for first-time JAVARA users based only
+on its author's review. To assess that claim, observe a developer who has not
+used JAVARA following the tutorial without engineer help. Record whether they
+understand its goal, prepare the environment, finish without guessing,
+recognize expected results, use troubleshooting for common errors, and explain
+what they accomplished. A failed criterion remains open until the instructions
+are improved and the affected task is retested.
+
 ## Feature identity and traceability
 
 Every code-derived feature area receives a stable domain ID, for example

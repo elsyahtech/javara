@@ -5,9 +5,11 @@
 The baseline inventory covers all **65 tracked Markdown files** under `docs/`
 at commit `e898410684582c53135d6caf7673c4bcd78f5b9f`: 23 guides, 26 tutorials,
 and 16 portal, catalog, reference, assessment, and security-assessment
-documents. Five Phase 3 audit working papers were added afterward; they are
-listed separately below. The current documentation tree therefore contains
-70 Markdown files.
+documents. Five Phase 3 audit working papers and three tutorial pages were
+added afterward; the working papers are listed separately below. Since that
+baseline, 19 additional Markdown files are now tracked, and this worktree adds
+three tutorial pages. The current non-ignored documentation tree therefore
+contains 87 Markdown files.
 
 To reproduce the baseline count from the repository root:
 
@@ -98,7 +100,10 @@ review observations; it does not assert that every tutorial was executed.
 | [tutorial/database-connection.md](tutorial/database-connection.md) | Operators: connect to existing PostgreSQL and apply schema. | DB-001, SETUP-001 | Active | Executable workflow; settings owned by database configuration guide |
 | [tutorial/database-migrations.md](tutorial/database-migrations.md) | Developers: apply optional products migration and seed data locally. | DB-001 | Active | Executable workflow; migration policy owned by migration guide |
 | [tutorial/external-idp.md](tutorial/external-idp.md) | Integrators: configure and test external IdP token validation/bootstrap. | IDP-001, USER-001, TOKEN-001 | Active | Covers single-mode bootstrap; does not execute invitation/recovery IDP-002 workflow |
-| [tutorial/first-api-workflow.md](tutorial/first-api-workflow.md) | New users: clean checkout to first authenticated API call. | SETUP-001, ADMIN-001, AUTH-001, USER-001, TOKEN-001 | Active | Primary end-to-end onboarding workflow |
+| [tutorial/first-run.md](tutorial/first-run.md) | New users: install local services, start JAVARA, and check the root response. | SETUP-001, DB-001, API-001 | Active | Beginner local startup workflow; optional database identity check |
+| [tutorial/first-api-workflow.md](tutorial/first-api-workflow.md) | New users: sign in as ADMIN, create a USER, and make the first authenticated API request. | ADMIN-001, AUTH-001, USER-001, TOKEN-001 | Active | Primary authenticated API walkthrough; requires First Run |
+| [tutorial/understanding-access.md](tutorial/understanding-access.md) | New users: compare allowed and denied requests, then verify logout revocation. | AUTH-001, RBAC-001, SESSION-001 | Active | Follow-up to the first authenticated API request |
+| [tutorial/public-registration.md](tutorial/public-registration.md) | New users: register an account and verify its email address. | AUTH-001, EMAIL-001 | Active | Optional SMTP-backed account workflow |
 | [tutorial/first-tenant-workflow.md](tutorial/first-tenant-workflow.md) | Operators/admins: create tenant, accept invitation and call scoped API. | TEN-001, AUTH-001, RBAC-001 | Active | Executable shared-mode workflow; setup rules owned by shared onboarding guide |
 | [tutorial/identity-management.md](tutorial/identity-management.md) | Integrators: retain user management while local auth is disabled. | MODULE-001, USER-001, IDP-001 | Active | Executable workflow; module semantics owned by runtime modules guide |
 | [tutorial/inbound-mtls.md](tutorial/inbound-mtls.md) | Operators: require trusted client certificates on inbound HTTPS. | TLS-001 | Active | Executable workflow; server TLS policy owned by network guide |

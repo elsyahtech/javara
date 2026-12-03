@@ -19,7 +19,7 @@ container with `POSTGRES_USER=javara` and `POSTGRES_DB=javara`. The configured
 user is the container's bootstrap superuser, so do not assume a `postgres`
 login role exists. Use `\du` in `psql` to inspect roles and `\l` to inspect
 databases; a database named `postgres` is not a role. The
-[first API tutorial](../tutorial/first-api-workflow.md#verify-local-services-and-postgresql-identity)
+[First Run tutorial](../tutorial/first-run.md#verify-local-services-and-postgresql-identity)
 shows how to connect using the values configured for the running Compose
 instance.
 

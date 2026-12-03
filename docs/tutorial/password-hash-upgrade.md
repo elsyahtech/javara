@@ -1,7 +1,11 @@
 # Tutorial: Upgrade stored password hashes
 
+## What you will do
+
 Create a local account with BCrypt, switch the configured algorithm to
 Argon2, and verify that the account's hash upgrades after a successful login.
+
+**Difficulty:** Intermediate | **Time:** About 20-30 minutes
 
 ## Before you start
 

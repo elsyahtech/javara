@@ -1,7 +1,11 @@
 # Tutorial: Enable local HTTPS
 
+## What you will do
+
 Generate a local test keystore, configure application TLS, and check the HTTPS
 endpoint.
+
+**Difficulty:** Intermediate | **Time:** About 15-20 minutes
 
 ## Before you start
 

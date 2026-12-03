@@ -1,7 +1,11 @@
 # Tutorial: Keep user administration without local login
 
+## What you will do
+
 Keep JAVARA's user read and administration APIs while disabling its built-in
 login and registration routes.
+
+**Difficulty:** Intermediate | **Time:** About 15-20 minutes
 
 ## Before you start
 

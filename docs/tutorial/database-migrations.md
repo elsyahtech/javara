@@ -1,7 +1,11 @@
 # Tutorial: Apply a development schema migration and seed
 
+## What you will do
+
 Add a local products table with Flyway, load the optional sample products, and
 verify both steps.
+
+**Difficulty:** Intermediate | **Time:** About 20-30 minutes
 
 ## Before you start
 

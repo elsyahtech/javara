@@ -1,7 +1,11 @@
 # Tutorial: Issue a service-client token
 
+## What you will do
+
 Create an OAuth service client and request a client-credentials access token.
 Service clients are for backend services, not browser or user sign-in.
+
+**Difficulty:** Intermediate | **Time:** About 15-20 minutes
 
 ## Before you start
 

@@ -34,7 +34,7 @@ and Compose status to check whether the project services are running.
      ignored `.env` file before retrying. Do not share `.env` contents.
 3. Rerun `make install` and verify the project services and PostgreSQL
    identity using the
-   [first API tutorial](../tutorial/first-api-workflow.md#verify-local-services-and-postgresql-identity).
+   [First Run tutorial](../tutorial/first-run.md#verify-local-services-and-postgresql-identity).
    `make install` does not start the API or apply Flyway migrations.
 
 ## Earlier installer attempts

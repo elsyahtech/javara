@@ -1,7 +1,11 @@
 # Tutorial: Test suspicious-login step-up
 
+## What you will do
+
 Trigger a local risk signal and complete the extra email verification. Use
 only a disposable account.
+
+**Difficulty:** Advanced | **Time:** About 20-30 minutes, plus email delivery
 
 ## Before you start
 
