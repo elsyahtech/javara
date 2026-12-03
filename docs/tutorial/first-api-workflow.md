@@ -18,6 +18,33 @@ profile.
 - Have the local bootstrap administrator email and password.
 - Use only local demonstration accounts and passwords.
 
+## Optional: use Postman instead of `curl`
+
+The steps below use `curl`. If you prefer a graphical API client, import the
+[JAVARA First API Postman collection](first-api-postman-collection.json) and
+run its requests instead of repeating the numbered `curl` steps.
+
+1. In Postman, create and select an environment named `JAVARA local`.
+2. Add these environment variables using your local values:
+
+   | Variable | Value |
+   | --- | --- |
+   | `baseUrl` | `http://localhost:8080` |
+   | `adminEmail` | The administrator email from First Run |
+   | `adminPassword` | The administrator password from First Run |
+   | `userEmail` | `demo-user@example.com` (choose another local email if this one already exists) |
+   | `userPassword` | `Local-Demo-Only-9x!` |
+
+3. In Postman, choose **Import** and select the collection JSON file linked
+   above. With `JAVARA local` selected, run its four requests in order:
+   **1. Login as ADMIN**, **2. Create USER**, **3. Login as USER**, and
+   **4. Read USER profile**.
+
+The collection checks the expected HTTP statuses and saves the returned IDs
+and access tokens in the selected environment for the next request. Do not
+share or export this environment; clear its values after the exercise. If you
+use Postman, skip the `curl` steps below.
+
 ## 1. Sign in as the administrator
 
 Replace the placeholders with the values you entered during `make install`:
@@ -31,6 +58,26 @@ curl -i -X POST http://localhost:8080/api/v1/auth/login \
 Replace both placeholders before running the command. Expect `200 OK`. The
 response includes an access token, a refresh token, and the administrator's
 user ID. Keep the tokens private.
+
+The shortened response below shows where to find those values. Real tokens and
+user details will differ, and JAVARA may include additional response metadata:
+
+```json
+{
+  "httpCode": 200,
+  "success": true,
+  "message": "Login successful",
+  "data": {
+    "accessToken": "<ACCESS_TOKEN>",
+    "refreshToken": "<REFRESH_TOKEN>",
+    "tokenType": "Bearer",
+    "user": {
+      "id": "<ADMIN_ID>",
+      "email": "<ADMIN_EMAIL>"
+    }
+  }
+}
+```
 
 Save the administrator ID for the access tutorial:
 

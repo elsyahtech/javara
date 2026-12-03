@@ -7,6 +7,8 @@ call JAVARA with a Keycloak-issued access token. You can use the JAVARA steps
 with another OIDC provider after collecting that provider's values.
 
 **Difficulty:** Advanced | **Time:** About 30-45 minutes, plus image download
+**Additional requirements:** Docker, internet access to download the Keycloak
+image, a browser, and available ports `8180` and `8080`.
 
 ## Before you start
 

@@ -13,6 +13,8 @@ values in the page. A CSRF token is a separate value used to protect
 state-changing requests such as login, refresh, and logout.
 
 **Difficulty:** Advanced | **Time:** About 45-60 minutes, prerequisites ready
+**Additional requirements:** Node.js/npm, a browser, working email delivery,
+and access to the test account's inbox.
 
 ## Before you start
 

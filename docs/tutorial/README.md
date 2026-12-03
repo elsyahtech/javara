@@ -18,6 +18,10 @@ reader complete or safely leave the exercise. Estimates assume prerequisites
 are ready; email delivery and large downloads can take longer. A difficulty
 label or time estimate is not evidence that a first-time JAVARA user has
 completed the tutorial unaided.
+Advanced tutorials also show **Additional requirements** near the difficulty
+and time estimate when they need tools, services, accounts, or data beyond a
+standard local JAVARA installation. These are preparation notes, not evidence
+that a workflow has been tested.
 
 ## Start here
 
@@ -62,7 +66,8 @@ sign-in is missing or expired; `403` means the signed-in account is not
 allowed to do that action. If you receive `429`, stop sending requests and
 wait for the rate-limit period described by the tutorial before trying again.
 If a terminal asks for a password and does not show the characters as you
-type, that is normal.
+type, that is normal. The First API tutorial also offers an optional Postman
+collection for readers who prefer a graphical API client.
 
 Some tutorials need an email service, a browser with a passkey, or another
 system. The tutorial names those requirements. A successful local example

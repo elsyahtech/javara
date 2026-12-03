@@ -1,0 +1,178 @@
+{
+  "info": {
+    "_postman_id": "d724c1b6-9c6d-4c8f-a5a2-fc9499e65131",
+    "name": "JAVARA First API",
+    "description": "Optional graphical alternative to the curl steps in the JAVARA First API tutorial. Select a local environment with baseUrl, adminEmail, adminPassword, userEmail, and userPassword set before sending requests.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. Login as ADMIN",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"{{adminPassword}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{baseUrl}}/api/v1/auth/login",
+        "description": "Expected: 200 OK. Saves the administrator access token and ID to the selected environment."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Login succeeds\", function () {",
+              "  pm.response.to.have.status(200);",
+              "});",
+              "const data = pm.response.json().data;",
+              "pm.test(\"Response includes the ADMIN token and ID\", function () {",
+              "  pm.expect(data.accessToken).to.be.a(\"string\");",
+              "  pm.expect(data.user.id).to.be.a(\"string\");",
+              "});",
+              "if (pm.response.code === 200) {",
+              "  if (data && data.accessToken && data.user && data.user.id) {",
+              "    pm.environment.set(\"adminAccessToken\", data.accessToken);",
+              "    pm.environment.set(\"adminId\", data.user.id);",
+              "  }",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Create USER",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{adminAccessToken}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{userEmail}}\",\n  \"password\": \"{{userPassword}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{baseUrl}}/api/v1/users",
+        "description": "Expected: 201 Created. Saves the new user's ID to the selected environment."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"USER is created\", function () {",
+              "  pm.response.to.have.status(201);",
+              "});",
+              "const data = pm.response.json().data;",
+              "pm.test(\"Response includes the new USER ID\", function () {",
+              "  pm.expect(data.id).to.be.a(\"string\");",
+              "});",
+              "if (pm.response.code === 201) {",
+              "  if (data && data.id) {",
+              "    pm.environment.set(\"userId\", data.id);",
+              "  }",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Login as USER",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"email\": \"{{userEmail}}\",\n  \"password\": \"{{userPassword}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": "{{baseUrl}}/api/v1/auth/login",
+        "description": "Expected: 200 OK. Saves the USER access token to the selected environment."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Login succeeds\", function () {",
+              "  pm.response.to.have.status(200);",
+              "});",
+              "const data = pm.response.json().data;",
+              "pm.test(\"Response includes the USER access token\", function () {",
+              "  pm.expect(data.accessToken).to.be.a(\"string\");",
+              "});",
+              "if (pm.response.code === 200) {",
+              "  if (data && data.accessToken) {",
+              "    pm.environment.set(\"userAccessToken\", data.accessToken);",
+              "  }",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Read USER profile",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{userAccessToken}}"
+          }
+        ],
+        "url": "{{baseUrl}}/api/v1/users/{{userId}}",
+        "description": "Expected: 200 OK. Confirms the USER can access an authenticated endpoint."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"USER can read the protected profile\", function () {",
+              "  pm.response.to.have.status(200);",
+              "});"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

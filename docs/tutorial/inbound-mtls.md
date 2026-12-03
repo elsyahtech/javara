@@ -5,6 +5,8 @@
 Require a trusted client certificate for HTTPS connections to JAVARA.
 
 **Difficulty:** Advanced | **Time:** About 30-45 minutes
+**Additional requirements:** A JDK with `keytool` and a completed local
+[HTTPS setup](tls-https.md).
 
 ## Before you start
 

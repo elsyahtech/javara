@@ -28,6 +28,20 @@ curl -i -X POST http://localhost:8080/api/v1/auth/refresh \
 Expect `200 OK`. Save both returned tokens. Refresh-token rotation is enabled
 by default, so discard the old refresh token.
 
+The shortened response shows the two new values to save. Their real values
+are different each time and must be kept private:
+
+```json
+{
+  "httpCode": 200,
+  "success": true,
+  "data": {
+    "accessToken": "<NEW_ACCESS_TOKEN>",
+    "refreshToken": "<NEW_REFRESH_TOKEN>"
+  }
+}
+```
+
 ## 2. Log out
 
 Use the newest refresh token:

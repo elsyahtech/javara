@@ -8,6 +8,8 @@ API. The second API is called a **child API** because it trusts JAVARA to
 issue the token.
 
 **Difficulty:** Advanced | **Time:** About 45-60 minutes, prerequisites ready
+**Additional requirements:** JDK 25, Maven, and a local service client with
+the `service.read` scope.
 
 ## Before you start
 

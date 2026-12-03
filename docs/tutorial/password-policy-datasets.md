@@ -6,6 +6,8 @@ Replace the local sample datasets with approved password-policy files before
 using JAVARA beyond local development.
 
 **Difficulty:** Advanced | **Time:** About 20-30 minutes, approved files ready
+**Additional requirements:** Approved common-password and breached-password
+hash files supplied by your organization's security or administrator team.
 
 ## Before you start
 

@@ -9,8 +9,8 @@ PostgreSQL and Redis. It is for local development, not production.
 Install JAVARA, start the API, and check its welcome response. You do not need
 to create an account or understand database commands in this tutorial.
 
-**Difficulty:** Beginner | **Time:** About 15–25 minutes, depending on local
-setup and SMTP details.
+**Difficulty:** Beginner | **Time:** About 15–25 minutes when Docker and the
+JDK are ready; installing missing prerequisites can take longer.
 
 ## Before you start
 
@@ -21,10 +21,14 @@ setup and SMTP details.
 - If Docker is already installed, start Docker Desktop or the Docker Engine
   and wait until it is ready. Docker must be running for the default local
   services.
-- SMTP host, port, username, and password. JAVARA's standard local profile
-  needs these settings. Use a local/test account; for Gmail, use an App
-  Password. This tutorial does not send email.
+- SMTP host, port, username, and password for the standard local profile.
+  Use a local/test account; for Gmail, use an App Password.
 - Do not use production credentials or share `config/application.yml`.
+
+> **SMTP is configured, not tested here.** `make install` asks for these
+> settings and saves them locally, but First Run does not send email or check
+> delivery. Working email delivery is needed only when you later follow a
+> tutorial that sends email, such as email OTP or public registration.
 
 If you already have PostgreSQL and Redis, use
 [Getting Started: connect to existing services](../guide/getting-started.md#option-b-connect-to-services-you-already-have).

@@ -29,6 +29,25 @@ curl -i -X POST http://localhost:8080/api/v1/auth/mfa/email/enroll \
 JAVARA emails an eight-digit code. Copy `data.challengeId` from the response
 and the code from the inbox.
 
+For example, the shortened response has this shape; the challenge ID and
+expiry are generated for each request:
+
+```json
+{
+  "httpCode": 202,
+  "success": true,
+  "message": "MFA verification code sent",
+  "data": {
+    "challengeId": "<CHALLENGE_ID>",
+    "method": "EMAIL_OTP",
+    "availableMethods": ["EMAIL_OTP"],
+    "action": "ENROLL",
+    "options": null,
+    "expiresAt": "<EXPIRY_TIMESTAMP>"
+  }
+}
+```
+
 Verify the enrollment:
 
 ```bash
@@ -40,6 +59,16 @@ curl -i -X POST http://localhost:8080/api/v1/auth/mfa/email/enroll/verify \
 
 Expect a successful response showing `EMAIL_OTP` as an enrolled method.
 Enrollment revokes active sessions, so sign in again before continuing.
+In the response, check `data.enrolledMethods` for `EMAIL_OTP`; other status
+fields and response metadata are omitted from this short example:
+
+```json
+{
+  "data": {
+    "enrolledMethods": ["EMAIL_OTP"]
+  }
+}
+```
 
 ## 2. Sign in with the second factor
 
@@ -52,7 +81,22 @@ curl -i -X POST http://localhost:8080/api/v1/auth/login \
 ```
 
 Expect `202 Accepted` with `data.mfaChallenge.challengeId`. No access token
-is issued yet. Copy the challenge ID and the new code from the email.
+is issued yet. Copy the challenge ID and the new code from the email. The
+shortened response contains a challenge like this:
+
+```json
+{
+  "httpCode": 202,
+  "success": true,
+  "data": {
+    "mfaChallenge": {
+      "challengeId": "<CHALLENGE_ID>",
+      "method": "EMAIL_OTP",
+      "action": "VERIFY"
+    }
+  }
+}
+```
 
 Complete login:
 
@@ -62,8 +106,18 @@ curl -i -X POST http://localhost:8080/api/v1/auth/mfa/login/otp/verify \
   -d '{"challengeId":"<CHALLENGE_ID>","code":"<8_DIGIT_CODE>"}'
 ```
 
-Expect `200 OK` with access and refresh tokens. Replace all angle-bracketed
-values locally. Do not share the codes or tokens.
+Expect `200 OK` with access and refresh tokens under `data`. The token values
+are deliberately redacted here; replace all angle-bracketed values locally
+and do not share the codes or tokens.
+
+```json
+{
+  "data": {
+    "accessToken": "<ACCESS_TOKEN>",
+    "refreshToken": "<REFRESH_TOKEN>"
+  }
+}
+```
 
 For passkeys, required MFA, and recovery limits, see the
 [MFA guide](../guide/mfa.md).

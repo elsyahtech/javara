@@ -18,7 +18,9 @@ In this tutorial:
 - A credential/assertion is the signed response created by the browser and
   authenticator. Do not type a made-up value or replace it with a string.
 
-**Difficulty:** Advanced | **Time:** About 60-90 minutes, plus email delivery
+**Difficulty:** Advanced | **Time:** About 60-90 minutes
+**Additional requirements:** Node.js/npm, working email delivery and inbox
+access, a WebAuthn-capable browser, and an available passkey authenticator.
 
 ## Before you start
 

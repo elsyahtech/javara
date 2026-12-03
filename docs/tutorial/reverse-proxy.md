@@ -12,6 +12,8 @@ proxy received. JAVARA trusts those headers only when proxy mode is enabled,
 so the proxy must remove caller-supplied values and write its own.
 
 **Difficulty:** Advanced | **Time:** About 20-30 minutes
+**Additional requirements:** Docker, a running local JAVARA server, and an
+available port `8081`.
 
 ## Before you start
 
