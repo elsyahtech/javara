@@ -80,6 +80,10 @@ public class AuthController {
     private static final String CSRF_HEADER = "X-XSRF-TOKEN";
     private static final String INVALID_PASSWORD_RESET_LINK_MESSAGE =
             "Invalid or expired password reset link";
+    private static final String RESEND_EMAIL_VERIFICATION_MESSAGE =
+            "If an active account for this address still needs email verification, "
+                    + "we may send a new link. If verification is already complete, "
+                    + "no further email is needed.";
 
     private final UserService userService;
     private final AuthService authService;
@@ -174,7 +178,7 @@ public class AuthController {
         HttpStatus status = HttpStatus.ACCEPTED;
         return ResponseEntity.status(status).body(ApiResponse.success(
                 status,
-                "If the account needs verification, instructions will be sent",
+                RESEND_EMAIL_VERIFICATION_MESSAGE,
                 null));
     }
 

@@ -43,6 +43,8 @@ If Redis becomes unavailable after startup, a limited request returns `503`;
 JAVARA does not silently bypass the endpoint limit. Redis is not required when
 all limiters are disabled or `auth-api` is off. Redis connection and command
 timeouts should be bounded; the generated setup uses two-second timeouts.
+For recovery steps after an endpoint returns `429`, see
+[Authentication rate-limit troubleshooting](../troubleshoot/authentication-rate-limit-429.md).
 
 ## Suspicious authentication and risk-based step-up
 

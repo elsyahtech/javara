@@ -167,7 +167,11 @@ class EmailVerificationIntegrationTests extends PostgresRedisTestSupport {
         assertNull(pending.refreshToken());
         assertNotNull(pending.mfaChallenge());
         EmailMessageEvent codeEmail = emailDelivery.last(EmailEventType.MFA_ONE_TIME_CODE);
-        String marker = "complete sign-in or MFA setup: ";
+        assertEquals(
+                "Your Integration Portal sign-in verification code", codeEmail.subject());
+        assertTrue(codeEmail.body().contains("complete sign-in"));
+        assertFalse(codeEmail.body().contains("MFA setup"));
+        String marker = "complete sign-in to your Integration Portal account: ";
         int codeStart = codeEmail.body().indexOf(marker) + marker.length();
         String code = codeEmail.body().substring(codeStart, codeStart + 8);
         assertTrue(code.matches("[0-9]{8}"));
@@ -206,6 +210,29 @@ class EmailVerificationIntegrationTests extends PostgresRedisTestSupport {
     }
 
     @Test
+    void emailMfaEnrollmentSendsAnEmailSpecificToSetupPurpose() throws Exception {
+        UserEntity target = createVerifiedUser("target-current-password-123");
+        AuthServiceResult login = authService.login(
+                new LoginRequest(target.getEmail(), "target-current-password-123"));
+
+        mockMvc.perform(post("/api/v1/auth/mfa/email/enroll")
+                        .header("Authorization", "Bearer " + login.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"currentPassword":"target-current-password-123"}
+                                """))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.data.action").value("ENROLL"));
+
+        EmailMessageEvent codeEmail = emailDelivery.last(EmailEventType.MFA_ONE_TIME_CODE);
+        assertEquals("Your Integration Portal MFA enrollment code", codeEmail.subject());
+        assertTrue(codeEmail.body().contains("enroll email OTP MFA"));
+        assertTrue(codeEmail.body().contains(
+                "This code is only for MFA setup and cannot be used to sign in."));
+        assertFalse(codeEmail.body().contains("complete sign-in"));
+    }
+
+    @Test
     void distributedPasswordFailuresRequireStepUpWithoutLockingOutTheAccount()
             throws Exception {
         UserEntity target = createVerifiedUser("target-current-password-123");
@@ -237,7 +264,7 @@ class EmailVerificationIntegrationTests extends PostgresRedisTestSupport {
         assertNull(pending.refreshToken());
 
         EmailMessageEvent codeEmail = emailDelivery.last(EmailEventType.MFA_ONE_TIME_CODE);
-        String marker = "complete sign-in or MFA setup: ";
+        String marker = "complete sign-in to your Integration Portal account: ";
         int codeStart = codeEmail.body().indexOf(marker) + marker.length();
         String code = codeEmail.body().substring(codeStart, codeStart + 8);
         AuthServiceResult authenticated = authService.verifyMfaOtpLogin(
@@ -266,7 +293,7 @@ class EmailVerificationIntegrationTests extends PostgresRedisTestSupport {
         AuthServiceResult pending = authService.login(
                 new LoginRequest(target.getEmail(), "target-current-password-123"));
         EmailMessageEvent codeEmail = emailDelivery.last(EmailEventType.MFA_ONE_TIME_CODE);
-        String marker = "complete sign-in or MFA setup: ";
+        String marker = "complete sign-in to your Integration Portal account: ";
         int codeStart = codeEmail.body().indexOf(marker) + marker.length();
         String code = codeEmail.body().substring(codeStart, codeStart + 8);
 
@@ -791,7 +818,8 @@ class EmailVerificationIntegrationTests extends PostgresRedisTestSupport {
             if (subject.contains("password changed")) {
                 return EmailEventType.PASSWORD_CHANGED;
             }
-            if (subject.contains("verification code")) {
+            if (subject.contains("verification code")
+                    || subject.contains("MFA enrollment code")) {
                 return EmailEventType.MFA_ONE_TIME_CODE;
             }
             if (subject.contains("email address changed")) {

@@ -1,7 +1,18 @@
 # Tutorial: Set the application name and timezone
 
-Change the name shown in JAVARA email and startup messages, then set the
-application timezone.
+Change the name and attribution shown in newly generated JAVARA emails, then
+set the timezone used by application date and time behavior.
+
+## Before you start
+
+- Use a local JAVARA checkout with its setup already completed.
+- Run the commands in a terminal opened at the JAVARA repository root, the
+  folder that contains `Makefile`.
+- Be able to edit `config/application.yml` and restart the local server.
+- Have the local SMTP configuration working and be able to open the test
+  account's inbox. This is needed to verify the changed email branding.
+- Keep the existing configuration. Change the values under its current
+  `app:` section; do not replace the whole file or add a second `app:` key.
 
 ## 1. Edit the local configuration
 
@@ -21,15 +32,18 @@ Use an IANA timezone such as `UTC` or `Asia/Jakarta`. Set
 
 ## 2. Restart and verify
 
-Restart JAVARA:
+If JAVARA is running, stop it with `Ctrl+C` in its terminal. Then start it
+again from the repository root:
 
 ```bash
 make run
 ```
 
-Check a newly generated email or startup message. It should use the new
-application name. The timezone applies to application date/time behavior; it
-does not change the database server's timezone.
+Send a new test email and check its subject, body, or footer for the name and
+attribution you entered. Old emails do not change. The timezone applies to
+application date/time behavior; it does not change the database server's
+timezone or necessarily change timestamps that are explicitly returned in
+UTC.
 
 See the [application identity guide](../guide/application-identity.md) for
 branding and timezone details.

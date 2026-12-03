@@ -108,21 +108,53 @@ class EmailNotificationServiceTests {
     }
 
     @Test
-    void otpEmailWarnsUsersNeverToShareTheirCode() {
+    void signInOtpEmailClearlyIdentifiesItsPurposeAndWarnsUsersNeverToShareTheCode() {
         ApplicationEventPublisher publisher = mock(ApplicationEventPublisher.class);
         EmailNotificationService service = service(true, publisher);
 
-        service.mfaOneTimeCode("person@example.com", "12345678", Duration.ofMinutes(5));
+        service.mfaSignInCode("person@example.com", "12345678", Duration.ofMinutes(5));
 
         ArgumentCaptor<EmailMessageEvent> eventCaptor =
                 ArgumentCaptor.forClass(EmailMessageEvent.class);
         verify(publisher).publishEvent(eventCaptor.capture());
+        org.junit.jupiter.api.Assertions.assertEquals(
+                "Your Test Suite App sign-in verification code",
+                eventCaptor.getValue().subject());
+        org.junit.jupiter.api.Assertions.assertTrue(
+                eventCaptor.getValue().body().contains("complete sign-in"));
+        org.junit.jupiter.api.Assertions.assertFalse(
+                eventCaptor.getValue().body().contains("MFA setup"));
         org.junit.jupiter.api.Assertions.assertTrue(
                 eventCaptor.getValue().body().contains(
                         "No one from Test Suite App will ever ask you to share this code."));
         org.junit.jupiter.api.Assertions.assertTrue(
                 eventCaptor.getValue().body().contains(
                         "Do not share it with anyone, including anyone claiming to be support."));
+    }
+
+    @Test
+    void enrollmentOtpEmailClearlyIdentifiesSetupAndCannotBeMistakenForSignIn() {
+        ApplicationEventPublisher publisher = mock(ApplicationEventPublisher.class);
+        EmailNotificationService service = service(true, publisher);
+
+        service.mfaEnrollmentCode("person@example.com", "12345678", Duration.ofMinutes(5));
+
+        ArgumentCaptor<EmailMessageEvent> eventCaptor =
+                ArgumentCaptor.forClass(EmailMessageEvent.class);
+        verify(publisher).publishEvent(eventCaptor.capture());
+        org.junit.jupiter.api.Assertions.assertEquals(
+                "Your Test Suite App MFA enrollment code",
+                eventCaptor.getValue().subject());
+        org.junit.jupiter.api.Assertions.assertTrue(
+                eventCaptor.getValue().body().contains("enroll email OTP MFA"));
+        org.junit.jupiter.api.Assertions.assertTrue(
+                eventCaptor.getValue().body().contains(
+                        "This code is only for MFA setup and cannot be used to sign in."));
+        org.junit.jupiter.api.Assertions.assertFalse(
+                eventCaptor.getValue().body().contains("complete sign-in"));
+        org.junit.jupiter.api.Assertions.assertTrue(
+                eventCaptor.getValue().body().contains(
+                        "No one from Test Suite App will ever ask you to share this code."));
     }
 
     @Test

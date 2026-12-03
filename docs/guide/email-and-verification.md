@@ -107,3 +107,8 @@ recent verification message. An explicit resend issues a new single-use link
 and invalidates any previous registration verification link. An unverified
 user can request another registration verification email through the resend
 endpoint, subject to the same per-address cooldown.
+
+If a registration, resend, or verification `POST` returns `429`, the endpoint
+IP limit is separate from the per-address email cooldown. Check `Retry-After`
+and follow the [rate-limit troubleshooting steps](../troubleshoot/authentication-rate-limit-429.md);
+do not repeatedly retry or restart the application to clear a Redis counter.

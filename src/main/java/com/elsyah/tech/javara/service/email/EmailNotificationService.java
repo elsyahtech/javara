@@ -256,19 +256,48 @@ public class EmailNotificationService {
                         + "using a trusted channel.");
     }
 
-    public void mfaOneTimeCode(String recipient, String code, Duration tokenTtl) {
+    public void mfaSignInCode(String recipient, String code, Duration tokenTtl) {
+        mfaOneTimeCode(
+                recipient,
+                code,
+                tokenTtl,
+                "Your " + applicationIdentity.name() + " sign-in verification code",
+                "Use this one-time code to complete sign-in to your "
+                        + applicationIdentity.name() + " account: ",
+                "If you did not try to sign in, you can ignore this message.");
+    }
+
+    public void mfaEnrollmentCode(String recipient, String code, Duration tokenTtl) {
+        mfaOneTimeCode(
+                recipient,
+                code,
+                tokenTtl,
+                "Your " + applicationIdentity.name() + " MFA enrollment code",
+                "Use this one-time code to enroll email OTP MFA for your "
+                        + applicationIdentity.name() + " account: ",
+                "This code is only for MFA setup and cannot be used to sign in. "
+                        + "If you did not request this change, you can ignore this message.");
+    }
+
+    private void mfaOneTimeCode(
+            String recipient,
+            String code,
+            Duration tokenTtl,
+            String subject,
+            String instruction,
+            String purposeNotice) {
         publish(
                 EmailEventType.MFA_ONE_TIME_CODE,
                 recipient,
-                "Your " + applicationIdentity.name() + " verification code",
-                "Use this one-time code to complete sign-in or MFA setup: "
+                subject,
+                instruction
                         + code
                         + "\n\nThe code expires in "
                         + tokenTtl
                         + ". No one from " + applicationIdentity.name()
                         + " will ever ask you to share this code. Do not share it with anyone, "
-                        + "including anyone claiming to be support. If you did not request this code, "
-                        + "you can ignore this message.");
+                        + "including anyone claiming to be support.\n\n"
+                        + purposeNotice);
     }
 
     private void verification(

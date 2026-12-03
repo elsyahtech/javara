@@ -9,6 +9,20 @@ This is a separate setup path from the
 `SINGLE` database to `SHARED`; see the
 [shared-mode onboarding guide](../guide/shared-tenant-onboarding.md).
 
+## Before you start
+
+- Have Docker installed and running. The installer uses it to start the
+  local PostgreSQL and Redis services.
+- Make sure ports `5432`, `6379`, and `8080` are available on your computer.
+- Have an SMTP account that can send email, plus access to the inboxes you
+  will use for the platform administrator and tenant administrator.
+- Use a new local database for this tutorial. Do not point it at a database
+  that already contains JAVARA data, and do not change an existing `SINGLE`
+  installation to `SHARED`.
+- Run the commands in a terminal. The `git clone` command creates a new
+  `javara` folder; if you already have this repository, open its folder and
+  skip the clone command.
+
 ## 1. Install JAVARA in shared mode
 
 Clone JAVARA and run the local installer:

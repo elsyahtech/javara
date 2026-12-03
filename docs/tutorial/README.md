@@ -17,6 +17,42 @@ and evidence, see the [Feature catalog](../FEATURE-CATALOG.md).
 2. [Create your first shared tenant](first-tenant-workflow.md): use a separate
    `SHARED` installation, accept a tenant invitation, and call a tenant API.
 
+## How to follow a tutorial
+
+If you are new to JAVARA, start with the first API tutorial above. It explains
+how to install and start a local copy before you try a feature tutorial.
+
+For each tutorial:
+
+1. Read its **Before you start** or **Prerequisites** section first. It tells
+   you what must already exist, such as a running JAVARA server, a test
+   account, or an email inbox you can open.
+2. A **terminal** is the app where you type commands. Run each command in the
+   folder named by the tutorial. When a tutorial says to use a second
+   terminal, leave the first one open as instructed.
+3. Copy only the text inside a command box. Replace example values written
+   like `<YOUR_EMAIL>` with your own test value, and remove the angle
+   brackets. Do not paste the brackets themselves.
+4. Follow the steps in order. Check the **Expect** or **Verify** instruction
+   before going to the next step. A different result means stop and use that
+   tutorial's troubleshooting notes instead of guessing.
+5. Keep passwords, email codes, invitation links, and access or refresh
+   tokens private. Use test accounts and local data; do not paste secrets
+   into chat, screenshots, or source files.
+
+When a tutorial uses `curl`, it is a command that sends an API request and
+prints JAVARA's response. The number beside `HTTP` is the response status:
+`200` or another `2xx` status usually means the step worked; `401` means
+sign-in is missing or expired; `403` means the signed-in account is not
+allowed to do that action. If you receive `429`, stop sending requests and
+wait for the rate-limit period described by the tutorial before trying again.
+If a terminal asks for a password and does not show the characters as you
+type, that is normal.
+
+Some tutorials need an email service, a browser with a passkey, or another
+system. The tutorial names those requirements. A successful local example
+does not automatically mean a production setup is safe or ready.
+
 ## Account and access tutorials
 
 - [Register and recover an account](account-lifecycle.md): verify email,
@@ -39,13 +75,13 @@ and evidence, see the [Feature catalog](../FEATURE-CATALOG.md).
 ## Integration tutorials
 
 - [Accept external IdP tokens](external-idp.md): configure a trusted issuer
-  and bootstrap a linked administrator.
+  with a local Keycloak test realm and bootstrap a linked administrator.
 - [Use identity-management APIs without local login](identity-management.md):
   keep user administration while disabling built-in login.
 - [Issue a service-client token](service-clients.md): create an OAuth client
   and request a client-credentials token.
-- [Connect a child API to JAVARA JWTs](child-api-jwt.md): publish JWKS and
-  configure a downstream API.
+- [Connect a child API to JAVARA JWTs](child-api-jwt.md): create a small
+  Spring Boot API and configure it to validate JAVARA tokens.
 
 ## Configuration and operations tutorials
 
@@ -64,13 +100,14 @@ and evidence, see the [Feature catalog](../FEATURE-CATALOG.md).
   verify both.
 - [Configure and run a database backup](database-backups.md): create a
   scheduled backup and test one immediately.
-- [Configure forwarded headers from a trusted proxy](reverse-proxy.md): enable
-  proxy handling only behind a trusted, network-isolated proxy.
+- [Configure forwarded headers from a trusted proxy](reverse-proxy.md): run a
+  local Nginx proxy and learn the production trust boundary.
 - [Enable local HTTPS](tls-https.md): configure a test PKCS12 keystore.
 - [Require inbound client certificates](inbound-mtls.md): enable mTLS with a
   trusted client certificate.
 - [Configure password-policy datasets](password-policy-datasets.md): replace
   local samples with approved datasets.
 
-All examples use local demonstration accounts. Do not copy sample passwords
-or tokens into a real deployment.
+When a tutorial needs an account, use a local demonstration account unless
+it explicitly says otherwise. Do not copy sample passwords or tokens into
+a real deployment.

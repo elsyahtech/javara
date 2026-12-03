@@ -6,6 +6,8 @@ confirm access changes immediately.
 ## Before you start
 
 - Complete the [first API tutorial](first-api-workflow.md).
+- Select `BEARER` token transport in that tutorial. These commands use
+  access tokens in `Authorization` headers.
 - Keep an ADMIN access token, a USER access token, and the USER's ID.
 - Use the local development database and a disposable USER.
 - Copy the USER ID from the `data.id` value in the create-user response.

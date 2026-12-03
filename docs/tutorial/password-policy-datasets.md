@@ -5,10 +5,20 @@ using JAVARA beyond local development.
 
 ## Before you start
 
-Prepare two UTF-8 files from an approved source:
+Ask your organization's security or administrator team for approved files.
+JAVARA does not download these datasets. If you do not have approved files,
+leave sample-data mode enabled for local testing; the included examples are
+not enough protection for production.
 
-- A common-password list with at least 3,000 distinct passwords, one per line.
-- A breached-password list with one SHA-1 digest per line.
+Prepare two UTF-8 files:
+
+- A common-password list with at least 3,000 different passwords, one exact
+  password per line. This file contains plain passwords, so keep it private.
+- A breached-password list with one SHA-1 hexadecimal hash per line. Do not
+  put users' real passwords into this file.
+
+Run these commands from the JAVARA repository root, the folder that contains
+`Makefile`.
 
 Do not use a production user's password as a test value.
 

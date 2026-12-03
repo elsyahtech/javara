@@ -539,7 +539,7 @@ public class MfaService {
         challenge.setCodeVerifier(codeVerifier(challengeId, user.getId(), code));
         challengeRepository.save(challenge);
         challengeRepository.deleteExpiredBefore(now);
-        channel.send(user, code, properties.challengeTtl());
+        channel.send(user, code, properties.challengeTtl(), purpose);
         return success(
                 new MfaChallengeResponse(
                         challengeId,

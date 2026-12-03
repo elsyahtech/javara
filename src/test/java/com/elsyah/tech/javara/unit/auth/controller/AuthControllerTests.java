@@ -35,6 +35,7 @@ import com.elsyah.tech.javara.entity.user.UserEntity;
 import com.elsyah.tech.javara.middleware.config.ApplicationIdentityProperties;
 import com.elsyah.tech.javara.middleware.security.JwtProperties;
 import com.elsyah.tech.javara.middleware.security.TokenTransport;
+import com.elsyah.tech.javara.request.auth.EmailVerificationResendRequest;
 import com.elsyah.tech.javara.request.auth.LoginRequest;
 import com.elsyah.tech.javara.request.auth.PasswordChangeRequest;
 import com.elsyah.tech.javara.request.auth.RegisterRequest;
@@ -187,6 +188,39 @@ class AuthControllerTests {
         assertNotNull(response.getBody());
         assertNull(response.getBody().getData());
         assertEquals(PublicRegistrationResponse.MESSAGE, response.getBody().getMessage());
+    }
+
+    @Test
+    void verificationResendUsesSameClarifyingResponseForPendingAndAlreadyVerifiedAccounts() {
+        EmailVerificationService emailVerificationService =
+                mock(EmailVerificationService.class);
+        when(emailVerificationService.resendRegistrationToken("verified@example.com"))
+                .thenReturn(EmailVerificationService.RegistrationResendOutcome.NOT_APPLICABLE);
+        when(emailVerificationService.resendRegistrationToken("pending@example.com"))
+                .thenReturn(EmailVerificationService.RegistrationResendOutcome.SENT);
+        AuthController controller = controller(
+                mock(UserService.class),
+                mock(AuthService.class),
+                jwtProperties(TokenTransport.BEARER),
+                emailVerificationService);
+
+        ResponseEntity<ApiResponse<Void>> alreadyVerified = controller.resendEmailVerification(
+                new EmailVerificationResendRequest("verified@example.com"));
+        ResponseEntity<ApiResponse<Void>> pending = controller.resendEmailVerification(
+                new EmailVerificationResendRequest("pending@example.com"));
+
+        assertEquals(HttpStatus.ACCEPTED, alreadyVerified.getStatusCode());
+        assertEquals(HttpStatus.ACCEPTED, pending.getStatusCode());
+        assertNotNull(alreadyVerified.getBody());
+        assertNotNull(pending.getBody());
+        assertEquals(alreadyVerified.getBody().getMessage(), pending.getBody().getMessage());
+        assertEquals(
+                "If an active account for this address still needs email verification, "
+                        + "we may send a new link. If verification is already complete, "
+                        + "no further email is needed.",
+                alreadyVerified.getBody().getMessage());
+        verify(emailVerificationService).resendRegistrationToken("verified@example.com");
+        verify(emailVerificationService).resendRegistrationToken("pending@example.com");
     }
 
     // Verifies that invalid login payloads are rejected before authentication is attempted.
@@ -378,10 +412,22 @@ class AuthControllerTests {
             UserService userService,
             AuthService authService,
             JwtProperties properties) {
+        return controller(
+                userService,
+                authService,
+                properties,
+                mock(EmailVerificationService.class));
+    }
+
+    private static AuthController controller(
+            UserService userService,
+            AuthService authService,
+            JwtProperties properties,
+            EmailVerificationService emailVerificationService) {
         return new AuthController(
                 userService,
                 authService,
-                mock(EmailVerificationService.class),
+                emailVerificationService,
                 mock(PasswordResetService.class),
                 mock(MfaService.class),
                 properties,

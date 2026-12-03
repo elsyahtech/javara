@@ -47,4 +47,7 @@ trying again.
 Restore the original login limiter settings after the test, then restart
 JAVARA. See the
 [authentication protection guide](../guide/authentication-protection.md) for
-registration limits, Redis behavior, and suspicious-login controls.
+registration limits, Redis behavior, and suspicious-login controls. If another
+authentication workflow returns `429`, see
+[rate-limit troubleshooting](../troubleshoot/authentication-rate-limit-429.md)
+before retrying.

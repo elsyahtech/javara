@@ -5,6 +5,7 @@ import java.time.Duration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
+import com.elsyah.tech.javara.entity.auth.MfaChallengePurpose;
 import com.elsyah.tech.javara.entity.auth.MfaMethod;
 import com.elsyah.tech.javara.entity.user.UserEntity;
 import com.elsyah.tech.javara.service.email.EmailNotificationService;
@@ -41,7 +42,18 @@ public class EmailMfaOtpDeliveryChannel implements MfaOtpDeliveryChannel {
     }
 
     @Override
-    public void send(UserEntity user, String code, Duration ttl) {
-        emailNotificationService.mfaOneTimeCode(user.getEmail(), code, ttl);
+    public void send(
+            UserEntity user,
+            String code,
+            Duration ttl,
+            MfaChallengePurpose purpose) {
+        switch (purpose) {
+            case LOGIN -> emailNotificationService.mfaSignInCode(user.getEmail(), code, ttl);
+            case EMAIL_ENROLLMENT, REQUIRED_ENROLLMENT ->
+                    emailNotificationService.mfaEnrollmentCode(user.getEmail(), code, ttl);
+            case PASSKEY_ENROLLMENT ->
+                    throw new IllegalArgumentException(
+                            "Passkey enrollment does not use email OTP delivery");
+        }
     }
 }

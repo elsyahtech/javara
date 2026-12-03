@@ -138,6 +138,34 @@ class EmailVerificationServiceTests {
     }
 
     @Test
+    void doesNotIssueRegistrationResendForAlreadyVerifiedAccount() {
+        EmailVerificationTokenRepository tokenRepository =
+                mock(EmailVerificationTokenRepository.class);
+        UserRepository userRepository = mock(UserRepository.class);
+        UserEntity user = user();
+        when(userRepository.findByEmailForUpdate(user.getEmail(), null))
+                .thenReturn(Optional.of(user));
+        EmailNotificationService notifications = mock(EmailNotificationService.class);
+        when(notifications.isEnabled()).thenReturn(true);
+        RegistrationEmailNotificationLimiter limiter =
+                mock(RegistrationEmailNotificationLimiter.class);
+        EmailVerificationService service = service(
+                tokenRepository, userRepository, notifications, limiter);
+
+        assertEquals(
+                EmailVerificationService.RegistrationResendOutcome.NOT_APPLICABLE,
+                service.resendRegistrationToken(user.getEmail()));
+
+        verify(limiter, never()).tryAcquire(user.getEmail());
+        verify(tokenRepository, never()).deleteByUserIdAndPurpose(
+                user.getId(), EmailVerificationPurpose.REGISTRATION);
+        verify(tokenRepository, never()).save(org.mockito.ArgumentMatchers.any());
+        verify(notifications, never()).registrationVerification(
+                org.mockito.ArgumentMatchers.eq(user.getEmail()),
+                org.mockito.ArgumentMatchers.anyString());
+    }
+
+    @Test
     void throttlesRegistrationVerificationResendWhenLimiterIsUnavailable() {
         EmailVerificationTokenRepository tokenRepository =
                 mock(EmailVerificationTokenRepository.class);

@@ -6,6 +6,8 @@ to sign in.
 ## Before you start
 
 - Complete the [first API tutorial](first-api-workflow.md).
+- Select `BEARER` token transport in that tutorial. The commands below pass
+  the access token in an `Authorization` header.
 - Confirm SMTP can deliver to the test account's inbox.
 - Sign in as a USER and keep its access token and password available.
 

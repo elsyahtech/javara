@@ -6,6 +6,8 @@ revoked.
 ## Before you start
 
 - Complete the [first API tutorial](first-api-workflow.md).
+- Select `BEARER` token transport in that tutorial. These commands send the
+  refresh token in JSON and the access token in an `Authorization` header.
 - Use a disposable USER account in `BEARER` mode.
 - Keep its access and refresh tokens from the login response.
 

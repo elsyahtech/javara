@@ -9,6 +9,8 @@ Argon2, and verify that the account's hash upgrades after a successful login.
 - Use a disposable local database and choose an unused local email address.
 - Complete the [first API tutorial](first-api-workflow.md) through ADMIN
   sign-in.
+- Select `BEARER` token transport in that tutorial. The account-creation
+  request below sends the ADMIN access token in an `Authorization` header.
 
 ## 1. Create a test account with BCrypt
 

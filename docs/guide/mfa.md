@@ -100,6 +100,12 @@ Authenticated users can inspect policy and enrolled factors at
 the current password where applicable. Enabling or changing a factor revokes
 active sessions. Required policy prevents disabling the last enrolled factor.
 
+Email OTP messages identify their purpose: sign-in codes are labeled as
+sign-in verification, while enrollment codes are labeled as MFA setup and
+explicitly state that they cannot be used to sign in. The challenge purpose
+determines which message is sent; do not rely on the numeric code alone to
+identify the workflow.
+
 SMS and WhatsApp enum values are reserved for future provider integrations;
 there is currently no phone-number model or delivery provider. The application
 fails at startup if either method is listed as allowed without a provider.

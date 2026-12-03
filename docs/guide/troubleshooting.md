@@ -17,3 +17,4 @@ do not duplicate the detailed recovery procedure.
 | Invitation | Acceptance returns `X-Tenant-Key is required` | [Resolve the tenant-header error](../troubleshoot/invitation-acceptance-tenant-header.md) |
 | Login | Login returns `Invalid tenant key` | [Resolve an invalid tenant key](../troubleshoot/login-invalid-tenant-key.md) |
 | Tenant setup | `make tenant-setup` reports `Tenant key already exists` | [Resolve an existing tenant key](../troubleshoot/tenant-key-already-exists.md) |
+| Authentication | Registration, verification resend, or email verification returns `429 Too Many Requests` | [Recover from an authentication rate limit](../troubleshoot/authentication-rate-limit-429.md) |
