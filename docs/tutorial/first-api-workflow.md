@@ -17,6 +17,8 @@ profile.
 - Choose `BEARER` token transport during setup.
 - Have the local bootstrap administrator email and password.
 - Use only local demonstration accounts and passwords.
+- The example USER password below is for this disposable local exercise only.
+  Never reuse it for a real account or deployment.
 
 ## Optional: use Postman instead of `curl`
 
@@ -33,7 +35,7 @@ run its requests instead of repeating the numbered `curl` steps.
    | `adminEmail` | The administrator email from First Run |
    | `adminPassword` | The administrator password from First Run |
    | `userEmail` | `demo-user@example.com` (choose another local email if this one already exists) |
-   | `userPassword` | `Local-Demo-Only-9x!` |
+   | `userPassword` | `Local-Demo-Only-9x!` (local tutorial use only; never reuse) |
 
 3. In Postman, choose **Import** and select the collection JSON file linked
    above. With `JAVARA local` selected, run its four requests in order:
@@ -95,7 +97,9 @@ printf '\n'
 
 ## 2. Create a USER
 
-Replace the example email and password with local test values:
+Replace the example email and password with values for a disposable local
+test account only. The sample password is not for real accounts and must never
+be reused:
 
 ```bash
 curl -i -X POST http://localhost:8080/api/v1/users \
@@ -105,6 +109,21 @@ curl -i -X POST http://localhost:8080/api/v1/users \
 ```
 
 Expect `201 Created`. Save the new account's `data.id`:
+
+The shortened response below highlights that ID. The actual response contains
+additional user fields and may include other metadata:
+
+```json
+{
+  "httpCode": 201,
+  "success": true,
+  "data": {
+    "id": "<USER_ID>",
+    "email": "demo-user@example.com",
+    "role": "USER"
+  }
+}
+```
 
 ```bash
 USER_ID="<copy-data.id-from-create-response>"

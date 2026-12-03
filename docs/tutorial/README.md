@@ -72,6 +72,12 @@ collection for readers who prefer a graphical API client.
 Some tutorials need an email service, a browser with a passkey, or another
 system. The tutorial names those requirements. A successful local example
 does not automatically mean a production setup is safe or ready.
+Shortened JSON examples show the response fields needed to follow a step;
+dynamic values are placeholders. Treat them as illustrative response shapes,
+not as local test evidence, unless the tutorial explicitly links them to a
+recorded test. Tutorials are guided workflows, not exhaustive API response
+catalogs: they show the expected status and fields needed to continue, plus
+alternate outcomes when those outcomes change the reader's next action.
 
 ## Account and access tutorials
 
