@@ -36,3 +36,4 @@ build/
 .env
 
 docs/tester/
+.DS_Store
