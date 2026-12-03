@@ -24,7 +24,8 @@ In this tutorial:
   password available. This example sends an access token in the
   `Authorization` header; it does not implement cookie transport. If you
   selected cookies during installation, use a separate local setup or follow
-  the cookie-authentication tutorial instead.
+  the [cookie-authentication tutorial](browser-cookie-authentication.md)
+  instead.
 - Have email OTP enrolled and be able to receive its email code. This tutorial
   uses email OTP once to get a temporary access token for passkey enrollment.
   If email OTP is not enrolled, follow the
@@ -162,6 +163,9 @@ in that folder. This file is the page the browser will open:
       <button id="confirm-otp" type="button">2. Confirm email code</button>
       <button id="enroll" type="button">Enroll passkey</button>
       <button id="sign-in" type="button">Sign in with passkey</button>
+      <button id="required-enroll" type="button">
+        Enroll passkey during required sign-in
+      </button>
       <pre id="status">Ready</pre>
     </main>
     <script type="module" src="/src/main.js"></script>
@@ -169,11 +173,12 @@ in that folder. This file is the page the browser will open:
 </html>
 ```
 
-The page has four input fields and four buttons. The first two buttons sign
-in with email OTP so the page can get an access token for enrollment. The
+The page has four input fields and five buttons. The first two buttons
+sign in with email OTP so the page can get an access token for enrollment. The
 page keeps that token in memory and does not display or save it. The next
-button enrolls the passkey. The last button tests passkey sign-in. The status
-area shows progress and errors.
+button enrolls the passkey, and the next tests passkey sign-in. The last button
+tests required passkey enrollment during login for a fresh account with no
+enrolled MFA. The status area shows progress and errors.
 
 ## 3. Add the browser actions
 
@@ -332,6 +337,38 @@ async function signInWithPasskey() {
     "Passkey sign-in succeeded. JAVARA returned tokens; this test page does not display or save them.";
 }
 
+async function enrollRequiredPasskeyAtLogin() {
+  const login = await post("/api/v1/auth/login", {
+    email: value("email").trim(),
+    password: value("password")
+  });
+  const challenge = login.data?.mfaChallenge;
+
+  if (!challenge?.challengeId || challenge.action !== "ENROLL") {
+    throw new Error(
+      "Expected an ENROLL challenge. Use a fresh account with no enrolled MFA and required MFA enabled."
+    );
+  }
+  if (challenge.method !== "WEBAUTHN" || !challenge.options) {
+    throw new Error(
+      "Expected a WEBAUTHN enrollment challenge. Check the required default method."
+    );
+  }
+
+  const credential = await startRegistration({
+    optionsJSON: challenge.options
+  });
+
+  await post("/api/v1/auth/mfa/login/passkey/enroll", {
+    challengeId: challenge.challengeId,
+    label: value("passkey-label").trim() || "Test computer",
+    credential
+  });
+
+  status.textContent =
+    "Required passkey enrollment succeeded. Login completed; tokens are not displayed or saved.";
+}
+
 document.querySelector("#request-otp").addEventListener("click", () => {
   run("request-otp", requestEmailOtp);
 });
@@ -343,6 +380,9 @@ document.querySelector("#enroll").addEventListener("click", () => {
 });
 document.querySelector("#sign-in").addEventListener("click", () => {
   run("sign-in", signInWithPasskey);
+});
+document.querySelector("#required-enroll").addEventListener("click", () => {
+  run("required-enroll", enrollRequiredPasskeyAtLogin);
 });
 ```
 
@@ -362,6 +402,16 @@ Vite prints a local address. Open `http://localhost:3000` in your browser.
 Keep this exact address to match the CORS and WebAuthn origin settings above.
 If the page cannot reach JAVARA, check that JAVARA is running and that both
 origin lists contain `http://localhost:3000`.
+
+### Browser-client reference
+
+The screenshot shows the local test page created in this tutorial. Use it to
+identify the account fields and the email-code, enrollment, and passkey
+sign-in actions. The screenshot predates the required-enrollment button now
+included in the tutorial code below. Only use this page with your local JAVARA
+instance; do not share the email code or account credentials.
+
+![JAVARA local passkey test page with email sign-in and passkey actions](javara-passkey.png)
 
 ## 5. Sign in with email OTP to prepare enrollment
 
@@ -412,8 +462,77 @@ You may stop the Vite server with `Ctrl+C` in its terminal. Keep your passkey
 on the device if you want to use it again; to remove it, use the device's
 passkey/password-manager settings and JAVARA's MFA settings.
 
+## Optional: Test required passkey enrollment during login
+
+This flow tests
+`POST /api/v1/auth/mfa/login/passkey/enroll`. It is different from the normal
+enrollment button above. First create and verify a separate local USER account
+with no enrolled MFA methods, following the
+[account-lifecycle tutorial](account-lifecycle.md). The existing test account
+from the earlier steps already has a passkey, so its login challenge is
+`VERIFY`, not `ENROLL`.
+
+For a local test only, back up your configuration and set the MFA policy so
+new accounts must enroll WebAuthn:
+
+```yaml
+app:
+  security:
+    mfa:
+      enabled: true
+      required: true
+      profile: STANDARD
+      default-method: WEBAUTHN
+      allowed-methods:
+        - WEBAUTHN
+      relying-party-id: localhost
+      allowed-origins:
+        - http://localhost:3000
+```
+
+Keep the browser origin allowed by the existing CORS configuration too. This
+policy affects every account in this local JAVARA instance. Do not apply it to
+a shared or production environment. Restart JAVARA after changing the local
+configuration.
+
+The login for the new account should return `202` with a
+`WEBAUTHN` challenge whose action is `ENROLL` and whose `options` contain
+WebAuthn creation options. The full `index.html` and `src/main.js` examples in
+Steps 2 and 3 already include the button and handler. If you copied an earlier
+version of those examples, update your local files to include them once.
+
+Reload the browser page, enter the fresh account's email and
+password, then click **Enroll passkey during required sign-in**. The browser
+will prompt you to create a new passkey credential for this account; the same
+device/authenticator may be used, but do not reuse another account's
+credential. Expect `200 OK`. A later login for this account uses the normal
+`WEBAUTHN` `VERIFY` challenge and the **Sign in with passkey** button. If the
+login response instead has `action: VERIFY`, use an account without an
+enrolled factor; if it has another method, check the local MFA policy.
+
+After testing, restore the backed-up local configuration and restart JAVARA.
+
+### Local test evidence
+
+The recorded local browser results for ordinary passkey enrollment/sign-in and
+required enrollment during login are `OPS-MAN-016` and `OPS-MAN-017` in the
+[functional/operational test record](../assessments/functional-operational-testing.md).
+The same results are cross-referenced as supplementary evidence `MAN-E010` in
+the [ASVS evidence ledger](../security/assessment/evidence-ledger.md). These
+records cover only the observed local flows; they are not a full ASVS
+verification.
+
 ## If something does not work
 
+- If the page says `Failed to fetch` and the browser Console says the request
+  was blocked by CORS or that `Access-Control-Allow-Origin` is missing,
+  JAVARA did not allow the browser page's origin. In the existing
+  `app.web.cors` section of `config/application.yml`, set `enabled: true` and
+  add the exact origin `http://localhost:3000` under `allowed-origins`.
+  Keep the existing `allowed-headers` entries, including `Content-Type`.
+  Fresh local configurations have CORS disabled until an origin is added.
+  Save the file, stop JAVARA with `Ctrl+C`, and restart it with `make run`.
+  Reload the browser page and try **1. Send email sign-in code** once more.
 - If login returns `method: "EMAIL_OTP"`, do not send that challenge to the
   passkey endpoint. The challenge is for OTP, not passkey. Check that
   `WEBAUTHN` is enrolled for the account and request login with

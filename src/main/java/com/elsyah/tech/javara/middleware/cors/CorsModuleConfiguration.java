@@ -1,9 +1,14 @@
 package com.elsyah.tech.javara.middleware.cors;
 
+import jakarta.servlet.http.HttpServletRequest;
+
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpHeaders;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 /**
@@ -17,11 +22,12 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(CorsProperties.class)
 public class CorsModuleConfiguration {
+    private static final String EMAIL_VERIFICATION_PATH = "/api/v1/auth/email/verify";
+
     @Bean
     @ConditionalOnProperty(prefix = "app.web.cors", name = "enabled", havingValue = "true")
-    UrlBasedCorsConfigurationSource corsConfigurationSource(CorsProperties properties) {
-        org.springframework.web.cors.CorsConfiguration cors =
-                new org.springframework.web.cors.CorsConfiguration();
+    CorsConfigurationSource corsConfigurationSource(CorsProperties properties) {
+        CorsConfiguration cors = new CorsConfiguration();
         cors.setAllowedOrigins(properties.allowedOrigins());
         cors.setAllowedMethods(properties.normalizedAllowedMethods());
         cors.setAllowedHeaders(properties.allowedHeaders());
@@ -31,6 +37,19 @@ public class CorsModuleConfiguration {
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", cors);
-        return source;
+        // Avoid globally allowing opaque origins; this is only the token-protected same-origin form.
+        return request -> isSameOriginEmailVerificationNavigation(request)
+                ? null
+                : source.getCorsConfiguration(request);
+    }
+
+    private boolean isSameOriginEmailVerificationNavigation(HttpServletRequest request) {
+        return "POST".equalsIgnoreCase(request.getMethod())
+                && EMAIL_VERIFICATION_PATH.equals(request.getServletPath())
+                && "null".equals(request.getHeader(HttpHeaders.ORIGIN))
+                && "same-origin".equals(request.getHeader("Sec-Fetch-Site"))
+                && "navigate".equals(request.getHeader("Sec-Fetch-Mode"))
+                && "document".equals(request.getHeader("Sec-Fetch-Dest"))
+                && "?1".equals(request.getHeader("Sec-Fetch-User"));
     }
 }

@@ -5,8 +5,10 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
@@ -17,6 +19,7 @@ import java.util.stream.Collectors;
 import javax.crypto.Mac;
 
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.ApplicationEventPublisher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -64,6 +67,8 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Service class for handling MFA logic.
@@ -117,6 +122,7 @@ public class MfaService {
             PublicKeyCredentialUserEntityRepository webAuthnUserRepository,
             UserCredentialRepository webAuthnCredentialRepository,
             WebAuthnRelyingPartyOperations webAuthnOperations,
+            @Qualifier("mfaWebAuthnObjectMapper")
             ObjectMapper webAuthnObjectMapper,
             JwtProperties jwtProperties,
             SuspiciousAuthenticationService suspiciousAuthenticationService,
@@ -456,11 +462,15 @@ public class MfaService {
         if (selected.isEmpty()) {
             return failure(HttpStatus.BAD_REQUEST, "MFA method is not enrolled");
         }
-        for (UserMfaMethodEntity entry :
-                methodRepository.findAllByUserIdAndEnabledTrueOrderByCreatedAtAsc(userId)) {
-            entry.setPreferred(entry.getMethod() == method);
+        List<UserMfaMethodEntity> activeMethods =
+                methodRepository.findAllByUserIdAndEnabledTrueOrderByCreatedAtAsc(userId);
+        for (UserMfaMethodEntity entry : activeMethods) {
+            entry.setPreferred(false);
             entry.setUpdatedAt(clock.instant());
         }
+        methodRepository.flush();
+        selected.get().setPreferred(true);
+        selected.get().setUpdatedAt(clock.instant());
         suspiciousAuthenticationService.securityChange(
                 optionalUser.get(), "the preferred MFA method was changed");
         revokeSessions(userId);
@@ -490,6 +500,12 @@ public class MfaService {
                     HttpStatus.CONFLICT,
                     "At least one MFA method must remain enabled by deployment policy");
         }
+        boolean wasPreferred = current.get().isPreferred();
+        if (wasPreferred) {
+            current.get().setPreferred(false);
+            current.get().setUpdatedAt(clock.instant());
+            methodRepository.saveAndFlush(current.get());
+        }
 
         if (method == MfaMethod.WEBAUTHN) {
             Bytes userIdBytes = webAuthnUserId(userId);
@@ -499,7 +515,7 @@ public class MfaService {
             webAuthnUserRepository.delete(userIdBytes);
         }
         methodRepository.deleteByUserIdAndMethod(userId, method);
-        if (current.get().isPreferred()) {
+        if (wasPreferred) {
             activeMethods.stream()
                     .filter(entry -> entry.getMethod() != method)
                     .findFirst()
@@ -575,8 +591,9 @@ public class MfaService {
                         webAuthnOperations.createPublicKeyCredentialCreationOptions(
                                 new ImmutablePublicKeyCredentialCreationOptionsRequest(
                                         authentication));
-                challenge.setOptionsJson(webAuthnObjectMapper.writeValueAsString(creationOptions));
-                options = webAuthnObjectMapper.valueToTree(creationOptions);
+                String optionsJson = webAuthnObjectMapper.writeValueAsString(creationOptions);
+                challenge.setOptionsJson(optionsJson);
+                options = toWebAuthnClientOptions(webAuthnObjectMapper.readTree(optionsJson));
             } else {
                 ensureWebAuthnUserEntity(user);
                 PublicKeyCredentialRequestOptions requestOptions =
@@ -586,8 +603,9 @@ public class MfaService {
                 if (requestOptions.getAllowCredentials().isEmpty()) {
                     return failure(HttpStatus.UNAUTHORIZED, "Passkey MFA is not enrolled");
                 }
-                challenge.setOptionsJson(webAuthnObjectMapper.writeValueAsString(requestOptions));
-                options = webAuthnObjectMapper.valueToTree(requestOptions);
+                String optionsJson = webAuthnObjectMapper.writeValueAsString(requestOptions);
+                challenge.setOptionsJson(optionsJson);
+                options = toWebAuthnClientOptions(webAuthnObjectMapper.readTree(optionsJson));
             }
         } catch (JacksonException | IllegalArgumentException exception) {
             LOGGER.warn("Unable to create WebAuthn MFA challenge ({})",
@@ -610,6 +628,65 @@ public class MfaService {
                 "WebAuthn MFA challenge created");
     }
 
+    private JsonNode toWebAuthnClientOptions(JsonNode options) {
+        return normalizeWebAuthnJson(options, null);
+    }
+
+    private JsonNode normalizeWebAuthnJson(JsonNode value, String fieldName) {
+        if (value.isObject()) {
+            if (value.size() == 1 && value.has("bytes")) {
+                JsonNode bytes = value.get("bytes");
+                if (!bytes.isString()) {
+                    throw new IllegalArgumentException("WebAuthn bytes must be encoded as text");
+                }
+                String base64Url = bytes.asText().replace('+', '-').replace('/', '_');
+                return webAuthnObjectMapper.valueToTree(
+                        Base64.getUrlEncoder()
+                                .withoutPadding()
+                                .encodeToString(Base64.getUrlDecoder().decode(base64Url)));
+            }
+            if (value.size() == 1 && value.has("value")) {
+                return normalizeWebAuthnJson(value.get("value"), fieldName);
+            }
+            if ("extensions".equals(fieldName) && value.has("inputs")) {
+                JsonNode inputs = value.get("inputs");
+                if (!inputs.isArray()) {
+                    throw new IllegalArgumentException("WebAuthn extension inputs must be an array");
+                }
+                ObjectNode extensions = webAuthnObjectMapper.createObjectNode();
+                for (JsonNode input : inputs) {
+                    JsonNode extensionId = input.get("extensionId");
+                    JsonNode extensionInput = input.get("input");
+                    if (extensionId == null || !extensionId.isString() || extensionInput == null) {
+                        throw new IllegalArgumentException("WebAuthn extension input is malformed");
+                    }
+                    extensions.set(
+                            extensionId.asText(),
+                            normalizeWebAuthnJson(extensionInput, extensionId.asText()));
+                }
+                return extensions;
+            }
+            ObjectNode normalized = webAuthnObjectMapper.createObjectNode();
+            for (Map.Entry<String, JsonNode> entry : value.properties()) {
+                normalized.set(
+                        entry.getKey(),
+                        normalizeWebAuthnJson(entry.getValue(), entry.getKey()));
+            }
+            return normalized;
+        }
+        if (value.isArray()) {
+            ArrayNode normalized = webAuthnObjectMapper.createArrayNode();
+            for (JsonNode item : value) {
+                normalized.add(normalizeWebAuthnJson(item, fieldName));
+            }
+            return normalized;
+        }
+        if ("timeout".equals(fieldName) && value.isString()) {
+            return webAuthnObjectMapper.valueToTree(Duration.parse(value.asText()).toMillis());
+        }
+        return value;
+    }
+
     private ServiceResult<Void> registerCredential(
             MfaChallengeEntity challenge, String label, JsonNode credentialJson) {
         if (credentialJson == null || credentialJson.isNull() || label == null || label.isBlank()) {
@@ -619,8 +696,8 @@ public class MfaService {
             PublicKeyCredential<AuthenticatorAttestationResponse> credential =
                     webAuthnObjectMapper.convertValue(credentialJson, ATTESTATION_TYPE);
             PublicKeyCredentialCreationOptions options =
-                    webAuthnObjectMapper.readValue(
-                            challenge.getOptionsJson(), PublicKeyCredentialCreationOptions.class);
+                    WebAuthnOptionsJsonParser.readCreationOptions(
+                            webAuthnObjectMapper, challenge.getOptionsJson());
             if (!options.getUser().getId().equals(webAuthnUserId(challenge.getUserId()))) {
                 return failure(HttpStatus.UNAUTHORIZED, invalidChallengeMessage());
             }
@@ -648,8 +725,8 @@ public class MfaService {
             PublicKeyCredential<AuthenticatorAssertionResponse> credential =
                     webAuthnObjectMapper.convertValue(credentialJson, ASSERTION_TYPE);
             PublicKeyCredentialRequestOptions options =
-                    webAuthnObjectMapper.readValue(
-                            challenge.getOptionsJson(), PublicKeyCredentialRequestOptions.class);
+                    WebAuthnOptionsJsonParser.readRequestOptions(
+                            webAuthnObjectMapper, challenge.getOptionsJson());
             PublicKeyCredentialUserEntity authenticatedUser =
                     webAuthnOperations.authenticate(
                             new RelyingPartyAuthenticationRequest(options, credential));

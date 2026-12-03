@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.matchesPattern;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -23,6 +24,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -51,6 +53,7 @@ import org.springframework.security.web.webauthn.management.PublicKeyCredentialU
 import com.elsyah.tech.javara.repository.user.UserRepository;
 import com.elsyah.tech.javara.service.auth.AuthService;
 import com.elsyah.tech.javara.service.auth.AuthServiceResult;
+import com.elsyah.tech.javara.service.auth.MfaService;
 import com.elsyah.tech.javara.service.email.EmailDelivery;
 import com.elsyah.tech.javara.service.email.EmailEventType;
 import com.elsyah.tech.javara.service.email.EmailMessageEvent;
@@ -59,6 +62,7 @@ import com.elsyah.tech.javara.service.user.UserRoleService;
 import com.elsyah.tech.javara.testsupport.PostgresRedisTestSupport;
 import com.elsyah.tech.javara.utils.security.PasswordHashService;
 import com.elsyah.tech.javara.request.auth.LoginRequest;
+import tools.jackson.databind.ObjectMapper;
 
 @SpringBootTest(properties = {
         "app.name=Integration Portal",
@@ -102,6 +106,10 @@ class EmailVerificationIntegrationTests extends PostgresRedisTestSupport {
     private MfaChallengeRepository mfaChallengeRepository;
 
     @Autowired
+    @Qualifier("mfaWebAuthnObjectMapper")
+    private ObjectMapper webAuthnObjectMapper;
+
+    @Autowired
     private UserMfaMethodRepository userMfaMethodRepository;
 
     @Autowired
@@ -112,6 +120,9 @@ class EmailVerificationIntegrationTests extends PostgresRedisTestSupport {
 
     @Autowired
     private AuthService authService;
+
+    @Autowired
+    private MfaService mfaService;
 
     @Autowired
     private JwtDecoder jwtDecoder;
@@ -233,6 +244,81 @@ class EmailVerificationIntegrationTests extends PostgresRedisTestSupport {
     }
 
     @Test
+    void disablingPreferredMfaPromotesTheRemainingMethodWithoutViolatingUniqueness() {
+        UserEntity target = createVerifiedUser("target-current-password-123");
+        java.time.Instant now = java.time.Instant.now();
+
+        UserMfaMethodEntity preferredEmail = new UserMfaMethodEntity();
+        preferredEmail.setId(UUID.randomUUID());
+        preferredEmail.setUserId(target.getId());
+        preferredEmail.setMethod(MfaMethod.EMAIL_OTP);
+        preferredEmail.setEnabled(true);
+        preferredEmail.setPreferred(true);
+        preferredEmail.setCreatedAt(now);
+        preferredEmail.setUpdatedAt(now);
+        userMfaMethodRepository.saveAndFlush(preferredEmail);
+
+        UserMfaMethodEntity passkey = new UserMfaMethodEntity();
+        passkey.setId(UUID.randomUUID());
+        passkey.setUserId(target.getId());
+        passkey.setMethod(MfaMethod.WEBAUTHN);
+        passkey.setEnabled(true);
+        passkey.setPreferred(false);
+        passkey.setCreatedAt(now.plusSeconds(1));
+        passkey.setUpdatedAt(now.plusSeconds(1));
+        userMfaMethodRepository.saveAndFlush(passkey);
+
+        var result = mfaService.disableMethod(
+                target.getId(), MfaMethod.EMAIL_OTP, "target-current-password-123");
+
+        assertEquals(HttpStatus.OK, result.status());
+        UserMfaMethodEntity remaining =
+                userMfaMethodRepository.findByUserIdAndMethod(
+                        target.getId(), MfaMethod.WEBAUTHN).orElseThrow();
+        assertTrue(remaining.isEnabled());
+        assertTrue(remaining.isPreferred());
+    }
+
+    @Test
+    void changingPreferredMfaPromotesSelectedMethodWithoutViolatingUniqueness() {
+        UserEntity target = createVerifiedUser("target-current-password-123");
+        java.time.Instant now = java.time.Instant.now();
+
+        UserMfaMethodEntity email = new UserMfaMethodEntity();
+        email.setId(UUID.randomUUID());
+        email.setUserId(target.getId());
+        email.setMethod(MfaMethod.EMAIL_OTP);
+        email.setEnabled(true);
+        email.setPreferred(false);
+        email.setCreatedAt(now);
+        email.setUpdatedAt(now);
+        userMfaMethodRepository.saveAndFlush(email);
+
+        UserMfaMethodEntity passkey = new UserMfaMethodEntity();
+        passkey.setId(UUID.randomUUID());
+        passkey.setUserId(target.getId());
+        passkey.setMethod(MfaMethod.WEBAUTHN);
+        passkey.setEnabled(true);
+        passkey.setPreferred(true);
+        passkey.setCreatedAt(now.plusSeconds(1));
+        passkey.setUpdatedAt(now.plusSeconds(1));
+        userMfaMethodRepository.saveAndFlush(passkey);
+
+        var result = mfaService.setPreferredMethod(
+                target.getId(), MfaMethod.EMAIL_OTP, "target-current-password-123");
+
+        assertEquals(HttpStatus.OK, result.status());
+        UserMfaMethodEntity updatedEmail =
+                userMfaMethodRepository.findByUserIdAndMethod(
+                        target.getId(), MfaMethod.EMAIL_OTP).orElseThrow();
+        UserMfaMethodEntity updatedPasskey =
+                userMfaMethodRepository.findByUserIdAndMethod(
+                        target.getId(), MfaMethod.WEBAUTHN).orElseThrow();
+        assertTrue(updatedEmail.isPreferred());
+        assertFalse(updatedPasskey.isPreferred());
+    }
+
+    @Test
     void distributedPasswordFailuresRequireStepUpWithoutLockingOutTheAccount()
             throws Exception {
         UserEntity target = createVerifiedUser("target-current-password-123");
@@ -316,7 +402,7 @@ class EmailVerificationIntegrationTests extends PostgresRedisTestSupport {
         AuthServiceResult login = authService.login(
                 new LoginRequest(target.getEmail(), "target-current-password-123"));
 
-        mockMvc.perform(post("/api/v1/auth/mfa/passkeys/enroll/options")
+        String response = mockMvc.perform(post("/api/v1/auth/mfa/passkeys/enroll/options")
                         .header("Authorization", "Bearer " + login.accessToken())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -324,9 +410,35 @@ class EmailVerificationIntegrationTests extends PostgresRedisTestSupport {
                                 """))
                 .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.data.method").value("WEBAUTHN"))
-                .andExpect(jsonPath("$.data.options.challenge").isNotEmpty())
+                .andExpect(jsonPath("$.data.options.challenge")
+                        .value(matchesPattern("^[A-Za-z0-9_-]+$")))
+                .andExpect(jsonPath("$.data.options.user.id")
+                        .value(matchesPattern("^[A-Za-z0-9_-]+$")))
+                .andExpect(jsonPath("$.data.options.timeout").isNumber())
+                .andExpect(jsonPath("$.data.options.attestation").isString())
+                .andExpect(jsonPath("$.data.options.authenticatorSelection.residentKey").isString())
+                .andExpect(jsonPath("$.data.options.authenticatorSelection.userVerification").isString())
+                .andExpect(jsonPath("$.data.options.pubKeyCredParams[0].type").value("public-key"))
+                .andExpect(jsonPath("$.data.options.pubKeyCredParams[0].alg").isNumber())
+                .andExpect(jsonPath("$.data.options.extensions.credProps").value(true))
                 .andExpect(jsonPath("$.data.options.rp.id").value("localhost"))
-                .andExpect(jsonPath("$.data.options.rp.name").value("Integration Portal"));
+                .andExpect(jsonPath("$.data.options.rp.name").value("Integration Portal"))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        var responseJson = webAuthnObjectMapper.readTree(response);
+        UUID challengeId = UUID.fromString(
+                responseJson.get("data").get("challengeId").asText());
+        var challenge = mfaChallengeRepository.findById(challengeId).orElseThrow();
+        var storedOptions = webAuthnObjectMapper.readTree(challenge.getOptionsJson());
+        assertTrue(storedOptions.get("challenge").isString());
+        assertEquals(
+                responseJson.get("data").get("options").get("challenge").asText(),
+                storedOptions.get("challenge").asText());
+        assertEquals(
+                responseJson.get("data").get("options").get("user").get("id").asText(),
+                storedOptions.get("user").get("id").asText());
     }
 
     @Test

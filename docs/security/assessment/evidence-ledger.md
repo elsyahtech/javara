@@ -70,14 +70,17 @@ verification.
 | `MAN-E007` | AUTH-07 / V6.3.7 and AUTH-08 / V6.3.8, partial | Registration with an existing address returned the same generic `202` response as a new address and sent a notice stating no new account was created and no account details or credentials were changed. A new address received a verification message; verification returned `200`, and subsequent login succeeded. | Local JAVARA, PostgreSQL, local SMTP | 2026-12-01; exact source SHA not captured | Manual smoke evidence, not timing analysis or complete requirement verification. Tokens, addresses, and raw messages are intentionally omitted. |
 | `MAN-E008` | Supplementary runtime-module behavior; no V6/V7 mapping established | With `auth-api=false`, login/register/email-change routes returned `404`. `/api/v1/users` returned `404` while `identity-management` was disabled; after enabling it, unauthenticated user-list/profile/create requests returned `401`. The root welcome endpoint returned `200`. | Local JAVARA, PostgreSQL; resource server enabled; requests had no valid Bearer token | 2026-12-01; exact source SHA not captured | Confirms route availability and unauthenticated responses for the tested configuration only. It does not verify successful JWT authentication, authorized operations, or create-user behavior after authentication. |
 | `MAN-E009` | Supplementary role/authorization smoke test; no V6/V7 mapping established | The reported `ADMIN`/`USER` checks exercised user listing, access to own/other-user profiles, authorization denial (`403`), and access after logout (`401`). | Local JAVARA; exact configuration not fully captured | 2026-12-01; exact source SHA not captured | Scenario summary was captured from the test discussion; exact request/response artifacts and configuration were not retained. Treat as smoke evidence, not complete endpoint authorization coverage. |
+| `MAN-E010` | AUTH-05 / V6.3.3, supplementary local WebAuthn-flow evidence only | `OPS-MAN-016` records ordinary browser passkey enrollment and login. `OPS-MAN-017` records a fresh account receiving a `WEBAUTHN` `ENROLL` challenge (`202`), completing required enrollment (`POST /api/v1/auth/mfa/login/passkey/enroll`, `200`), then completing a later `WEBAUTHN` `VERIFY` login (`200`). The authenticated `GET /api/v1/auth/mfa` returned `200` with only `WEBAUTHN` enrolled and preferred; `EMAIL_OTP` and `WEBAUTHN` were allowed by policy. | Local JAVARA `SINGLE` profile and localhost browser client; required-enrollment run used a fresh verified account with no enrolled MFA | 2026-12-03 to 2026-12-04; exact source SHA for the required-enrollment run was not retained | Supplementary smoke evidence only; not a full ASVS verification. Does not establish hardware-backed authenticator properties or attestation, production configuration, all authentication paths, or recovery. AUTH-05 remains `Fail`; see the [V6/V7 review](authentication-session-review.md) and detailed [`OPS-MAN-016`/`OPS-MAN-017` records](../../assessments/functional-operational-testing.md). |
 
 No staging or production manual test is recorded. Keep the detailed observations,
 including caveats and historical behavior, in the V6/V7 review rather than
-overwriting them with this summary. The newest manual ASVS observations found
-in the existing record include the partial registration checks in
-`MAN-E007` on 2026-12-01. The other December 1 entries are supplementary
-configuration and authorization smoke checks. None is a full manual
-assessment or a staging/production test.
+overwriting them with this summary. The newest manual ASVS evidence entry is
+`MAN-E010`, added on 2026-12-04, which links the local WebAuthn-flow results in
+`OPS-MAN-016` and `OPS-MAN-017` as supplementary evidence for AUTH-05; it does
+not change the `Fail` disposition or close the hardware-authenticator and
+production evidence gaps. Earlier entries include the partial registration
+checks in `MAN-E007` on 2026-12-01. None is a full manual assessment or a
+staging/production test.
 
 ### External IdP coverage snapshot
 
@@ -124,7 +127,7 @@ historical finding row and remediation-reference list in the V6/V7 review.
 | AUTH-02 — V6.2.3 | Pending | `AUTO-E001`, `AUTO-E004`; `AuthControllerTests`, `AuthServiceTests`, and `UserServiceTests` are referenced in the review. | `MAN-E002` | Retest the full re-authentication and password-change requirement on a pinned build. |
 | AUTH-03 — V6.2.4 | Pending | `AUTO-E001`, `AUTO-E004`; `PasswordPolicyConfigurationTests` and `BootstrapAdminServiceTests` are referenced in the review. | — | Provide approved dataset with provenance, licensing, coverage, freshness, and integrity evidence. |
 | AUTH-04 — V6.2.12 | Pending | `AUTO-E001`, `AUTO-E004`; `PasswordPolicyServiceTests` and configuration tests are referenced in the review. | — | Validate a production-quality breached-password corpus and deployment evidence. |
-| AUTH-05 — V6.3.3 | Fail | `AUTO-E001` is a broad regression pass, not requirement-specific evidence. Profile coverage and the hardware-attestation gap are documented in the review. | — | Verify approved phishing-resistant authenticators, all login paths, and recovery; no hardware attestation evidence exists. |
+| AUTH-05 — V6.3.3 | Fail | `AUTO-E001` is a broad regression pass, not requirement-specific evidence. Profile coverage and the hardware-attestation gap are documented in the review. | `MAN-E010` (supplementary local WebAuthn-flow evidence only) | Verify approved phishing-resistant authenticators, all login paths, and recovery; no hardware attestation evidence exists. |
 | AUTH-06 — V6.3.5 | Pending | `AUTO-E001`, `AUTO-E003`; source-change unit coverage is described in the review. | `MAN-HIST-E006` is superseded, not current-flow evidence. | Complete current risk-step-up, notification, address/proxy, and requirement-specific retest. |
 | AUTH-07 — V6.3.7 | Pending | `AUTO-E001`; `EmailVerificationIntegrationTests` and `EmailNotificationServiceTests` are referenced in the review. | `MAN-E001`, `MAN-E005`, `MAN-E007` (partial) | Verify all required notification paths, delivery failures, and durable operational handling. |
 | AUTH-08 — V6.3.8 | Pending | `AUTO-E001`; response-equivalence integration coverage is described in the review. | `MAN-E001`, `MAN-E007` (partial) | Complete timing review and requirement-specific assessment. |

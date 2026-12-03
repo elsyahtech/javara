@@ -3,6 +3,7 @@ package com.elsyah.tech.javara.unit.middleware.cors;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
@@ -47,6 +48,50 @@ class CorsModuleConfigurationTests {
                     assertEquals(
                             List.of("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"),
                             cors.getAllowedMethods());
+                });
+    }
+
+    @Test
+    void skipsCorsForSameOriginEmailVerificationFormWithNullOrigin() {
+        contextRunner
+                .withPropertyValues(
+                        "app.web.cors.enabled=true",
+                        "app.web.cors.allowed-origins[0]=http://localhost:8080")
+                .run(context -> {
+                    CorsConfigurationSource source =
+                            context.getBean(CorsConfigurationSource.class);
+                    MockHttpServletRequest request = new MockHttpServletRequest(
+                            "POST", "/api/v1/auth/email/verify");
+                    request.setServletPath("/api/v1/auth/email/verify");
+                    request.addHeader("Origin", "null");
+                    request.addHeader("Sec-Fetch-Site", "same-origin");
+                    request.addHeader("Sec-Fetch-Mode", "navigate");
+                    request.addHeader("Sec-Fetch-Dest", "document");
+                    request.addHeader("Sec-Fetch-User", "?1");
+
+                    assertNull(source.getCorsConfiguration(request));
+                });
+    }
+
+    @Test
+    void keepsCorsPolicyForCrossSiteEmailVerificationWithNullOrigin() {
+        contextRunner
+                .withPropertyValues(
+                        "app.web.cors.enabled=true",
+                        "app.web.cors.allowed-origins[0]=http://localhost:8080")
+                .run(context -> {
+                    CorsConfigurationSource source =
+                            context.getBean(CorsConfigurationSource.class);
+                    MockHttpServletRequest request = new MockHttpServletRequest(
+                            "POST", "/api/v1/auth/email/verify");
+                    request.setServletPath("/api/v1/auth/email/verify");
+                    request.addHeader("Origin", "null");
+                    request.addHeader("Sec-Fetch-Site", "cross-site");
+                    request.addHeader("Sec-Fetch-Mode", "navigate");
+                    request.addHeader("Sec-Fetch-Dest", "document");
+                    request.addHeader("Sec-Fetch-User", "?1");
+
+                    assertNotNull(source.getCorsConfiguration(request));
                 });
     }
 }

@@ -90,6 +90,12 @@ confirmation form. Submitting it to `POST /api/v1/auth/email/verify` returns
 valid credentials. Before verification, login returns the generic invalid
 email-or-password response.
 
+The confirmation form is a user-initiated same-origin navigation. Do not add
+`null` to `app.web.cors.allowed-origins`: JAVARA handles the exact verification
+form request separately when the browser reports `Origin: null` together with
+same-origin navigation metadata. Other requests continue to use the configured
+CORS allowlist.
+
 These emails do not include roles, credentials, or authentication tokens.
 
 Explicit registration-verification resends and duplicate-account notices share
