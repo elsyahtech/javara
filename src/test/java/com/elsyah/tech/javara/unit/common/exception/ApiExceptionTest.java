@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.hibernate.exception.ConstraintViolationException;
@@ -33,16 +32,20 @@ class ApiExceptionTest {
         assertThat(exception.getHttpStatus()).isEqualTo(HttpStatus.NOT_FOUND);
     }
 
-    // Verifies that the exception handler converts ApiException into a ProblemDetail response.
+    // Verifies that API exceptions use the standard error response envelope.
     @Test
-    void shouldCreateProblemDetail() {
+    void shouldReturnStandardApiErrorEnvelope() {
         ApiExceptionHandler handler = new ApiExceptionHandler();
 
-        ProblemDetail problem = handler.handleException(
+        ResponseEntity<ApiResponse<Void>> response = handler.handleException(
                 new ApiException("Forbidden", HttpStatus.FORBIDDEN));
 
-        assertThat(problem.getStatus()).isEqualTo(403);
-        assertThat(problem.getDetail()).isEqualTo("Forbidden");
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().getHttpCode()).isEqualTo(403);
+        assertThat(response.getBody().isSuccess()).isFalse();
+        assertThat(response.getBody().getError()).isEqualTo("Forbidden");
+        assertThat(response.getBody().getData()).isNull();
     }
 
     // Verifies that an unrecognized data integrity violation returns HTTP 500.

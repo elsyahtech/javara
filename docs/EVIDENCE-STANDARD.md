@@ -93,12 +93,49 @@ historical evidence without a source record.
   Add the exact command or manual workflow, test count, commit SHA, profile,
   and relevant dependency details when available; mark unknown values
   `not recorded`.
+- For important manual runs, retain one canonical record with the fields below.
+  An assessment row may link to that record rather than repeat shared metadata,
+  but the link must resolve to a durable evidence ID or document location.
+
+```text
+Evidence ID and scenario:
+Date/time and time zone:
+Expected result:
+Actual result:
+Run mode and steps:
+Source commit SHA; if the worktree is dirty, source/build-input fingerprint:
+JAR SHA-256 (when testing a built JAR):
+Environment/runtime:
+Database engine/version/profile:
+Tenancy mode (SINGLE / SHARED / not applicable):
+Relevant effective configuration (non-secret values only):
+Sanitized request and response:
+Postcondition/state check (when the scenario changes data):
+Limitations or fields not recorded:
+```
+
+- A JAR checksum identifies the tested binary but does not by itself identify
+  the source used to build it. Record both the source revision/fingerprint and
+  JAR SHA-256 when testing a built JAR. For a dirty worktree, use a retained
+  source/build-input fingerprint; a base commit alone is not an exact source
+  pin.
+- Record the database engine/version, test profile, and tenancy mode when
+  relevant. Record only non-secret effective settings needed to interpret the
+  result; never include connection strings, credentials, or raw configuration
+  files.
+- Summarize request and response fields needed to establish the result, with
+  identifiers and sensitive values sanitized. For mutations, include the
+  expected and observed state after the request. Do not retain raw transcripts
+  merely to prove a status code.
 - Preserve failures and corrections as separate observations. A later pass
   does not erase the earlier failure; state which code/configuration was
   retested.
 - Store only sanitized results. Never document passwords, access/refresh
   tokens, OTPs, private keys, personal email addresses, raw IP addresses, or
   customer data.
+- Do not infer missing metadata for historical runs. Mark it `not recorded`;
+  classify provenance as `incomplete` when material source, environment,
+  result, or configuration details are absent.
 
 ## Evidence status dimensions
 

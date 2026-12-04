@@ -20,6 +20,7 @@ mkdir -p "$FIXTURE/scripts" "$FIXTURE/config/security" "$FIXTURE/bin"
 cp "$ROOT_DIR/scripts/setup.sh" "$ROOT_DIR/scripts/jwt-setup.sh" \
     "$ROOT_DIR/scripts/configuration-support.sh" \
     "$ROOT_DIR/scripts/seed-password-policy-samples.sh" "$FIXTURE/scripts/"
+cp "$ROOT_DIR/scripts/security-setup.sh" "$FIXTURE/scripts/"
 cp -R "$ROOT_DIR/scripts/password-policy-samples" "$FIXTURE/scripts/"
 cp "$ROOT_DIR/scripts/tls-setup.sh" "$ROOT_DIR/scripts/mtls-setup.sh" "$FIXTURE/scripts/"
 
@@ -41,6 +42,66 @@ EOF
 cp "$FIXTURE/config/application.yml" "$TEMP_DIR/application-before-cancel.yml"
 cp "$FIXTURE/config/tls.yml" "$TEMP_DIR/tls-before-setup.yml"
 cp "$FIXTURE/config/security.yml" "$TEMP_DIR/security-before-setup.yml"
+
+SECURITY_FIXTURE="$TEMP_DIR/security-setup"
+mkdir -p "$SECURITY_FIXTURE/scripts" "$SECURITY_FIXTURE/config"
+cp "$ROOT_DIR/scripts/security-setup.sh" \
+    "$ROOT_DIR/scripts/configuration-support.sh" "$SECURITY_FIXTURE/scripts/"
+cat > "$SECURITY_FIXTURE/config/application.yml" <<'EOF'
+spring:
+  config:
+    import: optional:file:./config/database.yml
+EOF
+printf '%s\n' 'original security settings' > "$SECURITY_FIXTURE/config/security.yml"
+
+security_setup_input() {
+    local deletion_mode=$1
+    printf 'y\n'
+    for _ in {1..6}; do
+        printf '\n'
+    done
+    printf '%s\n' "$deletion_mode"
+    for _ in {1..17}; do
+        printf '\n'
+    done
+    printf 'Y\n'
+}
+
+if security_setup_input '' \
+        | (cd "$SECURITY_FIXTURE" && bash scripts/security-setup.sh) \
+            >"$TEMP_DIR/security-setup-soft.log" 2>&1; then
+    :
+else
+    cat "$TEMP_DIR/security-setup-soft.log" >&2
+    fail "Security setup failed with the default SOFT role-deletion mode"
+fi
+grep -Fq '      deletion-mode: SOFT' "$SECURITY_FIXTURE/config/security.yml" \
+    || fail "Security setup did not persist the SOFT role-deletion mode"
+grep -Fq 'optional:file:./config/security.yml' \
+    "$SECURITY_FIXTURE/config/application.yml" \
+    || fail "Security setup did not import its runtime configuration"
+
+if security_setup_input 'HARD' \
+        | (cd "$SECURITY_FIXTURE" && bash scripts/security-setup.sh) \
+            >"$TEMP_DIR/security-setup-hard.log" 2>&1; then
+    :
+else
+    cat "$TEMP_DIR/security-setup-hard.log" >&2
+    fail "Security setup failed with HARD role-deletion mode"
+fi
+grep -Fq '      deletion-mode: HARD' "$SECURITY_FIXTURE/config/security.yml" \
+    || fail "Security setup did not persist the HARD role-deletion mode"
+cp "$SECURITY_FIXTURE/config/security.yml" "$TEMP_DIR/security-before-invalid-mode.yml"
+if security_setup_input 'PURGE' \
+        | (cd "$SECURITY_FIXTURE" && bash scripts/security-setup.sh) \
+            >"$TEMP_DIR/security-setup-invalid.log" 2>&1; then
+    fail "Security setup accepted an invalid role-deletion mode"
+fi
+grep -Fq 'Role deletion mode must be SOFT or HARD.' \
+    "$TEMP_DIR/security-setup-invalid.log" \
+    || fail "Security setup did not explain the invalid role-deletion mode"
+assert_file_equals "$TEMP_DIR/security-before-invalid-mode.yml" \
+    "$SECURITY_FIXTURE/config/security.yml"
 
 setup_input() {
     local password=$1 replace=$2

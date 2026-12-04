@@ -30,6 +30,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 
+import com.elsyah.tech.javara.middleware.security.RoleDeletionProperties;
 import com.elsyah.tech.javara.service.user.UserRoleService;
 import com.elsyah.tech.javara.service.user.RoleAuditService;
 import com.elsyah.tech.javara.middleware.tenancy.TenantScopeService;
@@ -49,7 +50,8 @@ class UserRoleServiceTests {
             redisTemplate,
             new ObjectMapper(),
             roleAuditService,
-            tenantScopeService);
+            tenantScopeService,
+            new RoleDeletionProperties(null));
 
     @BeforeEach
     void setUp() throws Exception {

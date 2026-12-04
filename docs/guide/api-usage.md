@@ -852,8 +852,9 @@ commits.
 
 Responses use an envelope. Successful responses contain fields such as
 `httpCode`, `message`, `success`, and `data`. Errors contain `httpCode`,
-`success`, and `error`. The users collection returns `200 OK` with an empty
-`data` array and `totalElements: 0` when no users exist.
+`success`, and `error`, including errors raised by service-level API
+exceptions. The users collection returns `200 OK` with an empty `data` array
+and `totalElements: 0` when no users exist.
 
 ## Pagination
 

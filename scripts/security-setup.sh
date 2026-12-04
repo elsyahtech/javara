@@ -73,6 +73,13 @@ validate_action() {
     }
 }
 
+validate_role_deletion_mode() {
+    [[ "$1" == "SOFT" || "$1" == "HARD" ]] || {
+        printf '%s\n' "Role deletion mode must be SOFT or HARD." >&2
+        exit 1
+    }
+}
+
 if [[ ! -f "$APPLICATION_CONFIG" ]]; then
     printf '%s\n' "Run 'make setup' or 'make install' before 'make security-setup'." >&2
     exit 1
@@ -93,6 +100,7 @@ printf '%s\n' \
     "New-source and security-change lock actions still temporarily lock the account."
 printf '%s\n' "The maximum session duration is counted from sign-in and is not extended by refresh."
 printf '%s\n' "If disabled, refresh-token-ttl sets the fixed maximum session duration instead."
+printf '%s\n' "Role deletion is soft by default; roles with assignments cannot be deleted."
 
 idle_timeout_enabled="$(read_value 'Enable session idle timeout (true/false)' 'true')"
 validate_boolean "$idle_timeout_enabled"
@@ -111,6 +119,7 @@ fi
 refresh_token_rotation_enabled="$(read_value 'Rotate refresh token on each successful refresh (true/false)' 'true')"
 validate_boolean "$refresh_token_rotation_enabled"
 max_concurrent_sessions="$(read_value 'Maximum concurrent sessions per user (1-100)' '5')"
+role_deletion_mode="$(read_value 'Role deletion mode (SOFT/HARD)' 'SOFT')"
 
 suspicious_auth_enabled="$(read_value 'Enable all suspicious-authentication controls (true/false)' 'true')"
 failed_login_enabled="$(read_value 'Enable failed-login detection (true/false)' 'true')"
@@ -140,6 +149,7 @@ if [[ "$idle_timeout_enabled" == true && "$absolute_lifetime_enabled" == true ]]
     exit 1
 fi
 validate_session_limit "$max_concurrent_sessions"
+validate_role_deletion_mode "$role_deletion_mode"
 
 validate_boolean "$suspicious_auth_enabled"
 validate_boolean "$failed_login_enabled"
@@ -185,6 +195,7 @@ else
     printf '%s\n' "  A stolen refresh token can be reused until its fixed expiry or session revocation."
 fi
 printf '  Maximum concurrent sessions: %s\n' "$max_concurrent_sessions"
+printf '  Role deletion mode: %s\n' "$role_deletion_mode"
 printf '  Controls enabled: %s\n' "$suspicious_auth_enabled"
 printf '  Failed login: %s, threshold %s in %s, %s, lock %s\n' \
     "$failed_login_enabled" "$failed_login_threshold" "$failed_login_window" \
@@ -218,6 +229,8 @@ app:
       absolute-lifetime-enabled: ${absolute_lifetime_enabled}
       absolute-lifetime: ${absolute_lifetime}
       max-concurrent-sessions: ${max_concurrent_sessions}
+    roles:
+      deletion-mode: ${role_deletion_mode}
     suspicious-authentication:
       enabled: ${suspicious_auth_enabled}
       failed-login:

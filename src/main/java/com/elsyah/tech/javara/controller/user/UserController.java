@@ -280,9 +280,7 @@ public class UserController {
         ApiResponse<UserResponse> response = ApiResponse.success(
                 status,
                 result.message(),
-                UserResponse.from(
-                        result.data(),
-                        userRoleService.assignedRolesForUser(result.data().getId())));
+                UserResponse.from(result.data(), List.of()));
         return ResponseEntity.status(status).body(response);
     }
 

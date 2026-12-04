@@ -51,7 +51,10 @@ import com.elsyah.tech.javara.service.user.UserRoleService;
  */
 @Configuration
 @EnableMethodSecurity
-@EnableConfigurationProperties(SecurityHeadersProperties.class)
+@EnableConfigurationProperties({
+    SecurityHeadersProperties.class,
+    RoleDeletionProperties.class
+})
 public class ApiSecurityConfiguration {
     private static final Set<String> PUBLIC_AUTH_ENDPOINTS = Set.of(
             "/api/v1/auth/register",

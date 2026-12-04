@@ -162,7 +162,9 @@ class SecurityAuthorizationIntegrationTests extends PostgresRedisTestSupport {
         }
         createdUserIds.clear();
         for (String roleKey : createdRoleKeys) {
-            userRoleService.deleteRole(roleKey, null);
+            jdbcTemplate.update(
+                    "DELETE FROM javara_user_roles WHERE role_key = ?",
+                    roleKey);
         }
         createdRoleKeys.clear();
     }
@@ -431,6 +433,200 @@ class SecurityAuthorizationIntegrationTests extends PostgresRedisTestSupport {
     }
 
     @Test
+    void inactiveUserCanReceiveElevatedRolesButMustReauthenticateAfterReactivation()
+            throws Exception {
+        String targetPassword = "inactive-elevation-target-password";
+        UserEntity admin = createUser("inactive-elevation-admin-password", UserRole.ADMIN);
+        grantPlatformAdministration(admin);
+        String adminToken = tokenFor(admin);
+        UserEntity target = createUser(targetPassword);
+        AuthServiceResult initialLogin =
+                authService.login(new LoginRequest(target.getEmail(), targetPassword));
+        assertEquals(HttpStatus.OK, initialLogin.status());
+        String targetUserPath = "/api/v1/users/" + target.getId();
+        String targetRolesPath = targetUserPath + "/roles";
+
+        String customRoleKey = "INACTIVE_READER_" + UUID.randomUUID().toString()
+                .replace("-", "").substring(0, 12).toUpperCase();
+        String customRoleRequest = """
+                {
+                  "key": "%s",
+                  "displayName": "Inactive account reader",
+                  "description": "Reader role for inactive-account regression",
+                  "permissions": ["users:read"]
+                }
+                """.formatted(customRoleKey);
+        mockMvc.perform(post("/api/v1/roles")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(customRoleRequest))
+                .andExpect(status().isCreated());
+        createdRoleKeys.add(customRoleKey);
+
+        mockMvc.perform(put(targetUserPath)
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"isActive\":false}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.isActive").value(false));
+        assertTrue(userRoleService.rolesForUser(target.getId()).isEmpty());
+        assertTrue(userRoleService.authoritiesForUser(target.getId()).isEmpty());
+
+        mockMvc.perform(put(targetRolesPath)
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"roles\":[\"" + customRoleKey + "\"]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").value(
+                        org.hamcrest.Matchers.containsInAnyOrder("USER", customRoleKey)));
+        assertTrue(userRoleService.rolesForUser(target.getId()).isEmpty());
+        assertTrue(userRoleService.authoritiesForUser(target.getId()).isEmpty());
+
+        mockMvc.perform(get(targetUserPath)
+                        .header("Authorization", "Bearer " + initialLogin.accessToken()))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/v1/auth/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"refreshToken\":\"" + initialLogin.refreshToken() + "\"}"))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(put(targetUserPath)
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"isActive\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.isActive").value(true));
+        assertTrue(userRoleService.rolesForUser(target.getId()).contains(customRoleKey));
+        assertTrue(userRoleService.authoritiesForUser(target.getId()).stream()
+                .anyMatch(authority -> authority.getAuthority().equals("users:read")));
+        mockMvc.perform(get(targetUserPath)
+                        .header("Authorization", "Bearer " + initialLogin.accessToken()))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/v1/auth/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"refreshToken\":\"" + initialLogin.refreshToken() + "\"}"))
+                .andExpect(status().isUnauthorized());
+
+        AuthServiceResult customRoleLogin =
+                authService.login(new LoginRequest(target.getEmail(), targetPassword));
+        assertEquals(HttpStatus.OK, customRoleLogin.status());
+        mockMvc.perform(get("/api/v1/users")
+                        .header("Authorization", "Bearer " + customRoleLogin.accessToken()))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(put(targetUserPath)
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"isActive\":false}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.isActive").value(false));
+        assertTrue(userRoleService.rolesForUser(target.getId()).isEmpty());
+        assertTrue(userRoleService.authoritiesForUser(target.getId()).isEmpty());
+
+        mockMvc.perform(put(targetRolesPath)
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"roles\":[\"ADMIN\"]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").value(
+                        org.hamcrest.Matchers.containsInAnyOrder("USER", "ADMIN")));
+        assertTrue(userRoleService.rolesForUser(target.getId()).isEmpty());
+        assertTrue(userRoleService.authoritiesForUser(target.getId()).isEmpty());
+
+        mockMvc.perform(put(targetUserPath)
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"isActive\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.isActive").value(true));
+        assertTrue(userRoleService.rolesForUser(target.getId()).contains("ADMIN"));
+        assertTrue(userRoleService.authoritiesForUser(target.getId()).stream()
+                .anyMatch(authority -> authority.getAuthority().equals("users:manage")));
+
+        mockMvc.perform(get(targetUserPath)
+                        .header("Authorization", "Bearer " + customRoleLogin.accessToken()))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/v1/auth/refresh")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"refreshToken\":\"" + customRoleLogin.refreshToken() + "\"}"))
+                .andExpect(status().isUnauthorized());
+
+        AuthServiceResult adminRoleLogin =
+                authService.login(new LoginRequest(target.getEmail(), targetPassword));
+        assertEquals(HttpStatus.OK, adminRoleLogin.status());
+        mockMvc.perform(get("/api/v1/users")
+                        .header("Authorization", "Bearer " + adminRoleLogin.accessToken()))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/admin/tenant/membership-audit")
+                        .header("Authorization", "Bearer " + adminRoleLogin.accessToken()))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void roleAssignmentsRequireAnUndeletedUserWithActiveMembership() throws Exception {
+        UserEntity admin = createUser("role-lifecycle-admin-password", UserRole.ADMIN);
+        UserEntity target = createUser("role-lifecycle-target-password");
+        String adminToken = tokenFor(admin);
+        String targetPath = "/api/v1/users/" + target.getId() + "/roles";
+
+        mockMvc.perform(delete("/api/v1/admin/tenant/members/{userId}", target.getId())
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get(targetPath)
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.httpCode").value(404))
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.error")
+                        .value("User not found or has no active organization membership"));
+
+        mockMvc.perform(put(targetPath)
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"roles\":[\"ADMIN\"]}"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.httpCode").value(404))
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.error")
+                        .value("User not found or has no active organization membership"));
+        assertEquals("USER", assignedRoleKey(target.getId()));
+
+        mockMvc.perform(post(
+                        "/api/v1/admin/tenant/members/{userId}/reactivate",
+                        target.getId())
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk());
+        mockMvc.perform(get(targetPath)
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0]").value("USER"));
+
+        mockMvc.perform(delete("/api/v1/users/{userId}", target.getId())
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.roles").isEmpty());
+
+        mockMvc.perform(get(targetPath)
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.httpCode").value(404))
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.error")
+                        .value("User not found or has no active organization membership"));
+        mockMvc.perform(put(targetPath)
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"roles\":[\"ADMIN\"]}"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.httpCode").value(404))
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.error")
+                        .value("User not found or has no active organization membership"));
+        assertEquals("USER", assignedRoleKey(target.getId()));
+    }
+
+    @Test
     void tenantAndPlatformRoleAuditsAreSeparateAndCaptureStateChanges() throws Exception {
         UserEntity admin = createUser("role-audit-admin-password", UserRole.ADMIN);
         grantPlatformAdministration(admin);
@@ -525,6 +721,18 @@ class SecurityAuthorizationIntegrationTests extends PostgresRedisTestSupport {
                 .andExpect(jsonPath("$.data[0].afterState.displayName")
                         .value("Updated audit reader"));
 
+        mockMvc.perform(delete("/api/v1/roles/{roleKey}", roleKey)
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isConflict());
+        assertEquals(
+                1,
+                jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM javara_user_role_assignments assignment "
+                                + "JOIN javara_user_roles role ON role.id = assignment.role_id "
+                                + "WHERE role.role_key = ? AND role.active = TRUE",
+                        Integer.class,
+                        roleKey));
+
         mockMvc.perform(put("/api/v1/users/{userId}/roles", target.getId())
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -533,7 +741,20 @@ class SecurityAuthorizationIntegrationTests extends PostgresRedisTestSupport {
         mockMvc.perform(delete("/api/v1/roles/{roleKey}", roleKey)
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isNoContent());
-        createdRoleKeys.remove(roleKey);
+        assertEquals(
+                1,
+                jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM javara_user_roles "
+                                + "WHERE role_key = ? AND active = FALSE",
+                        Integer.class,
+                        roleKey));
+
+        mockMvc.perform(get("/api/v1/roles")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[*].key")
+                        .value(org.hamcrest.Matchers.not(
+                                org.hamcrest.Matchers.hasItem(roleKey))));
 
         mockMvc.perform(get("/api/v1/admin/platform/role-audit?page=0&size=100")
                         .header("Authorization", "Bearer " + adminToken))
@@ -542,8 +763,7 @@ class SecurityAuthorizationIntegrationTests extends PostgresRedisTestSupport {
                 .andExpect(jsonPath("$.data[0].actorUserId").value(admin.getId().toString()))
                 .andExpect(jsonPath("$.data[0].roleKey").value(roleKey))
                 .andExpect(jsonPath("$.data[0].beforeState.key").value(roleKey))
-                .andExpect(jsonPath("$.data[0].afterState")
-                        .value(org.hamcrest.Matchers.nullValue()));
+                .andExpect(jsonPath("$.data[0].afterState.active").value(false));
 
         mockMvc.perform(get("/api/v1/admin/role-audit?page=-1")
                         .header("Authorization", "Bearer " + adminToken))
@@ -862,6 +1082,18 @@ class SecurityAuthorizationIntegrationTests extends PostgresRedisTestSupport {
         if (!keys.isEmpty()) {
             redisTemplate.delete(keys);
         }
+    }
+
+    private String assignedRoleKey(UUID userId) {
+        return jdbcTemplate.queryForObject(
+                """
+                SELECT role.role_key
+                FROM javara_user_role_assignments assignment
+                JOIN javara_user_roles role ON role.id = assignment.role_id
+                WHERE assignment.user_id = ?
+                """,
+                String.class,
+                userId);
     }
 
     private String tokenFor(UserEntity user, UserRole role) {

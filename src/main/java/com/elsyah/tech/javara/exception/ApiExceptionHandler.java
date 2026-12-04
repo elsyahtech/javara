@@ -14,7 +14,6 @@ import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -28,10 +27,10 @@ import com.elsyah.tech.javara.response.auth.PublicRegistrationResponse;
 
 /**
  * ApiExceptionHandler is a global exception handler for the application. 
- * It handles ApiException instances and converts them into ProblemDetail responses, which are standardized error responses for REST APIs.
+ * It converts API exceptions into the application's standard response envelope.
  * The class uses the @RestControllerAdvice annotation to apply to all controllers in the application.
  * 
- * The handleException method handles ApiException instances, returning a ProblemDetail response with the appropriate HTTP status and error message.
+ * The handleException method preserves the exception's HTTP status and message.
  * 
  * The handleDataIntegrityViolation method handles DataIntegrityViolationException instances, specifically checking for violations of 
  * the unique constraint on the email field for active users. If such a violation is detected, it returns a 409 Conflict response with a relevant error message. 
@@ -48,8 +47,10 @@ public class ApiExceptionHandler {
     private static final String ACTIVE_USER_EMAIL_INDEX = "idx_users_email_active_unique";
 
     @ExceptionHandler(ApiException.class)
-    public ProblemDetail handleException(ApiException exception) {
-        return ProblemDetail.forStatusAndDetail(exception.getHttpStatus(), exception.getMessage());
+    public ResponseEntity<ApiResponse<Void>> handleException(ApiException exception) {
+        HttpStatus status = exception.getHttpStatus();
+        return ResponseEntity.status(status)
+                .body(ApiResponse.failure(status, exception.getMessage()));
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

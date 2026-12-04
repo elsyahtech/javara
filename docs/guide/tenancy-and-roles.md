@@ -69,13 +69,41 @@ Built-in `USER` and `ADMIN` roles cannot be changed or deleted. A user always
 retains the baseline `USER` assignment. Custom roles can use only permission
 keys returned by the permissions endpoint; adding new endpoint capabilities
 requires a reviewed application and database change.
+
+Custom-role deletion is configurable with `app.security.roles.deletion-mode`:
+`SOFT` is the application default and marks an unassigned role inactive while
+retaining its definition; `HARD` physically removes the unassigned role and its
+role-permission details. Both modes reject roles that still have user
+assignments. The default can be changed interactively with
+`make security-setup`, or directly in `config/security.yml`; restart JAVARA
+after changing it. Deployments that omit this setting, including upgrades,
+use `SOFT`; select `HARD` explicitly to retain the previous physical-delete
+behavior. The soft-deleted role is hidden from the active catalog, and its
+unique role key remains reserved. Built-in roles remain protected in both
+modes.
+This is a deployment-wide policy, not a per-request or per-tenant option.
+Changing the mode affects subsequent deletions; selecting `HARD` does not
+automatically purge roles already soft-deleted.
+
+The deletion audit event records `active: false` as its after-state in `SOFT`
+mode and a null after-state in `HARD` mode. This preserves a clear distinction
+between deactivation and physical removal without changing the DELETE endpoint
+response.
+
 User responses include the current `roles` list. The legacy singular `role`
 field remains as a `USER`/`ADMIN` compatibility summary; use `roles` for current
 assignments. The list shows assigned role keys, not effective permissions, and
-remains available for an inactive account even though that account receives no
-effective authorities. A legacy role can remain listed even when its
-platform-only permission is ignored. Platform access is checked using
-server-side authorities; do not treat a role name as proof of platform access.
+remains available for an account whose `isActive` flag is false even though
+that account receives no effective authorities. Role-assignment reads and
+replacements require a non-deleted user with an active tenant membership;
+otherwise they return `404`. The successful user-deletion response omits role
+assignments. An authorized administrator may stage assignments while the
+account is inactive; those assignments become effective only after
+reactivation. Disabling an account revokes its existing sessions, and
+reactivation does not restore them, so the user must authenticate again. A
+legacy role can remain listed even when its platform-only permission is
+ignored. Platform access is checked using server-side authorities; do not
+treat a role name as proof of platform access.
 
 The JWT `roles` claim is not used for authorization. PostgreSQL remains the
 source of truth for role assignments and permissions. On each authorization

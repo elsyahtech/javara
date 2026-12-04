@@ -5,6 +5,7 @@ import java.util.Collection;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
@@ -20,6 +21,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.elsyah.tech.javara.exception.ApiException;
+import com.elsyah.tech.javara.middleware.security.RoleDeletionProperties;
+import com.elsyah.tech.javara.middleware.security.RoleDeletionProperties.DeletionMode;
 import com.elsyah.tech.javara.middleware.tenancy.TenantScopeService;
 import com.elsyah.tech.javara.request.user.RoleRequest;
 import com.elsyah.tech.javara.response.user.RoleResponse;
@@ -56,18 +59,21 @@ public class UserRoleService {
     private final ObjectMapper objectMapper;
     private final RoleAuditService roleAuditService;
     private final TenantScopeService tenantScopeService;
+    private final RoleDeletionProperties roleDeletionProperties;
 
     public UserRoleService(
             JdbcTemplate jdbcTemplate,
             StringRedisTemplate redisTemplate,
             ObjectMapper objectMapper,
             RoleAuditService roleAuditService,
-            TenantScopeService tenantScopeService) {
+            TenantScopeService tenantScopeService,
+            RoleDeletionProperties roleDeletionProperties) {
         this.jdbcTemplate = jdbcTemplate;
         this.redisTemplate = redisTemplate;
         this.objectMapper = objectMapper;
         this.roleAuditService = roleAuditService;
         this.tenantScopeService = tenantScopeService;
+        this.roleDeletionProperties = roleDeletionProperties;
     }
 
     public List<RoleResponse> findAllRoles() {
@@ -180,31 +186,55 @@ public class UserRoleService {
         if (role.systemManaged()) {
             throw new ApiException("Built-in roles cannot be deleted", HttpStatus.CONFLICT);
         }
+        lockRoleForDeletion(roleKey);
         if (role.permissions().contains(ROLE_ASSIGN_PERMISSION)
                 && wouldRemoveLastRoleManagerFromAnyTenant(roleId(roleKey))) {
             throw new ApiException(
                     "The role deletion would leave a tenant without a role manager",
                     HttpStatus.CONFLICT);
         }
-        int deleted = jdbcTemplate.update(
-                """
-                DELETE FROM javara_user_roles
-                WHERE role_key = ?
-                  AND active = TRUE
-                  AND NOT EXISTS (
-                      SELECT 1
-                      FROM javara_user_role_assignments assignment
-                      WHERE assignment.role_id = javara_user_roles.id
-                  )
-                """,
-                roleKey);
-        if (deleted == 0) {
+        int changed;
+        if (roleDeletionProperties.deletionMode() == DeletionMode.SOFT) {
+            changed = jdbcTemplate.update(
+                    """
+                    UPDATE javara_user_roles
+                    SET active = FALSE, updated_at = CURRENT_TIMESTAMP
+                    WHERE role_key = ?
+                      AND active = TRUE
+                      AND NOT EXISTS (
+                          SELECT 1
+                          FROM javara_user_role_assignments assignment
+                          WHERE assignment.role_id = javara_user_roles.id
+                      )
+                    """,
+                    roleKey);
+        } else {
+            changed = jdbcTemplate.update(
+                    """
+                    DELETE FROM javara_user_roles
+                    WHERE role_key = ?
+                      AND active = TRUE
+                      AND NOT EXISTS (
+                          SELECT 1
+                          FROM javara_user_role_assignments assignment
+                          WHERE assignment.role_id = javara_user_roles.id
+                      )
+                    """,
+                    roleKey);
+        }
+        if (changed == 0) {
             throw new ApiException(
                     "Assigned roles cannot be deleted; remove their user assignments first",
                     HttpStatus.CONFLICT);
         }
         roleAuditService.recordPlatform(
-                EventType.ROLE_DELETED, actorUserId, roleKey, role, null);
+                EventType.ROLE_DELETED,
+                actorUserId,
+                roleKey,
+                role,
+                roleDeletionProperties.deletionMode() == DeletionMode.SOFT
+                        ? Map.of("active", false)
+                        : null);
     }
 
     @Transactional
@@ -310,7 +340,13 @@ public class UserRoleService {
     }
 
     public List<String> assignedRolesForUser(UUID userId) {
-        return assignedRoleKeys(userId, tenantScopeService.requireTenantId());
+        UUID tenantId = tenantScopeService.requireTenantId();
+        if (!membershipExists(userId, tenantId)) {
+            throw new ApiException(
+                    "User not found or has no active organization membership",
+                    HttpStatus.NOT_FOUND);
+        }
+        return assignedRoleKeys(userId, tenantId);
     }
 
     public Collection<SimpleGrantedAuthority> authoritiesForUser(UUID userId) {
@@ -564,10 +600,18 @@ public class UserRoleService {
             UUID tenantId,
             UUID actorUserId,
             String roleKey) {
-        UUID roleId = jdbcTemplate.queryForObject(
-                "SELECT id FROM javara_user_roles WHERE role_key = ? AND active = TRUE",
+        List<UUID> roleIds = jdbcTemplate.queryForList(
+                """
+                SELECT id
+                FROM javara_user_roles
+                WHERE role_key = ? AND active = TRUE
+                FOR UPDATE
+                """,
                 UUID.class,
                 roleKey);
+        if (roleIds.isEmpty()) {
+            throw new ApiException("Role is no longer active", HttpStatus.CONFLICT);
+        }
         jdbcTemplate.update(
                 """
                 INSERT INTO javara_user_role_assignments
@@ -576,8 +620,23 @@ public class UserRoleService {
                 """,
                 userId,
                 tenantId,
-                roleId,
+                roleIds.getFirst(),
                 actorUserId);
+    }
+
+    private void lockRoleForDeletion(String roleKey) {
+        List<UUID> roleIds = jdbcTemplate.queryForList(
+                """
+                SELECT id
+                FROM javara_user_roles
+                WHERE role_key = ? AND active = TRUE
+                FOR UPDATE
+                """,
+                UUID.class,
+                roleKey);
+        if (roleIds.isEmpty()) {
+            throw new ApiException("Role not found", HttpStatus.NOT_FOUND);
+        }
     }
 
     private List<String> assignedRoleKeys(UUID userId, UUID tenantId) {
@@ -673,10 +732,12 @@ public class UserRoleService {
                 SELECT COUNT(*)
                 FROM javara_tenant_memberships membership
                 JOIN javara_tenants tenant ON tenant.id = membership.tenant_id
+                JOIN javara_users user_record ON user_record.id = membership.user_id
                 WHERE membership.user_id = ?
                   AND membership.tenant_id = ?
                   AND membership.status = 'ACTIVE'
                   AND tenant.status = 'ACTIVE'
+                  AND user_record.deleted_at IS NULL
                 """,
                 Integer.class,
                 userId,

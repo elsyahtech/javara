@@ -242,7 +242,7 @@ Never point tests at a database containing data you need.
 | `make db-setup` | Configure PostgreSQL connection and HikariCP pool settings |
 | `make tls-setup` | Configure application-terminated HTTPS or leave it disabled |
 | `make mtls-setup` | Require trusted client certificates for inbound HTTPS |
-| `make security-setup` | Configure authentication threat detection and response separately |
+| `make security-setup` | Configure authentication threat detection and role-deletion policy |
 | `make run` | Start the Spring Boot API |
 | `make test` | Run setup-script regression, unit, and integration tests |
 | `make test-setup-scripts` | Run setup and configuration script regression tests only |
