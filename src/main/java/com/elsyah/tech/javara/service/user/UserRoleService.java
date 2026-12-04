@@ -309,6 +309,10 @@ public class UserRoleService {
         return authorizationSnapshot(userId).roles();
     }
 
+    public List<String> assignedRolesForUser(UUID userId) {
+        return assignedRoleKeys(userId, tenantScopeService.requireTenantId());
+    }
+
     public Collection<SimpleGrantedAuthority> authoritiesForUser(UUID userId) {
         List<SimpleGrantedAuthority> authorities = new ArrayList<>(
                 authorizationSnapshot(userId).authorities().stream()

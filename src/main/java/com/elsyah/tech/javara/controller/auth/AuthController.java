@@ -557,7 +557,7 @@ public class AuthController {
                 jwtProperties.accessTokenTtl().toSeconds(),
                 UserResponse.from(
                         result.user(),
-                        userRoleService.rolesForUser(result.user().getId())));
+                        userRoleService.assignedRolesForUser(result.user().getId())));
 
         ResponseEntity.BodyBuilder response = ResponseEntity.status(result.status());
         if (cookieTransport) {

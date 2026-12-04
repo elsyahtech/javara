@@ -379,6 +379,58 @@ class SecurityAuthorizationIntegrationTests extends PostgresRedisTestSupport {
     }
 
     @Test
+    void inactiveUserRoleResponsesShowAssignmentsWithoutGrantingEffectiveAuthorities() throws Exception {
+        UserEntity admin = createUser("inactive-role-admin-password", UserRole.ADMIN);
+        grantPlatformAdministration(admin);
+        String adminToken = tokenFor(admin);
+        UserEntity actor = createUser("inactive-role-actor-password");
+        String actorToken = tokenFor(actor);
+        UserEntity target = createUser("inactive-role-target-password");
+
+        assertEquals(
+                HttpStatus.OK,
+                userService.updateUser(
+                        target.getId(),
+                        new UserUpdateRequest(null, false))
+                        .status());
+        assertTrue(userRoleService.rolesForUser(target.getId()).isEmpty());
+
+        mockMvc.perform(get("/api/v1/users/{userId}/roles", target.getId())
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0]").value("USER"));
+
+        mockMvc.perform(put("/api/v1/users/{userId}/roles", target.getId())
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"roles\":[\"USER\"]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0]").value("USER"));
+
+        mockMvc.perform(get("/api/v1/users/{userId}", target.getId())
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.roles[0]").value("USER"))
+                .andExpect(jsonPath("$.data.isActive").value(false));
+
+        mockMvc.perform(put("/api/v1/users/{userId}/roles", target.getId())
+                        .header("Authorization", "Bearer " + actorToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"roles\":[\"USER\"]}"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/v1/admin/role-audit?page=0&size=100")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].eventType")
+                        .value("USER_ROLE_ASSIGNMENT_REPLACED"))
+                .andExpect(jsonPath("$.data[0].targetUserId").value(target.getId().toString()))
+                .andExpect(jsonPath("$.data[0].afterState[0]").value("USER"));
+
+        assertTrue(userRoleService.rolesForUser(target.getId()).isEmpty());
+    }
+
+    @Test
     void tenantAndPlatformRoleAuditsAreSeparateAndCaptureStateChanges() throws Exception {
         UserEntity admin = createUser("role-audit-admin-password", UserRole.ADMIN);
         grantPlatformAdministration(admin);

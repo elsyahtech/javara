@@ -90,7 +90,7 @@ public class IdentityManagementUserController {
                 .map(user -> ResponseEntity.ok(ApiResponse.success(
                         HttpStatus.OK,
                         "User found",
-                        UserResponse.from(user, userRoleService.rolesForUser(user.getId())))))
+                        UserResponse.from(user, userRoleService.assignedRolesForUser(user.getId())))))
                 .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND)
                         .body(ApiResponse.failure(
                                 HttpStatus.NOT_FOUND,

@@ -71,10 +71,11 @@ keys returned by the permissions endpoint; adding new endpoint capabilities
 requires a reviewed application and database change.
 User responses include the current `roles` list. The legacy singular `role`
 field remains as a `USER`/`ADMIN` compatibility summary; use `roles` for current
-assignments. The list shows assigned role keys, not effective permissions. A
-legacy role can remain listed even when its platform-only permission is
-ignored. Platform access is checked using server-side authorities; do not
-treat a role name as proof of platform access.
+assignments. The list shows assigned role keys, not effective permissions, and
+remains available for an inactive account even though that account receives no
+effective authorities. A legacy role can remain listed even when its
+platform-only permission is ignored. Platform access is checked using
+server-side authorities; do not treat a role name as proof of platform access.
 
 The JWT `roles` claim is not used for authorization. PostgreSQL remains the
 source of truth for role assignments and permissions. On each authorization

@@ -88,7 +88,7 @@ public class UserController {
                 result.message(),
                 UserResponse.from(
                         result.data(),
-                        userRoleService.rolesForUser(result.data().getId())));
+                        userRoleService.assignedRolesForUser(result.data().getId())));
         return ResponseEntity.status(status).body(response);
     }
 
@@ -177,7 +177,7 @@ public class UserController {
                 result.message(),
                 UserResponse.from(
                         result.data(),
-                        userRoleService.rolesForUser(result.data().getId())));
+                        userRoleService.assignedRolesForUser(result.data().getId())));
         return ResponseEntity.status(status).body(response);
     }
 
@@ -249,7 +249,7 @@ public class UserController {
                 result.message(),
                 UserResponse.from(
                         result.data(),
-                        userRoleService.rolesForUser(result.data().getId())));
+                        userRoleService.assignedRolesForUser(result.data().getId())));
         return ResponseEntity.status(status).body(response);
     }
 
@@ -282,7 +282,7 @@ public class UserController {
                 result.message(),
                 UserResponse.from(
                         result.data(),
-                        userRoleService.rolesForUser(result.data().getId())));
+                        userRoleService.assignedRolesForUser(result.data().getId())));
         return ResponseEntity.status(status).body(response);
     }
 

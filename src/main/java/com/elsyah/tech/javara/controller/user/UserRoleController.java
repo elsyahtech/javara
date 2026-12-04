@@ -106,7 +106,7 @@ public class UserRoleController {
         return ApiResponse.success(
                 HttpStatus.OK,
                 "User roles retrieved successfully",
-                userRoleService.rolesForUser(userId));
+                userRoleService.assignedRolesForUser(userId));
     }
 
     @PutMapping("/users/{userId:[0-9a-fA-F-]+}/roles")
@@ -120,7 +120,7 @@ public class UserRoleController {
         return ApiResponse.success(
                 HttpStatus.OK,
                 "User roles updated successfully",
-                userRoleService.rolesForUser(userId));
+                userRoleService.assignedRolesForUser(userId));
     }
 
     private UUID actorUserId(Jwt jwt) {
