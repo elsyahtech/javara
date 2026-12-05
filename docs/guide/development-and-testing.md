@@ -34,7 +34,7 @@ Integration coverage includes concurrent account creation, updates, deletes,
 and update/delete operations.
 
 GitHub Actions runs the setup-script regression tests and Maven `clean verify`
-on pull requests targeting `main` and pushes to `main`. The CI job uses
+on pull requests targeting `postgres` and pushes to `postgres`. The CI job uses
 Temurin Java 25 on Ubuntu; Docker is available for the PostgreSQL and Redis
 Testcontainers used by integration tests.
 
