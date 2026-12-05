@@ -19,16 +19,23 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
+import tools.jackson.databind.ObjectMapper;
+
 import com.elsyah.tech.javara.entity.user.UserEntity;
 import com.elsyah.tech.javara.exception.ApiException;
+import com.elsyah.tech.javara.middleware.security.RoleDeletionProperties;
+import com.elsyah.tech.javara.middleware.security.RoleDeletionProperties.DeletionMode;
 import com.elsyah.tech.javara.middleware.tenancy.TenantContextHolder;
 import com.elsyah.tech.javara.middleware.tenancy.TenantContextHolder.TenantContext;
+import com.elsyah.tech.javara.middleware.tenancy.TenantScopeService;
 import com.elsyah.tech.javara.repository.user.UserRepository;
+import com.elsyah.tech.javara.service.user.RoleAuditService;
 import com.elsyah.tech.javara.service.user.UserRoleService;
 import com.elsyah.tech.javara.testsupport.PostgresRedisTestSupport;
 
@@ -39,7 +46,7 @@ import com.elsyah.tech.javara.testsupport.PostgresRedisTestSupport;
         "app.security.roles.deletion-mode=HARD",
         "spring.datasource.hikari.maximum-pool-size=4"
 })
-class HardRoleDeletionIntegrationTests extends PostgresRedisTestSupport {
+class RoleDeletionIntegrationTests extends PostgresRedisTestSupport {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
@@ -51,6 +58,18 @@ class HardRoleDeletionIntegrationTests extends PostgresRedisTestSupport {
 
     @Autowired
     private PlatformTransactionManager transactionManager;
+
+    @Autowired
+    private StringRedisTemplate redisTemplate;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    @Autowired
+    private RoleAuditService roleAuditService;
+
+    @Autowired
+    private TenantScopeService tenantScopeService;
 
     @Test
     @Transactional
@@ -96,6 +115,23 @@ class HardRoleDeletionIntegrationTests extends PostgresRedisTestSupport {
 
     @Test
     void roleAssignmentAndDeletionSerializeOnTheRoleRow() throws Exception {
+        runRoleAssignmentAndDeletionRace(userRoleService, false);
+    }
+
+    @Test
+    void softRoleAssignmentAndDeletionSerializeOnTheRoleRow() throws Exception {
+        UserRoleService softRoleService = new UserRoleService(
+                jdbcTemplate,
+                redisTemplate,
+                objectMapper,
+                roleAuditService,
+                tenantScopeService,
+                new RoleDeletionProperties(DeletionMode.SOFT));
+        runRoleAssignmentAndDeletionRace(softRoleService, true);
+    }
+
+    private void runRoleAssignmentAndDeletionRace(
+            UserRoleService roleService, boolean softDeletion) throws Exception {
         UUID userId = UUID.randomUUID();
         String roleKey = "RACE_ASSIGN_" + UUID.randomUUID().toString()
                 .replace("-", "")
@@ -122,9 +158,9 @@ class HardRoleDeletionIntegrationTests extends PostgresRedisTestSupport {
 
         try {
             assertAssignmentWinsAgainstDelete(
-                    userId, tenantContext, roleKey);
+                    roleService, userId, tenantContext, roleKey);
             assertDeleteWinsAgainstAssignment(
-                    userId, tenantContext, reverseRoleKey);
+                    roleService, userId, tenantContext, reverseRoleKey, softDeletion);
         } finally {
             jdbcTemplate.update(
                     "DELETE FROM javara_user_role_assignments WHERE user_id = ?",
@@ -141,7 +177,10 @@ class HardRoleDeletionIntegrationTests extends PostgresRedisTestSupport {
     }
 
     private void assertAssignmentWinsAgainstDelete(
-            UUID userId, TenantContext tenantContext, String roleKey) throws Exception {
+            UserRoleService roleService,
+            UUID userId,
+            TenantContext tenantContext,
+            String roleKey) throws Exception {
         TransactionTemplate transactions = new TransactionTemplate(transactionManager);
         ExecutorService executor = Executors.newFixedThreadPool(2);
         CountDownLatch assignmentHoldsRole = new CountDownLatch(1);
@@ -154,7 +193,7 @@ class HardRoleDeletionIntegrationTests extends PostgresRedisTestSupport {
                 TenantContextHolder.set(tenantContext);
                 try {
                     assignmentBackend.set(currentBackendPid());
-                    userRoleService.replaceUserRoles(userId, null, List.of("USER", roleKey));
+                    roleService.replaceUserRoles(userId, null, List.of("USER", roleKey));
                     assignmentHoldsRole.countDown();
                     await(releaseAssignment);
                     return null;
@@ -168,7 +207,7 @@ class HardRoleDeletionIntegrationTests extends PostgresRedisTestSupport {
                 deleteStarted.countDown();
                 return captureApiException(() -> transactions.execute(status -> {
                     deleteBackend.set(currentBackendPid());
-                    userRoleService.deleteRole(roleKey, null);
+                    roleService.deleteRole(roleKey, null);
                     return null;
                 }));
             });
@@ -193,7 +232,11 @@ class HardRoleDeletionIntegrationTests extends PostgresRedisTestSupport {
     }
 
     private void assertDeleteWinsAgainstAssignment(
-            UUID userId, TenantContext tenantContext, String roleKey) throws Exception {
+            UserRoleService roleService,
+            UUID userId,
+            TenantContext tenantContext,
+            String roleKey,
+            boolean softDeletion) throws Exception {
         TransactionTemplate transactions = new TransactionTemplate(transactionManager);
         ExecutorService executor = Executors.newFixedThreadPool(2);
         CountDownLatch deletionHoldsRole = new CountDownLatch(1);
@@ -204,7 +247,7 @@ class HardRoleDeletionIntegrationTests extends PostgresRedisTestSupport {
         try {
             Future<?> deletion = executor.submit(() -> transactions.execute(status -> {
                 deletionBackend.set(currentBackendPid());
-                userRoleService.deleteRole(roleKey, null);
+                roleService.deleteRole(roleKey, null);
                 deletionHoldsRole.countDown();
                 await(releaseDeletion);
                 return null;
@@ -217,7 +260,7 @@ class HardRoleDeletionIntegrationTests extends PostgresRedisTestSupport {
                     TenantContextHolder.set(tenantContext);
                     try {
                         assignmentBackend.set(currentBackendPid());
-                        userRoleService.replaceUserRoles(
+                        roleService.replaceUserRoles(
                                 userId, null, List.of("USER", roleKey));
                         return null;
                     } finally {
@@ -233,11 +276,23 @@ class HardRoleDeletionIntegrationTests extends PostgresRedisTestSupport {
             ApiException failure = assignment.get(5, TimeUnit.SECONDS);
             assertNotNull(failure);
             assertEquals(org.springframework.http.HttpStatus.CONFLICT, failure.getHttpStatus());
-            assertEquals(
-                    0,
-                    countForRole(
-                            "SELECT COUNT(*) FROM javara_user_roles WHERE role_key = ?",
-                            roleKey));
+            if (softDeletion) {
+                assertEquals(
+                        1,
+                        countForRole(
+                                """
+                                SELECT COUNT(*) FROM javara_user_roles
+                                WHERE role_key = ? AND active = FALSE
+                                  AND deleted_at IS NOT NULL AND deleted_by IS NULL
+                                """,
+                                roleKey));
+            } else {
+                assertEquals(
+                        0,
+                        countForRole(
+                                "SELECT COUNT(*) FROM javara_user_roles WHERE role_key = ?",
+                                roleKey));
+            }
             List<String> assignedRoles = jdbcTemplate.queryForList(
                     """
                     SELECT role.role_key
