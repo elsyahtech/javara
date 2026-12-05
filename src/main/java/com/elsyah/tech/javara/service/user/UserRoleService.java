@@ -1,11 +1,11 @@
 package com.elsyah.tech.javara.service.user;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
@@ -193,12 +193,15 @@ public class UserRoleService {
                     "The role deletion would leave a tenant without a role manager",
                     HttpStatus.CONFLICT);
         }
-        int changed;
+        Object afterState = null;
         if (roleDeletionProperties.deletionMode() == DeletionMode.SOFT) {
-            changed = jdbcTemplate.update(
+            int deactivated = jdbcTemplate.update(
                     """
                     UPDATE javara_user_roles
-                    SET active = FALSE, updated_at = CURRENT_TIMESTAMP
+                    SET active = FALSE,
+                        deleted_at = CURRENT_TIMESTAMP,
+                        deleted_by = ?,
+                        updated_at = CURRENT_TIMESTAMP
                     WHERE role_key = ?
                       AND active = TRUE
                       AND NOT EXISTS (
@@ -207,9 +210,26 @@ public class UserRoleService {
                           WHERE assignment.role_id = javara_user_roles.id
                       )
                     """,
+                      actorUserId,
                     roleKey);
+            if (deactivated == 0) {
+                throw new ApiException(
+                          "Assigned roles cannot be deleted; remove their user assignments first",
+                          HttpStatus.CONFLICT);
+            }
+            afterState = jdbcTemplate.queryForObject(
+                      """
+                      SELECT active, deleted_at, deleted_by
+                      FROM javara_user_roles
+                      WHERE role_key = ?
+                      """,
+                      (result, rowNumber) -> new RoleDeletionState(
+                              result.getBoolean("active"),
+                              result.getTimestamp("deleted_at").toInstant(),
+                              result.getObject("deleted_by", UUID.class)),
+                      roleKey);
         } else {
-            changed = jdbcTemplate.update(
+            int deleted = jdbcTemplate.update(
                     """
                     DELETE FROM javara_user_roles
                     WHERE role_key = ?
@@ -221,20 +241,14 @@ public class UserRoleService {
                       )
                     """,
                     roleKey);
-        }
-        if (changed == 0) {
-            throw new ApiException(
-                    "Assigned roles cannot be deleted; remove their user assignments first",
-                    HttpStatus.CONFLICT);
+            if (deleted == 0) {
+                throw new ApiException(
+                        "Assigned roles cannot be deleted; remove their user assignments first",
+                        HttpStatus.CONFLICT);
+            }
         }
         roleAuditService.recordPlatform(
-                EventType.ROLE_DELETED,
-                actorUserId,
-                roleKey,
-                role,
-                roleDeletionProperties.deletionMode() == DeletionMode.SOFT
-                        ? Map.of("active", false)
-                        : null);
+                EventType.ROLE_DELETED, actorUserId, roleKey, role, afterState);
     }
 
     @Transactional
@@ -891,6 +905,8 @@ public class UserRoleService {
 
     private record TenantAuthorizationState(
             UUID id, long policyRevision, long membershipRevision) {}
+
+    private record RoleDeletionState(boolean active, Instant deletedAt, UUID deletedBy) {}
 
     private record RolePermissionRow(String roleKey, String permissionKey) {}
 }

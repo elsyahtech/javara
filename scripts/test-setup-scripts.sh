@@ -57,6 +57,7 @@ printf '%s\n' 'original security settings' > "$SECURITY_FIXTURE/config/security.
 security_setup_input() {
     local deletion_mode=$1
     printf 'y\n'
+    # Idle timeout and absolute lifetime each ask for a value after their enabled toggle.
     for _ in {1..6}; do
         printf '\n'
     done

@@ -745,9 +745,11 @@ class SecurityAuthorizationIntegrationTests extends PostgresRedisTestSupport {
                 1,
                 jdbcTemplate.queryForObject(
                         "SELECT COUNT(*) FROM javara_user_roles "
-                                + "WHERE role_key = ? AND active = FALSE",
+                                + "WHERE role_key = ? AND active = FALSE "
+                                + "AND deleted_at IS NOT NULL AND deleted_by = ?",
                         Integer.class,
-                        roleKey));
+                        roleKey,
+                        admin.getId()));
 
         mockMvc.perform(get("/api/v1/roles")
                         .header("Authorization", "Bearer " + adminToken))
@@ -763,7 +765,10 @@ class SecurityAuthorizationIntegrationTests extends PostgresRedisTestSupport {
                 .andExpect(jsonPath("$.data[0].actorUserId").value(admin.getId().toString()))
                 .andExpect(jsonPath("$.data[0].roleKey").value(roleKey))
                 .andExpect(jsonPath("$.data[0].beforeState.key").value(roleKey))
-                .andExpect(jsonPath("$.data[0].afterState.active").value(false));
+                .andExpect(jsonPath("$.data[0].afterState.active").value(false))
+                .andExpect(jsonPath("$.data[0].afterState.deletedAt").isNotEmpty())
+                .andExpect(jsonPath("$.data[0].afterState.deletedBy")
+                        .value(admin.getId().toString()));
 
         mockMvc.perform(get("/api/v1/admin/role-audit?page=-1")
                         .header("Authorization", "Bearer " + adminToken))

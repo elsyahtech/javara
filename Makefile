@@ -41,6 +41,9 @@ test-setup-scripts:
 build:
 	bash scripts/maven.sh clean package
 
+run-jar:
+	SPRING_CONFIG_ADDITIONALLOCATION=optional:file:./config/ java -jar target/javara-0.0.1-SNAPSHOT.jar
+
 db-up:
 	bash scripts/docker-compose.sh up -d
 
