@@ -33,6 +33,11 @@ integration tests live under `src/test/java/com/elsyah/tech/javara/integration`.
 Integration coverage includes concurrent account creation, updates, deletes,
 and update/delete operations.
 
+GitHub Actions runs the setup-script regression tests and Maven `clean verify`
+on pull requests targeting `main` and pushes to `main`. The CI job uses
+Temurin Java 25 on Ubuntu; Docker is available for the PostgreSQL and Redis
+Testcontainers used by integration tests.
+
 ## Integration test services
 
 Integration tests use isolated PostgreSQL 16 and Redis 7 Testcontainers by
