@@ -93,6 +93,12 @@ This preserves a clear distinction between deactivation and physical removal
 while successful DELETE requests return HTTP `200` with the standard
 `ApiResponse` success envelope and `data: null`.
 
+### Verification notes
+
+The local SOFT-delete API, catalog, database metadata, and audit checks passed
+on the rebuilt JAR; see [`OPS-MAN-069`](../assessments/functional-operational-testing.md).
+Local HARD-mode behavior remains unverified.
+
 User responses include the current `roles` list. The legacy singular `role`
 field remains as a `USER`/`ADMIN` compatibility summary; use `roles` for current
 assignments. The list shows assigned role keys, not effective permissions, and
