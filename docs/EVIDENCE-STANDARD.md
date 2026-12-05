@@ -100,13 +100,14 @@ historical evidence without a source record.
 ```text
 Evidence ID and scenario:
 Date/time and time zone:
+Tester (person or automated runner):
 Expected result:
 Actual result:
 Run mode and steps:
 Source commit SHA; if the worktree is dirty, source/build-input fingerprint:
 JAR SHA-256 (when testing a built JAR):
 Environment/runtime:
-Database engine/version/profile:
+Database state (engine/version/profile and relevant pre/postcondition):
 Tenancy mode (SINGLE / SHARED / not applicable):
 Relevant effective configuration (non-secret values only):
 Sanitized request and response:
@@ -114,6 +115,8 @@ Postcondition/state check (when the scenario changes data):
 Limitations or fields not recorded:
 ```
 
+- Record the person or automated runner that performed the check. If the
+  tester is not retained, mark it `not recorded`; do not infer an identity.
 - A JAR checksum identifies the tested binary but does not by itself identify
   the source used to build it. Record both the source revision/fingerprint and
   JAR SHA-256 when testing a built JAR. For a dirty worktree, use a retained

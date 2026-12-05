@@ -214,9 +214,25 @@ named in that row. `not_recorded` means the records do not establish an
 outcome; it does not mean `not_run`. See the [Evidence Standard](../EVIDENCE-STANDARD.md)
 for the canonical values and definitions.
 
+The detailed evidence tables keep workflow, result, provenance, and observations
+together. Source/build identity and test context are indexed separately by
+Evidence ID to keep those tables readable. Historical narrative remains the
+source for detail; a field is `not recorded` when the retained evidence does
+not establish its value.
+
+| Field | Purpose |
+|---|---|
+| Commit SHA | Identifies the source revision; a base commit is not an exact source pin when the worktree was dirty. |
+| Build/JAR fingerprint | Identifies the tested binary by its recorded fingerprint, usually JAR SHA-256; use `not applicable` when no packaged binary was exercised. |
+| Environment | Identifies the test environment, runtime, and relevant dependencies. |
+| Database state | Records the relevant database engine/version/profile and scenario state or postcondition. |
+| Test date | Records when the test ran, including time zone when available. |
+| Tester | Identifies the person or automated runner that performed the test. |
+| Result | Records the actual execution outcome; detailed observations and limitations remain in the evidence narrative. |
+
 ## Automated evidence
 
-| Evidence ID | Workflow | Automated-test mapping | Observed execution result | Evidence provenance (not test completion) | Recorded result and build binding / limitations |
+| Evidence ID | Workflow | Automated-test mapping | Result | Evidence provenance (not test completion) | Recorded result and build binding / limitations |
 |---|---|---|---|---|---|
 | `OPS-AUTO-001` | Installer/setup script regression | `mapped` | `passed` | `incomplete` | On 2026-11-29, `./mvnw -q clean test` completed with 314 tests, 0 failures, 0 errors, and 0 skips; the setup-script regression suite also passed. The setup cases included wizard cancellation, passwords with special characters, idempotent imports, malformed configuration, failed writes preserving the prior file, preserving unrelated module settings, and TLS/mTLS toggles. Exact source SHA and raw test artifact were not retained. These tests validate script behavior, not a complete Docker installation or operational deployment. |
 | `OPS-AUTO-002` | Setup-generated authentication configuration | `partial` | `passed` | `incomplete` | On 2026-12-01, 25 selected tests and the setup-script test passed after a missing internal HMAC configuration was identified in the fresh setup/login path and corrected. Exact command, source SHA, and per-class test counts were not retained. Treat as a focused regression note, not a reproducible build record. |
@@ -258,7 +274,7 @@ worktree included uncommitted changes. Their `unpinned`/`incomplete`
 provenance labels are intentional and do not change the reported local
 completion and outcomes.
 
-| Evidence ID | Tutorial/workflow | Automated-test mapping | Manual test status (completion/result) | Evidence provenance (not test completion) | Observed outcome and limitations |
+| Evidence ID | Tutorial/workflow | Automated-test mapping | Result | Evidence provenance (not test completion) | Observed outcome and limitations |
 |---|---|---|---|---|---|
 | `OPS-MAN-001` | [First Run](../tutorial/first-run.md), [First API](../tutorial/first-api-workflow.md), fresh `SINGLE` setup | `partial` | `passed` | `incomplete` | A fresh PostgreSQL database was configured through `make setup`; connection checks for PostgreSQL and Redis succeeded. After setup was corrected and rerun, the API started and the reported smoke flow covered administrator and user login, profile/list authorization, email registration and verification, duplicate-registration response/notification, and logout followed by rejection of the revoked session. Observed locally on 2026-12-01. Exact source SHA and complete request/response artifacts were not retained. An earlier setup-generated configuration exposed a missing HMAC key during login; the issue was corrected and selected automated tests passed, but the original failure is not itself a successful test. No production SMTP or deployment was tested. |
 | `OPS-MAN-002` | [First shared tenant workflow](../tutorial/first-tenant-workflow.md) | `partial` | `passed` | `incomplete` | Local reports describe `SHARED` setup, `make tenant-setup`, invitation acceptance, tenant-key login, tenant member listing, and role/permission checks. A second tenant was also used to check tenant-scoped login and denial of cross-tenant administration. Observed locally around 2026-11-29. Some attempts used an already-existing tenant key or mismatched tenant membership and correctly failed; exact source SHA and raw artifacts were not retained. Do not treat this as exhaustive tenant-isolation testing. |
@@ -282,7 +298,7 @@ commit, so they remain `unpinned`; their reported local outcomes remain
 and post-fix successes lack a run-specific source pin; retain the failure and
 retest as separate observations.
 
-| Evidence ID | Workflow | Automated-test mapping | Manual test status (completion/result) | Evidence provenance (not test completion) | Observed outcome and limitations |
+| Evidence ID | Workflow | Automated-test mapping | Result | Evidence provenance (not test completion) | Observed outcome and limitations |
 |---|---|---|---|---|---|
 | `OPS-MAN-009` | Bootstrap ADMIN protected reads and self-service email-change lifecycle | `partial` | `passed` | `unpinned` | On 2026-12-03, using the local ADMIN session after bootstrap cleanup: `GET /api/v1/users` returned `HTTP 200` with one user and page-0 metadata; no account fields are retained. `GET /api/v1/admin/role-audit?page=1&size=1` returned `HTTP 200`, an empty page, and one total page. Pagination is zero-based, so page 1 was out of range; the documented successful empty-page behavior is expected, but fetching page 0 to inspect the event remains unverified. For `POST /api/v1/auth/email/change`, an invalid current password returned `401` (`Re-authentication failed`); the valid current password returned `202` and the local SMTP mailbox received the confirmation email. Before confirmation, login with the old address succeeded while the pending new address was rejected. Completing email verification returned `200`; afterward the old address was rejected and login with the new address succeeded. The access token from the prior session then received `401` at `GET /api/v1/auth/sessions`, while the newly authenticated session received `200` and was listed as current. This matches the implementation, which changes the address and revokes active sessions only after verification. Account addresses, user/session identifiers, confirmation URL/token, access/refresh tokens, and response bodies containing personal data are intentionally omitted. This covers one local ADMIN user-list read, an out-of-range audit page, and one email-change/verification/session-revocation path; it is not a full authorization, pagination, or email-reliability matrix. HEAD was `efffa492df10fe961a80462dfceb768c89e0deaa`; local installer and other source/test changes remained uncommitted, so this is not pinned to a clean commit. Environment details are as recorded in `OPS-MAN-006`. |
 | `OPS-MAN-010` | Authenticated password change and security notification | `partial` | `passed` | `unpinned` | On 2026-12-03, using the authenticated ADMIN session, `POST /api/v1/auth/password/change` with an incorrect current password returned `401` (`Re-authentication failed`); a correct current password with the same value as the new password returned `400` (`New password must be different`); a correct current password and distinct new password returned `200` (`Password changed successfully`). A password-changed security email was received at the account's email address. Afterward, `GET /api/v1/auth/sessions` with the pre-change session returned `401` (`Authentication is required`); login using the old password returned `401` (`Invalid email or password`); login using the new password succeeded, and `GET /api/v1/auth/sessions` with the newly authenticated session also succeeded (exact status and session fields were not retained). These observations confirm local revocation of the previous session and the password transition. The implementation updates the password, revokes all active sessions, and sends the notification. Passwords, account address, tokens, session identifiers, and raw response/email bodies are omitted. This is one local password-change path, not a password-policy or notification-reliability matrix. HEAD was `efffa492df10fe961a80462dfceb768c89e0deaa`; local installer and other source/test changes remained uncommitted, so this is not pinned to a clean commit. Environment details are as recorded in `OPS-MAN-006`. |
@@ -326,48 +342,28 @@ retest as separate observations.
 | `OPS-MAN-038` | Current-JAR fresh-account required passkey enrollment and sign-in | `partial` | `completed / passed` | `complete` | On 2026-12-04 at approximately 18:17 +07:00, a newly registered local USER account received an email verification response with HTTP `200`; password login returned HTTP `202` with a `WEBAUTHN` `ENROLL` challenge. The user reported completing **Enroll passkey during required sign-in** in the browser, which displayed `Required passkey enrollment succeeded. Login completed; tokens are not displayed or saved.` The ordinary **Enroll Passkey** action then reported success and that active sessions were revoked. A subsequent **Sign in with passkey** succeeded; the inspected verification response returned HTTP `200` (`Login successful`) and included access/refresh tokens. The user identified this as the existing running JAR and provided the relevant local MFA policy: enabled and required, `STANDARD`, `WEBAUTHN` default, with `EMAIL_OTP` and `WEBAUTHN` allowed. It is associated with source Git `HEAD` `ee1c8a5c54b4688fdb4b7906b7d927af7633da9e`, source/build-input snapshot SHA-256 `8ebf3670afdbf3072d69d43ae8362be8b3d926b301ccce173115b80f522ce6cc`, and runtime JAR SHA-256 `5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755` (Temurin OpenJDK `25.0.5+8`), based on the user's identification of the running artifact. Sanitized outcome and relevant effective policy are retained here; email/account/challenge identifiers, credential payloads, access/refresh token values, and raw response are intentionally omitted. Invalid/replayed assertions, challenge expiry, maximum-attempt behavior, and recovery remain unverified. |
 | `OPS-MAN-038` | Current-JAR fresh-account required passkey enrollment and sign-in | `partial` | `completed / passed` | `complete` | On 2026-12-04 at approximately 18:17 +07:00, a newly registered local USER account received an email verification response with HTTP `200`; password login returned HTTP `202` with a `WEBAUTHN` `ENROLL` challenge. The user reported completing **Enroll passkey during required sign-in** in the browser, which displayed `Required passkey enrollment succeeded. Login completed; tokens are not displayed or saved.` The ordinary **Enroll Passkey** action then reported success and that active sessions were revoked. A subsequent **Sign in with passkey** succeeded; the inspected verification response returned HTTP `200` (`Login successful`) and included access/refresh tokens. The user identified this as the existing running JAR and provided the relevant local MFA policy: enabled and required, `STANDARD`, `WEBAUTHN` default, with `EMAIL_OTP` and `WEBAUTHN` allowed. It is associated with source Git `HEAD` `ee1c8a5c54b4688fdb4b7906b7d927af7633da9e`, source/build-input snapshot SHA-256 `8ebf3670afdbf3072d69d43ae8362be8b3d926b301ccce173115b80f522ce6cc`, and runtime JAR SHA-256 `5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755` (Temurin OpenJDK `25.0.5+8`), based on the user's identification of the running artifact. Sanitized outcome and relevant effective policy are retained here; email/account/challenge identifiers, credential payloads, access/refresh token values, and raw response are intentionally omitted. Invalid/replayed assertions, challenge expiry, maximum-attempt behavior, and recovery remain unverified. |
 | `OPS-MAN-039` | Local replay of a successful WebAuthn login verification request | `partial` | `completed / passed` | `complete` | On 2026-12-04 at approximately 19:19 +07:00, the successful browser request `POST /api/v1/auth/mfa/login/passkey/verify` returned HTTP `200`; resending that same request once through DevTools **Edit and resend as fetch** returned HTTP `401 Unauthorized`, as expected for a challenge already consumed. The DevTools screenshot showed the original `200` request, a distinct replay request with `401`, and its successful preflight; sanitized status evidence is retained here, while the response body and assertion are omitted. The user confirmed the replay used the same `localhost:8080` JAR process as `OPS-MAN-038`, with no intervening restart/rebuild, and that effective MFA configuration was unchanged: enabled and required, `STANDARD`, `WEBAUTHN` default, and `EMAIL_OTP` plus `WEBAUTHN` allowed, with no relevant overrides. It is therefore bound to source Git `HEAD` `ee1c8a5c54b4688fdb4b7906b7d927af7633da9e`, source/build-input snapshot SHA-256 `8ebf3670afdbf3072d69d43ae8362be8b3d926b301ccce173115b80f522ce6cc`, and runtime JAR SHA-256 `5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755` (Temurin OpenJDK `25.0.5+8`). No tokens, account/challenge identifiers, or assertion payload are retained. This verifies replay rejection for the observed request; invalid assertions, expiry, and maximum-attempt behavior remain untested. |
-
 | `OPS-MAN-040` | Local propagation of a valid request ID | `partial` | `completed / passed` | `complete` | On 2026-12-04 at approximately 19:24 +07:00, `GET http://localhost:8080/.well-known/jwks.json` with `X-Request-ID: phase1-check-01` returned HTTP `200` and echoed `X-Request-ID: phase1-check-01`, as expected. The response body was discarded by curl; only sanitized headers were shared. The user confirmed this request used the same `localhost:8080` JAR process as `OPS-MAN-035`, without an intervening restart/rebuild, and that relevant effective request-ID configuration was unchanged. It is therefore bound to source Git `HEAD` `ee1c8a5c54b4688fdb4b7906b7d927af7633da9e`, source/build-input snapshot SHA-256 `8ebf3670afdbf3072d69d43ae8362be8b3d926b301ccce173115b80f522ce6cc`, and runtime JAR SHA-256 `5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755` (Temurin OpenJDK `25.0.5+8`), as recorded for the same running artifact. The request ID and raw headers are omitted. |
 | `OPS-MAN-041` | Local replacement of a malformed request ID | `partial` | `completed / passed` | `complete` | On 2026-12-04 at approximately 19:26 +07:00, `GET http://localhost:8080/.well-known/jwks.json` with a malformed `X-Request-ID` returned HTTP `200`; the response header contained a new server-generated UUID rather than the supplied value, as expected. The body was discarded and the returned ID is not retained. This request followed `OPS-MAN-040` against the same local server; the user had confirmed the same JAR process and unchanged request-ID configuration for that test, with no restart/rebuild reported between these consecutive requests. It is therefore associated with source Git `HEAD` `ee1c8a5c54b4688fdb4b7906b7d927af7633da9e`, source/build-input snapshot SHA-256 `8ebf3670afdbf3072d69d43ae8362be8b3d926b301ccce173115b80f522ce6cc`, and runtime JAR SHA-256 `5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755` (Temurin OpenJDK `25.0.5+8`). The supplied and generated request IDs and raw headers are omitted. |
 | `OPS-MAN-042` | Local generation of a request ID when the header is absent | `partial` | `completed / passed` | `complete` | On 2026-12-04 at approximately 19:27 +07:00, `GET http://localhost:8080/.well-known/jwks.json` without an `X-Request-ID` header returned HTTP `200` and included a server-generated UUID in the response `X-Request-ID` header, as expected. The body was discarded and the generated ID is not retained. The user confirmed this was the same JAR process with no changes; it is associated with source Git `HEAD` `ee1c8a5c54b4688fdb4b7906b7d927af7633da9e`, source/build-input snapshot SHA-256 `8ebf3670afdbf3072d69d43ae8362be8b3d926b301ccce173115b80f522ce6cc`, and runtime JAR SHA-256 `5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755` (Temurin OpenJDK `25.0.5+8`). The generated request ID and raw headers are omitted. |
 | `OPS-MAN-043` | Current-JAR rejection of an unconfigured CORS origin | `partial` | `completed / passed` | `complete` | On 2026-12-04 at approximately 19:29 +07:00, an `OPTIONS` preflight to `http://localhost:8080/api/v1/auth/sessions` with origin `http://localhost:3001`, requested method `GET`, and requested header `Authorization` returned HTTP `403`. The response did not include `Access-Control-Allow-Origin`; representative security headers remained present. The user confirmed this used the same JAR process with no restart and no configuration changes. It is therefore associated with source Git `HEAD` `ee1c8a5c54b4688fdb4b7906b7d927af7633da9e`, source/build-input snapshot SHA-256 `8ebf3670afdbf3072d69d43ae8362be8b3d926b301ccce173115b80f522ce6cc`, and runtime JAR SHA-256 `5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755` (Temurin OpenJDK `25.0.5+8`), with effective CORS configuration unchanged from `OPS-MAN-036`. No token or state-changing operation was involved; request ID and raw headers are omitted. |
-
 | `OPS-MAN-044` | Current-JAR registration rate-limit threshold and recovery | `partial` | `completed / passed` | `complete` | On 2026-12-04 from approximately 19:37 to 19:42 +07:00, six `POST /api/v1/auth/register` requests from the same local client IP used an empty email/password payload. The first five returned HTTP `400` from request validation; the sixth returned HTTP `429` with `Retry-After: 3352` seconds, as expected for `max-requests: 5` and a `1h` window. After the advertised window elapsed, a single additional empty-payload registration request at approximately 20:47 +07:00 returned HTTP `400` from validation rather than `429`, confirming recovery. The invalid payloads failed validation before registration, so no account or notification was created. The user confirmed the same JAR process, with no restart/rebuild or configuration changes; the selected effective settings were registration enabled, five requests per hour, and a separate notification limit of one per 15 minutes. This is associated with source Git `HEAD` `ee1c8a5c54b4688fdb4b7906b7d927af7633da9e`, source/build-input snapshot SHA-256 `8ebf3670afdbf3072d69d43ae8362be8b3d926b301ccce173115b80f522ce6cc`, and runtime JAR SHA-256 `5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755` (Temurin OpenJDK `25.0.5+8`), as recorded for the same running artifact. The response/request IDs and raw bodies are omitted. |
-
 | `OPS-MAN-045` | Current-JAR unauthenticated protected-route denial and response headers | `partial` | `completed / passed` | `complete` | On 2026-12-04 at approximately 19:45 +07:00, `GET http://localhost:8080/api/v1/auth/sessions` without credentials returned HTTP `401`. The response included `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, and no-store cache directives; the response body and request ID were not retained. The user confirmed the same JAR process with no restart, rebuild, or configuration changes. It is associated with source Git `HEAD` `ee1c8a5c54b4688fdb4b7906b7d927af7633da9e`, source/build-input snapshot SHA-256 `8ebf3670afdbf3072d69d43ae8362be8b3d926b301ccce173115b80f522ce6cc`, and runtime JAR SHA-256 `5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755` (Temurin OpenJDK `25.0.5+8`), as recorded for the same running artifact. This was an unauthenticated read-only request; no session or protected state was accessed. |
-
 | `OPS-MAN-046` | Current-JAR wrong bootstrap password with account-scoped state check | `partial` | `completed / passed` | `complete` | On 2026-12-04 at approximately 20:01 +07:00, one `POST /api/v1/auth/login` for the selected bootstrap ADMIN with a deliberately incorrect password returned HTTP `401`. Read-only PostgreSQL counts scoped to that account were unchanged before and after: 7 rows in `javara_user_sessions` and 8 rows in `javara_refresh_tokens`; no session or refresh-token rows were created. The user confirmed the same JAR process with no restart/rebuild or configuration changes. This is associated with source Git `HEAD` `ee1c8a5c54b4688fdb4b7906b7d927af7633da9e`, source/build-input snapshot SHA-256 `8ebf3670afdbf3072d69d43ae8362be8b3d926b301ccce173115b80f522ce6cc`, and runtime JAR SHA-256 `5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755` (Temurin OpenJDK `25.0.5+8`), as recorded for the same running artifact. The account identifier, password, request ID, and raw response are omitted. |
-
 | `OPS-MAN-047` | Current-JAR ADMIN access to the role-audit read endpoint | `partial` | `completed / passed` | `complete` | On 2026-12-04 at approximately 20:12 +07:00, the authenticated ADMIN requested `GET http://localhost:8080/api/v1/admin/role-audit?page=0&size=1` and received HTTP `200` (`Role audit events retrieved successfully`), with one item on the requested page. The endpoint is read-only. The response body contained account and audit identifiers; these, along with raw response data, are intentionally omitted. The user confirmed the same JAR process was still running, with no restart, rebuild, or configuration changes. This is associated with source Git `HEAD` `ee1c8a5c54b4688fdb4b7906b7d927af7633da9e`, source/build-input snapshot SHA-256 `8ebf3670afdbf3072d69d43ae8362be8b3d926b301ccce173115b80f522ce6cc`, and runtime JAR SHA-256 `5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755` (Temurin OpenJDK `25.0.5+8`), as recorded for the same running artifact. |
-
 | `OPS-MAN-048` | Current-JAR ADMIN access to the user-list read endpoint | `partial` | `completed / passed` | `complete` | On 2026-12-04 at approximately 20:15 +07:00, the authenticated ADMIN requested `GET http://localhost:8080/api/v1/users?page=0&size=1` and received HTTP `200` (`Users retrieved successfully`), with one item on the requested page. The endpoint is read-only. User identifiers, email addresses, other response fields, and raw response data are intentionally omitted. The user confirmed the same JAR process was still running, with no restart, rebuild, or configuration changes. This is associated with source Git `HEAD` `ee1c8a5c54b4688fdb4b7906b7d927af7633da9e`, source/build-input snapshot SHA-256 `8ebf3670afdbf3072d69d43ae8362be8b3d926b301ccce173115b80f522ce6cc`, and runtime JAR SHA-256 `5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755` (Temurin OpenJDK `25.0.5+8`), as recorded for the same running artifact. |
-
 | `OPS-MAN-049` | Current-JAR ADMIN access to the role catalog | `partial` | `completed / passed` | `complete` | On 2026-12-04 at approximately 20:16 +07:00, the authenticated ADMIN requested `GET http://localhost:8080/api/v1/roles` and received HTTP `200` (`Roles retrieved successfully`), with three roles returned. The endpoint is read-only; only the status and item count are retained, not the role/permission response body. The user confirmed the same JAR process was still running, with no restart, rebuild, or configuration changes. This is associated with source Git `HEAD` `ee1c8a5c54b4688fdb4b7906b7d927af7633da9e`, source/build-input snapshot SHA-256 `8ebf3670afdbf3072d69d43ae8362be8b3d926b301ccce173115b80f522ce6cc`, and runtime JAR SHA-256 `5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755` (Temurin OpenJDK `25.0.5+8`), as recorded for the same running artifact. |
-
 | `OPS-MAN-050` | Current-JAR USER denial on role-audit read endpoint | `partial` | `completed / passed` | `complete` | On 2026-12-04 at approximately 20:20 +07:00, the authenticated standard USER requested `GET http://localhost:8080/api/v1/admin/role-audit?page=0&size=1` and received HTTP `403` (`Access is denied`), as expected without `roles:assign` or `platform:roles:manage`. The endpoint is read-only. The user confirmed the same JAR process was still running, with no restart, rebuild, or configuration changes. This is associated with source Git `HEAD` `ee1c8a5c54b4688fdb4b7906b7d927af7633da9e`, source/build-input snapshot SHA-256 `8ebf3670afdbf3072d69d43ae8362be8b3d926b301ccce173115b80f522ce6cc`, and runtime JAR SHA-256 `5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755` (Temurin OpenJDK `25.0.5+8`), as recorded for the same running artifact. The account identifier, request ID, and raw response are omitted. |
-
 | `OPS-MAN-051` | Current-JAR USER denial on the full user-list read endpoint | `partial` | `completed / passed` | `complete` | On 2026-12-04 at approximately 20:21 +07:00, the authenticated standard USER requested `GET http://localhost:8080/api/v1/users?page=0&size=1` and received HTTP `403` (`Access is denied`), as expected without `users:read`. The endpoint is read-only. The user confirmed the same JAR process was still running, with no restart, rebuild, or configuration changes. This is associated with source Git `HEAD` `ee1c8a5c54b4688fdb4b7906b7d927af7633da9e`, source/build-input snapshot SHA-256 `8ebf3670afdbf3072d69d43ae8362be8b3d926b301ccce173115b80f522ce6cc`, and runtime JAR SHA-256 `5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755` (Temurin OpenJDK `25.0.5+8`), as recorded for the same running artifact. The account identifier, request ID, and raw response are omitted. |
-
 | `OPS-MAN-052` | Current-JAR USER denial on the role-catalog read endpoint | `partial` | `completed / passed` | `complete` | On 2026-12-04 at approximately 20:23 +07:00, the authenticated standard USER requested `GET http://localhost:8080/api/v1/roles` and received HTTP `403` (`Access is denied`), as expected without `platform:roles:manage`. The endpoint is read-only. The user confirmed the same JAR process was still running, with no restart, rebuild, or configuration changes. This is associated with source Git `HEAD` `ee1c8a5c54b4688fdb4b7906b7d927af7633da9e`, source/build-input snapshot SHA-256 `8ebf3670afdbf3072d69d43ae8362be8b3d926b301ccce173115b80f522ce6cc`, and runtime JAR SHA-256 `5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755` (Temurin OpenJDK `25.0.5+8`), as recorded for the same running artifact. The account identifier, request ID, and raw response are omitted. |
-
 | `OPS-MAN-053` | Current-JAR USER access to own session list | `partial` | `completed / passed` | `complete` | On 2026-12-04 at approximately 20:25 +07:00, the authenticated standard USER requested `GET http://localhost:8080/api/v1/auth/sessions` and received HTTP `200` (`Sessions retrieved successfully`); one session was returned and marked current. The endpoint is read-only. Session ID, timestamps, account identifiers, and raw response are omitted. The user confirmed the same JAR process was still running, with no restart, rebuild, or configuration changes. This is associated with source Git `HEAD` `ee1c8a5c54b4688fdb4b7906b7d927af7633da9e`, source/build-input snapshot SHA-256 `8ebf3670afdbf3072d69d43ae8362be8b3d926b301ccce173115b80f522ce6cc`, and runtime JAR SHA-256 `5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755` (Temurin OpenJDK `25.0.5+8`), as recorded for the same running artifact. |
-
 | `OPS-MAN-054` | Current-JAR USER access to own MFA settings | `partial` | `completed / passed` | `complete` | On 2026-12-04 at approximately 20:26 +07:00, the authenticated standard USER requested `GET http://localhost:8080/api/v1/auth/mfa` and received HTTP `200` (`MFA settings retrieved`), as expected for a self-scoped read. MFA method/preference details and the raw response are omitted. The user confirmed the same JAR process was still running, with no restart, rebuild, or configuration changes. This is associated with source Git `HEAD` `ee1c8a5c54b4688fdb4b7906b7d927af7633da9e`, source/build-input snapshot SHA-256 `8ebf3670afdbf3072d69d43ae8362be8b3d926b301ccce173115b80f522ce6cc`, and runtime JAR SHA-256 `5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755` (Temurin OpenJDK `25.0.5+8`), as recorded for the same running artifact. The account identifier and request ID are omitted. |
-
 | `OPS-MAN-055` | Current-JAR USER self-read on user details | `partial` | `completed / passed` | `complete` | On 2026-12-04 at approximately 20:28 +07:00, the authenticated standard USER requested `GET /api/v1/users/{own-user-id}` and received HTTP `200` (`User found`), as expected for self access. User ID, email, profile fields, and raw response are omitted. The user confirmed the same JAR process was still running, with no restart, rebuild, or configuration changes. This is associated with source Git `HEAD` `ee1c8a5c54b4688fdb4b7906b7d927af7633da9e`, source/build-input snapshot SHA-256 `8ebf3670afdbf3072d69d43ae8362be8b3d926b301ccce173115b80f522ce6cc`, and runtime JAR SHA-256 `5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755` (Temurin OpenJDK `25.0.5+8`), as recorded for the same running artifact. |
-
 | `OPS-MAN-056` | Current-JAR USER cross-user detail-read denial | `partial` | `completed / passed` | `complete` | On 2026-12-04 at approximately 20:30 +07:00, the authenticated standard USER requested `GET /api/v1/users/{other-user-id}` for a different local account and received HTTP `403` (`Access is denied`), as expected without `users:read`. The request was denied before user details were returned. The user confirmed the same JAR process was still running, with no restart, rebuild, or configuration changes. This is associated with source Git `HEAD` `ee1c8a5c54b4688fdb4b7906b7d927af7633da9e`, source/build-input snapshot SHA-256 `8ebf3670afdbf3072d69d43ae8362be8b3d926b301ccce173115b80f522ce6cc`, and runtime JAR SHA-256 `5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755` (Temurin OpenJDK `25.0.5+8`), as recorded for the same running artifact. User identifiers, account data, request ID, and raw response are omitted. |
-
 | `OPS-MAN-057` | Current-JAR USER access to own role list | `partial` | `completed / passed` | `complete` | On 2026-12-04 at approximately 20:35 +07:00, the authenticated standard USER requested `GET /api/v1/users/{own-user-id}/roles` and received HTTP `200` (`User roles retrieved successfully`), returning the account's own `USER` role. The endpoint is read-only. User ID and raw response are omitted. The user confirmed the same JAR process was still running, with no restart, rebuild, or configuration changes. This is associated with source Git `HEAD` `ee1c8a5c54b4688fdb4b7906b7d927af7633da9e`, source/build-input snapshot SHA-256 `8ebf3670afdbf3072d69d43ae8362be8b3d926b301ccce173115b80f522ce6cc`, and runtime JAR SHA-256 `5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755` (Temurin OpenJDK `25.0.5+8`), as recorded for the same running artifact. |
-
 | `OPS-MAN-058` | Current-JAR USER cross-user role denial after access-token refresh | `partial` | `completed / passed` | `complete` | On 2026-12-04 at approximately 20:37 +07:00, the authenticated standard USER requested `GET /api/v1/users/{other-user-id}/roles`. The first request after access-token expiry returned HTTP `401` (`Authentication is required`); after the user refreshed the access token, the same cross-user role request returned HTTP `403` (`Access is denied`), as expected without `users:read` for another user's role list. The endpoint is read-only; the refresh credential and new access token were not retained or shared. The user confirmed the same JAR process was still running, with no restart, rebuild, or configuration changes. This is associated with source Git `HEAD` `ee1c8a5c54b4688fdb4b7906b7d927af7633da9e`, source/build-input snapshot SHA-256 `8ebf3670afdbf3072d69d43ae8362be8b3d926b301ccce173115b80f522ce6cc`, and runtime JAR SHA-256 `5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755` (Temurin OpenJDK `25.0.5+8`), as recorded for the same running artifact. User identifiers, refresh/access tokens, request IDs, and raw responses are omitted. |
-
 | `OPS-MAN-059` | Current-JAR ADMIN permission to update a disposable user's active status | `partial` | `completed / passed` | `complete` | On 2026-12-04 at approximately 20:56 +07:00, the authenticated ADMIN sent `PUT /api/v1/users/{id}` with an active-status update for a disposable user and received HTTP `200` (`User updated successfully`). A subsequent user-detail read returned HTTP `200` and showed `isActive: false`, confirming the state change. The user confirmed the same JAR process was still running, with no restart, rebuild, or configuration changes. This is associated with source Git `HEAD` `ee1c8a5c54b4688fdb4b7906b7d927af7633da9e`, source/build-input snapshot SHA-256 `8ebf3670afdbf3072d69d43ae8362be8b3d926b301ccce173115b80f522ce6cc`, and runtime JAR SHA-256 `5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755` (Temurin OpenJDK `25.0.5+8`), as recorded for the same running artifact. User identifiers, email, request IDs, and raw responses are omitted; no account cleanup/reactivation result was reported. |
-
 | `OPS-MAN-060` | Current-JAR USER self-service email change, confirmation, and passkey re-sign-in | `partial` | `completed / passed` | `complete` | On 2026-12-04 at approximately 21:00–21:15 +07:00, the authenticated USER successfully read their own user record and submitted `POST /api/v1/auth/email/change`, receiving HTTP `202` for confirmation. Before confirmation, an ADMIN read still showed the old email; after the user followed the confirmation email, the confirmation endpoint returned HTTP `200` and the ADMIN read showed the new email. A subsequent request to the user's own record using the pre-change session returned HTTP `401`; signing in with the new email via passkey succeeded. The passkey test page reported that tokens were returned but did not display or save them. The user confirmed the same JAR process was still running, with no restart, rebuild, or configuration changes. This is associated with source Git `HEAD` `ee1c8a5c54b4688fdb4b7906b7d927af7633da9e`, source/build-input snapshot SHA-256 `8ebf3670afdbf3072d69d43ae8362be8b3d926b301ccce173115b80f522ce6cc`, and runtime JAR SHA-256 `5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755` (Temurin OpenJDK `25.0.5+8`), as recorded for the same running artifact. Email addresses, user identifiers, passwords, confirmation links/tokens, access/refresh tokens, and raw response bodies are omitted. |
-
 | `OPS-MAN-061` | Current-JAR USER denial of cross-user status update | `partial` | `completed / passed` | `complete` | On 2026-12-04 at approximately 21:24 +07:00, the authenticated standard USER attempted `PUT /api/v1/users/{other-user-id}` with an update that would have set the disposable target's `isActive` value to `true`. The request returned HTTP `403` (`Access is denied`). A subsequent read using the ADMIN session returned HTTP `200` and confirmed the target remained `isActive: false`, matching the value set by `OPS-MAN-059`; no unauthorized state change occurred. The user confirmed the same JAR process was still running, with no restart, rebuild, or configuration changes. This is associated with source Git `HEAD` `ee1c8a5c54b4688fdb4b7906b7d927af7633da9e`, source/build-input snapshot SHA-256 `8ebf3670afdbf3072d69d43ae8362be8b3d926b301ccce173115b80f522ce6cc`, and runtime JAR SHA-256 `5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755` (Temurin OpenJDK `25.0.5+8`), as recorded for the same running artifact. User identifiers, email, request IDs, and raw response bodies are omitted. |
-
 | `OPS-MAN-062` | Rebuilt-JAR ADMIN role assignment for an inactive user | `partial` | `completed / passed` | `incomplete` | On 2026-12-04 at approximately 22:07 +07:00, after `make test` and `make build`, the user started the rebuilt JAR with the existing `./config/` location and no configuration changes. ADMIN `PUT /api/v1/users/{id}/roles` with `{"roles":["USER"]}` returned HTTP `200` and `data: ["USER"]`. A follow-up ADMIN user-detail read returned HTTP `200`, with `roles: ["USER"]` and `isActive: false`, confirming the assignment is visible while the target remains inactive. The user confirmed the running process started from the newly built JAR. Local verification confirmed runtime JAR SHA-256 `d4bc4a7234db7e153ba55fb5febfa651780fd9f15d053f7b47b5db421e9913fa`; source Git `HEAD` was `ee1c8a5c54b4688fdb4b7906b7d927af7633da9e`, with uncommitted changes. Runtime: Temurin OpenJDK `25.0.5+8`. The source/build-input fingerprint, database engine/version/profile, tenancy mode, and effective non-secret configuration were not retained, so provenance is incomplete despite the reported pass. The USER denial was covered by `OPS-AUTO-014` on updated code but was not manually repeated on this rebuilt JAR. Account identifiers, email, and raw responses are omitted. |
 | `OPS-MAN-063` | Rebuilt-JAR USER role-assignment denial | `partial` | `completed / passed` | `incomplete` | On 2026-12-04 at approximately 22:11 +07:00, the authenticated standard USER attempted `PUT /api/v1/users/{id}/roles` against the disposable inactive account whose assignment was verified in `OPS-MAN-062`. The request returned HTTP `403` (`Access is denied`), as expected for a role-management operation restricted to ADMIN; no role data was returned. The user confirmed the same rebuilt JAR was still running, with no restart or rebuild since `OPS-MAN-062`. Runtime JAR SHA-256 `d4bc4a7234db7e153ba55fb5febfa651780fd9f15d053f7b47b5db421e9913fa`; source Git `HEAD` `ee1c8a5c54b4688fdb4b7906b7d927af7633da9e` with uncommitted changes; Temurin OpenJDK `25.0.5+8`. It shares the missing source/build-input fingerprint, database profile, tenancy mode, and effective configuration details recorded for `OPS-MAN-062`; provenance is therefore incomplete. User identifiers, account data, request IDs, and raw responses are omitted. |
 | `OPS-MAN-064` | Local USER denial and ADMIN soft-delete; initial role-read response format mismatch | `partial` | `completed / failed` | `incomplete` | On 2026-12-04 at approximately 23:41 +07:00, an ADMIN read a disposable target and confirmed it was inactive with its USER assignment. A standard USER's cross-user `DELETE /api/v1/users/{id}` returned HTTP `403`. ADMIN then deleted that same target; the response returned HTTP `200`, `roles: []`, and a non-null `deletedAt`. A subsequent ADMIN detail read returned HTTP `404`. The first ADMIN `GET /api/v1/users/{id}/roles` on this run also returned `404`, but used Spring's `detail/status/title` response instead of the documented `ApiResponse` envelope; this mismatch led to the `ApiExceptionHandler` correction. The same disposable target was used for both actors; no ADMIN reread between the denied USER request and the ADMIN delete was reported. The run used `make run`, not a packaged JAR. Source was based on Git `HEAD` `0f1c22e` with uncommitted changes; an exact source fingerprint, Java runtime, database engine/version/profile, tenancy mode, and effective configuration were not retained. Account identifiers, email, and raw responses are omitted. |
@@ -419,6 +415,248 @@ and OTP verification completed successfully. No email address, confirmation
 token, challenge ID, OTP, or raw response is retained. The change-email flow
 does not need to be repeated; this does not resolve the separate resend-copy
 test still blocked by `429`.
+
+## Evidence metadata index
+
+Use Evidence ID to join these metadata tables to the detailed evidence tables above. The `Result` field remains in each detailed table.
+
+### Source and binary identity
+
+| Evidence ID | Commit SHA | Build/JAR fingerprint |
+|---|---|---|
+| `OPS-AUTO-001` | not recorded | not applicable (automated tests; no packaged JAR exercised) |
+| `OPS-AUTO-002` | not recorded | not applicable (automated tests; no packaged JAR exercised) |
+| `OPS-AUTO-003` | not recorded | not applicable (automated tests; no packaged JAR exercised) |
+| `OPS-AUTO-004` | not recorded | not applicable (automated tests; no packaged JAR exercised) |
+| `OPS-AUTO-005` | not recorded | not applicable (automated tests; no packaged JAR exercised) |
+| `OPS-AUTO-006` | not recorded | not applicable (automated tests; no packaged JAR exercised) |
+| `OPS-AUTO-007` | not recorded | not applicable (automated tests; no packaged JAR exercised) |
+| `OPS-AUTO-008` | efffa492df10fe961a80462dfceb768c89e0deaa (base/reference only; see details) | not applicable (automated tests; no packaged JAR exercised) |
+| `OPS-AUTO-009` | a0fc3bc84bd2e0cfabc6a3787ca7992b1743bf6e | not applicable (automated tests; no packaged JAR exercised) |
+| `OPS-AUTO-010` | not recorded | not applicable (automated tests; no packaged JAR exercised) |
+| `OPS-AUTO-011` | 883684107db7e539ccc61a8851961e24def666dc (base/reference only; see details) | not applicable (automated tests; no packaged JAR exercised) |
+| `OPS-AUTO-012` | 0bd483604cdfa9dfd0289ef6b04125e5ec183021 (base/reference only; see details) | not applicable (automated tests; no packaged JAR exercised) |
+| `OPS-AUTO-013` | 5c9ed2575d3cd8f1dbbd6e09ddaf655582b7c367 | not applicable (automated tests; no packaged JAR exercised) |
+| `OPS-AUTO-014` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e (base/reference only; see details) | d4bc4a7234db7e153ba55fb5febfa651780fd9f15d053f7b47b5db421e9913fa (build output; test suite did not execute JAR) |
+| `OPS-AUTO-015` | 0f1c22edfa974ee63f3d13cb55b66c90c85192b9 (base/reference only; see details) | not applicable (automated tests; no packaged JAR exercised) |
+| `OPS-AUTO-016` | 0f1c22edfa974ee63f3d13cb55b66c90c85192b9 (base/reference only; see details) | not applicable (automated tests; no packaged JAR exercised) |
+| `OPS-MAN-001` | not recorded | not recorded |
+| `OPS-MAN-002` | not recorded | not recorded |
+| `OPS-MAN-003` | not recorded | not recorded |
+| `OPS-MAN-004` | not recorded | not recorded |
+| `OPS-MAN-005` | not recorded | not recorded |
+| `OPS-MAN-006` | efffa492df10fe961a80462dfceb768c89e0deaa (base/reference only; see details) | not recorded |
+| `OPS-MAN-007` | efffa492df10fe961a80462dfceb768c89e0deaa (base/reference only; see details) | not recorded |
+| `OPS-MAN-008` | efffa492df10fe961a80462dfceb768c89e0deaa (base/reference only; see details) | not recorded |
+| `OPS-MAN-009` | efffa492df10fe961a80462dfceb768c89e0deaa (base/reference only; see details) | not recorded |
+| `OPS-MAN-010` | efffa492df10fe961a80462dfceb768c89e0deaa (base/reference only; see details) | not recorded |
+| `OPS-MAN-011` | efffa492df10fe961a80462dfceb768c89e0deaa (base/reference only; see details) | not recorded |
+| `OPS-MAN-012` | efffa492df10fe961a80462dfceb768c89e0deaa (base/reference only; see details) | not recorded |
+| `OPS-MAN-013` | efffa492df10fe961a80462dfceb768c89e0deaa (base/reference only; see details) | not recorded |
+| `OPS-MAN-014` | not recorded | not recorded |
+| `OPS-MAN-015` | not recorded | not recorded |
+| `OPS-MAN-016` | 883684107db7e539ccc61a8851961e24def666dc | not recorded |
+| `OPS-MAN-017` | not recorded | not recorded |
+| `OPS-MAN-018` | not recorded | not recorded |
+| `OPS-MAN-019` | not recorded | not recorded |
+| `OPS-MAN-020` | not recorded | not recorded |
+| `OPS-MAN-021` | not recorded | not recorded |
+| `OPS-MAN-022` | not recorded | not recorded |
+| `OPS-MAN-023` | not recorded | not recorded |
+| `OPS-MAN-024` | 5c9ed2575d3cd8f1dbbd6e09ddaf655582b7c367 | not recorded |
+| `OPS-MAN-025` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e | 5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755 |
+| `OPS-MAN-025` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e | 5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755 |
+| `OPS-MAN-026` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e | 5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755 |
+| `OPS-MAN-026` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e | 5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755 |
+| `OPS-MAN-027` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e | 5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755 |
+| `OPS-MAN-027` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e | 5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755 |
+| `OPS-MAN-028` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e | 5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755 |
+| `OPS-MAN-028` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e | 5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755 |
+| `OPS-MAN-029` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e | 5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755 |
+| `OPS-MAN-029` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e | 5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755 |
+| `OPS-MAN-030` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e | 5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755 |
+| `OPS-MAN-030` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e | 5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755 |
+| `OPS-MAN-031` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e | 5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755 |
+| `OPS-MAN-031` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e | 5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755 |
+| `OPS-MAN-032` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e | 5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755 |
+| `OPS-MAN-032` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e | 5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755 |
+| `OPS-MAN-033` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e | 5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755 |
+| `OPS-MAN-033` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e | 5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755 |
+| `OPS-MAN-034` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e | 5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755 |
+| `OPS-MAN-034` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e | 5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755 |
+| `OPS-MAN-035` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e | 5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755 |
+| `OPS-MAN-036` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e | 5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755 |
+| `OPS-MAN-037` | not recorded | not recorded |
+| `OPS-MAN-038` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e | 5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755 |
+| `OPS-MAN-038` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e | 5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755 |
+| `OPS-MAN-039` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e | 5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755 |
+| `OPS-MAN-040` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e | 5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755 |
+| `OPS-MAN-041` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e | 5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755 |
+| `OPS-MAN-042` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e | 5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755 |
+| `OPS-MAN-043` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e | 5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755 |
+| `OPS-MAN-044` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e | 5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755 |
+| `OPS-MAN-045` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e | 5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755 |
+| `OPS-MAN-046` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e | 5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755 |
+| `OPS-MAN-047` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e | 5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755 |
+| `OPS-MAN-048` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e | 5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755 |
+| `OPS-MAN-049` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e | 5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755 |
+| `OPS-MAN-050` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e | 5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755 |
+| `OPS-MAN-051` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e | 5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755 |
+| `OPS-MAN-052` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e | 5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755 |
+| `OPS-MAN-053` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e | 5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755 |
+| `OPS-MAN-054` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e | 5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755 |
+| `OPS-MAN-055` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e | 5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755 |
+| `OPS-MAN-056` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e | 5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755 |
+| `OPS-MAN-057` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e | 5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755 |
+| `OPS-MAN-058` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e | 5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755 |
+| `OPS-MAN-059` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e | 5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755 |
+| `OPS-MAN-060` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e | 5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755 |
+| `OPS-MAN-061` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e | 5a914a213a46f2df71c0388ee505750fe2a0ff4f50fc9d5c6f8324b38cfd9755 |
+| `OPS-MAN-062` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e (base/reference only; see details) | d4bc4a7234db7e153ba55fb5febfa651780fd9f15d053f7b47b5db421e9913fa |
+| `OPS-MAN-063` | ee1c8a5c54b4688fdb4b7906b7d927af7633da9e (base/reference only; see details) | d4bc4a7234db7e153ba55fb5febfa651780fd9f15d053f7b47b5db421e9913fa |
+| `OPS-MAN-064` | not recorded | not applicable (make run; no packaged JAR) |
+| `OPS-MAN-065` | not recorded | not applicable (make run; no packaged JAR) |
+| `OPS-MAN-066` | 0f1c22edfa974ee63f3d13cb55b66c90c85192b9 (base/reference only; see details) | e642b752b3b2d8b351bd90f53e9ff92d124152fadd94b304b2f4f2c0ef426553 |
+| `OPS-MAN-067` | not recorded | e642b752b3b2d8b351bd90f53e9ff92d124152fadd94b304b2f4f2c0ef426553 |
+| `OPS-MAN-068` | 0f1c22edfa974ee63f3d13cb55b66c90c85192b9 | e642b752b3b2d8b351bd90f53e9ff92d124152fadd94b304b2f4f2c0ef426553 |
+| `OPS-MAN-069` | aa5bc3f999201318a1b41d3dec90e2d06444f4f1 | 6d53275554ce7fdc5bf66eb354d6b34bd170a193207336ddfd3654ee6733e64a |
+| `OPS-MAN-070` | aa5bc3f999201318a1b41d3dec90e2d06444f4f1 | 6d53275554ce7fdc5bf66eb354d6b34bd170a193207336ddfd3654ee6733e64a |
+| `OPS-MAN-070` | aa5bc3f999201318a1b41d3dec90e2d06444f4f1 | 6d53275554ce7fdc5bf66eb354d6b34bd170a193207336ddfd3654ee6733e64a |
+| `OPS-MAN-071` | not recorded | 6d53275554ce7fdc5bf66eb354d6b34bd170a193207336ddfd3654ee6733e64a (reported same JAR; provenance not recaptured) |
+| `OPS-MAN-072` | aa5bc3f999201318a1b41d3dec90e2d06444f4f1 (reported lineage; see OPS-MAN-069/070) | 6d53275554ce7fdc5bf66eb354d6b34bd170a193207336ddfd3654ee6733e64a (reported same JAR; not recaptured) |
+| `OPS-MAN-073` | aa5bc3f999201318a1b41d3dec90e2d06444f4f1 | 6d53275554ce7fdc5bf66eb354d6b34bd170a193207336ddfd3654ee6733e64a |
+| `OPS-MAN-073` | aa5bc3f999201318a1b41d3dec90e2d06444f4f1 | 6d53275554ce7fdc5bf66eb354d6b34bd170a193207336ddfd3654ee6733e64a |
+| `OPS-MAN-074` | not recorded | not recorded |
+| `OPS-MAN-075` | not recorded | not recorded |
+| `OPS-MAN-076` | aa5bc3f999201318a1b41d3dec90e2d06444f4f1 | 6d53275554ce7fdc5bf66eb354d6b34bd170a193207336ddfd3654ee6733e64a |
+| `OPS-MAN-076` | aa5bc3f999201318a1b41d3dec90e2d06444f4f1 | 6d53275554ce7fdc5bf66eb354d6b34bd170a193207336ddfd3654ee6733e64a |
+| `OPS-MAN-077` | not recorded | 6d53275554ce7fdc5bf66eb354d6b34bd170a193207336ddfd3654ee6733e64a |
+| `OPS-MAN-077` | not recorded | 6d53275554ce7fdc5bf66eb354d6b34bd170a193207336ddfd3654ee6733e64a |
+| `OPS-MAN-078` | not recorded | not recorded |
+| `OPS-MAN-079` | not recorded | 6d53275554ce7fdc5bf66eb354d6b34bd170a193207336ddfd3654ee6733e64a |
+| `OPS-MAN-080` | 9b2c45c98bbce4edfe86040a50f4d6615d6435d0 | 6d53275554ce7fdc5bf66eb354d6b34bd170a193207336ddfd3654ee6733e64a |
+| `OPS-MAN-081` | not recorded | 6d53275554ce7fdc5bf66eb354d6b34bd170a193207336ddfd3654ee6733e64a (OPS-MAN-080 baseline only; process continuity unconfirmed) |
+| `OPS-MAN-082` | not recorded | not recorded |
+| `OPS-MAN-083` | not recorded | not recorded |
+
+### Test context
+
+| Evidence ID | Environment | Database state | Test date | Tester |
+|---|---|---|---|---|
+| `OPS-AUTO-001` | not recorded | not recorded | 2026-11-29 | Automated runner; operator not recorded |
+| `OPS-AUTO-002` | not recorded | not recorded | 2026-12-01 | Automated runner; operator not recorded |
+| `OPS-AUTO-003` | not recorded | not recorded | 2026-11-30 | Automated runner; operator not recorded |
+| `OPS-AUTO-004` | Local (see detailed result) | Redis failure was injected through a test store; no physical outage | not recorded | Automated runner; operator not recorded |
+| `OPS-AUTO-005` | Mocked test environment (see detailed result) | not recorded | not recorded | Automated runner; operator not recorded |
+| `OPS-AUTO-006` | not recorded | PostgreSQL test-service connection limit reached; 9 errors, 0 assertion failures | not recorded | Automated runner; operator not recorded |
+| `OPS-AUTO-007` | not recorded | not recorded | not recorded | Automated runner; operator not recorded |
+| `OPS-AUTO-008` | Testcontainers (see detailed result) | PostgreSQL 16.15, Redis 7 | 2026-12-02 | Automated runner; operator not recorded |
+| `OPS-AUTO-009` | Testcontainers (see detailed result) | not recorded | 2026-12-03 | Automated runner; operator not recorded |
+| `OPS-AUTO-010` | not recorded | PostgreSQL/Redis test services; email delivery used a recording test implementation | 2026-12-03 | Automated runner; operator not recorded |
+| `OPS-AUTO-011` | Local (see detailed result) | not recorded | 2026-12-03 | Automated runner; operator not recorded |
+| `OPS-AUTO-012` | not recorded | PostgreSQL unique-preference constraint exercised | not recorded | Automated runner; operator not recorded |
+| `OPS-AUTO-013` | Testcontainers (see detailed result) | No session or refresh-token row persisted after denied login | 2026-12-04 | Automated runner; operator not recorded |
+| `OPS-AUTO-014` | not recorded | not recorded | 2026-12-04 | Automated runner; operator not recorded |
+| `OPS-AUTO-015` | not recorded | not recorded | not recorded | Automated runner; operator not recorded |
+| `OPS-AUTO-016` | not recorded | not recorded | not recorded | Automated runner; operator not recorded |
+| `OPS-MAN-001` | Local (see detailed result) | Fresh PostgreSQL database; PostgreSQL and Redis service checks succeeded | 2026-12-01 | not recorded |
+| `OPS-MAN-002` | Local (see detailed result) | SHARED two-tenant setup; selected cross-tenant isolation checks | 2026-11-29 | not recorded |
+| `OPS-MAN-003` | Local (see detailed result) | not recorded | 2026-12-01 | not recorded |
+| `OPS-MAN-004` | Local (see detailed result) | not recorded | 2026-12-01 | not recorded |
+| `OPS-MAN-005` | Local (see detailed result) | PostgreSQL 16 | not recorded | not recorded |
+| `OPS-MAN-006` | Local (see detailed result) | PostgreSQL 16.16, Redis 7 | 2026-12-02 | not recorded |
+| `OPS-MAN-007` | Local (see detailed result) | PostgreSQL schema at Flyway v16; persistence across service restart | 2026-12-02, 2026-12-03 | not recorded |
+| `OPS-MAN-008` | Local (see detailed result) | not recorded | 2026-12-03 | not recorded |
+| `OPS-MAN-009` | Local (see detailed result) | not recorded | 2026-12-03 | not recorded |
+| `OPS-MAN-010` | Local (see detailed result) | not recorded | 2026-12-03 | not recorded |
+| `OPS-MAN-011` | Local (see detailed result) | not recorded | 2026-12-03 | not recorded |
+| `OPS-MAN-012` | Local (see detailed result) | not recorded | 2026-12-03 | not recorded |
+| `OPS-MAN-013` | Local (see detailed result) | not recorded | 2026-12-03 | not recorded |
+| `OPS-MAN-014` | Local (see detailed result) | not recorded | 2026-12-03 | not recorded |
+| `OPS-MAN-015` | Local (see detailed result) | not recorded | 2026-12-03 | not recorded |
+| `OPS-MAN-016` | Local (see detailed result) | not recorded | 2026-12-03 | not recorded |
+| `OPS-MAN-017` | Local (see detailed result) | not recorded | 2026-12-04 | not recorded |
+| `OPS-MAN-018` | Local (see detailed result) | not recorded | 2026-12-04 | not recorded |
+| `OPS-MAN-019` | Local (see detailed result) | not recorded | 2026-12-04 | not recorded |
+| `OPS-MAN-020` | Local (see detailed result) | PostgreSQL MFA preference state; post-fix disable and login succeeded | 2026-12-04 | not recorded |
+| `OPS-MAN-021` | Local (see detailed result) | not recorded | 2026-12-04 | not recorded |
+| `OPS-MAN-022` | Local (see detailed result) | PostgreSQL MFA preference state; post-fix transition and login succeeded | not recorded | not recorded |
+| `OPS-MAN-023` | Local (see detailed result) | not recorded | 2026-12-04 | not recorded |
+| `OPS-MAN-024` | Local (see detailed result) | not recorded | 2026-12-04 | not recorded |
+| `OPS-MAN-025` | Local (see detailed result) | not recorded | 2026-12-04 | not recorded |
+| `OPS-MAN-025` | Local (see detailed result) | not recorded | 2026-12-04 | not recorded |
+| `OPS-MAN-026` | Local (see detailed result) | not recorded | 2026-12-04 16:34 +07:00 | not recorded |
+| `OPS-MAN-026` | Local (see detailed result) | not recorded | 2026-12-04 16:34 +07:00 | not recorded |
+| `OPS-MAN-027` | Local (see detailed result) | not recorded | 2026-12-04 16:37 +07:00 | not recorded |
+| `OPS-MAN-027` | Local (see detailed result) | not recorded | 2026-12-04 16:37 +07:00 | not recorded |
+| `OPS-MAN-028` | Local (see detailed result) | not recorded | 2026-12-04 16:39 +07:00 | not recorded |
+| `OPS-MAN-028` | Local (see detailed result) | not recorded | 2026-12-04 16:39 +07:00 | not recorded |
+| `OPS-MAN-029` | Local (see detailed result) | not recorded | 2026-12-04 16:44 +07:00 | not recorded |
+| `OPS-MAN-029` | Local (see detailed result) | not recorded | 2026-12-04 16:44 +07:00 | not recorded |
+| `OPS-MAN-030` | Local (see detailed result) | not recorded | 2026-12-04 16:46 +07:00 | not recorded |
+| `OPS-MAN-030` | Local (see detailed result) | not recorded | 2026-12-04 16:46 +07:00 | not recorded |
+| `OPS-MAN-031` | Local (see detailed result) | not recorded | 2026-12-04 16:53 +07:00 | not recorded |
+| `OPS-MAN-031` | Local (see detailed result) | not recorded | 2026-12-04 16:53 +07:00 | not recorded |
+| `OPS-MAN-032` | Local (see detailed result) | not recorded | 2026-12-04 16:57 +07:00 | not recorded |
+| `OPS-MAN-032` | Local (see detailed result) | not recorded | 2026-12-04 16:57 +07:00 | not recorded |
+| `OPS-MAN-033` | Local (see detailed result) | not recorded | 2026-12-04 16:58 +07:00 | not recorded |
+| `OPS-MAN-033` | Local (see detailed result) | not recorded | 2026-12-04 16:58 +07:00 | not recorded |
+| `OPS-MAN-034` | Local (see detailed result) | not recorded | 2026-12-04 17:07 to 17:17 +07:00 | not recorded |
+| `OPS-MAN-034` | Local (see detailed result) | not recorded | 2026-12-04 17:07 to 17:17 +07:00 | not recorded |
+| `OPS-MAN-035` | Local (see detailed result) | not recorded | 2026-12-04 17:30 +07:00 | not recorded |
+| `OPS-MAN-036` | Local (see detailed result) | not recorded | 2026-12-04 17:36 +07:00 | not recorded |
+| `OPS-MAN-037` | Local (see detailed result) | not recorded | 2026-12-04 17:48 +07:00 | not recorded |
+| `OPS-MAN-038` | Local (see detailed result) | not recorded | 2026-12-04 18:17 +07:00 | not recorded |
+| `OPS-MAN-038` | Local (see detailed result) | not recorded | 2026-12-04 18:17 +07:00 | not recorded |
+| `OPS-MAN-039` | Local (see detailed result) | not recorded | 2026-12-04 19:19 +07:00 | not recorded |
+| `OPS-MAN-040` | Local (see detailed result) | not recorded | 2026-12-04 19:24 +07:00 | not recorded |
+| `OPS-MAN-041` | Local (see detailed result) | not recorded | 2026-12-04 19:26 +07:00 | not recorded |
+| `OPS-MAN-042` | Local (see detailed result) | not recorded | 2026-12-04 19:27 +07:00 | not recorded |
+| `OPS-MAN-043` | Local (see detailed result) | not recorded | 2026-12-04 19:29 +07:00 | not recorded |
+| `OPS-MAN-044` | Local (see detailed result) | not recorded | 2026-12-04 19:37 to 19:42 +07:00 | not recorded |
+| `OPS-MAN-045` | Local (see detailed result) | not recorded | 2026-12-04 19:45 +07:00 | not recorded |
+| `OPS-MAN-046` | Local (see detailed result) | Session and refresh-token counts unchanged after wrong-password denial | 2026-12-04 20:01 +07:00 | not recorded |
+| `OPS-MAN-047` | Local (see detailed result) | not recorded | 2026-12-04 20:12 +07:00 | not recorded |
+| `OPS-MAN-048` | Local (see detailed result) | not recorded | 2026-12-04 20:15 +07:00 | not recorded |
+| `OPS-MAN-049` | Local (see detailed result) | not recorded | 2026-12-04 20:16 +07:00 | not recorded |
+| `OPS-MAN-050` | Local (see detailed result) | not recorded | 2026-12-04 20:20 +07:00 | not recorded |
+| `OPS-MAN-051` | Local (see detailed result) | not recorded | 2026-12-04 20:21 +07:00 | not recorded |
+| `OPS-MAN-052` | Local (see detailed result) | not recorded | 2026-12-04 20:23 +07:00 | not recorded |
+| `OPS-MAN-053` | Local (see detailed result) | not recorded | 2026-12-04 20:25 +07:00 | not recorded |
+| `OPS-MAN-054` | Local (see detailed result) | not recorded | 2026-12-04 20:26 +07:00 | not recorded |
+| `OPS-MAN-055` | Local (see detailed result) | not recorded | 2026-12-04 20:28 +07:00 | not recorded |
+| `OPS-MAN-056` | Local (see detailed result) | not recorded | 2026-12-04 20:30 +07:00 | not recorded |
+| `OPS-MAN-057` | Local (see detailed result) | not recorded | 2026-12-04 20:35 +07:00 | not recorded |
+| `OPS-MAN-058` | Local (see detailed result) | not recorded | 2026-12-04 20:37 +07:00 | not recorded |
+| `OPS-MAN-059` | Local (see detailed result) | not recorded | 2026-12-04 20:56 +07:00 | not recorded |
+| `OPS-MAN-060` | Local (see detailed result) | not recorded | 2026-12-04 21:00–21:15 +07:00 | not recorded |
+| `OPS-MAN-061` | Local (see detailed result) | not recorded | 2026-12-04 21:24 +07:00 | not recorded |
+| `OPS-MAN-062` | Local (see detailed result) | not recorded | 2026-12-04 22:07 +07:00 | not recorded |
+| `OPS-MAN-063` | Local (see detailed result) | not recorded | 2026-12-04 22:11 +07:00 | not recorded |
+| `OPS-MAN-064` | Local (see detailed result) | not recorded | 2026-12-04 23:41 +07:00 | not recorded |
+| `OPS-MAN-065` | Local (see detailed result) | not recorded | 2026-12-04 23:46–23:48 +07:00 | not recorded |
+| `OPS-MAN-066` | Local (see detailed result) | PostgreSQL 16.16 | 2026-12-04 23:55 +07:00, 2026-12-05 00:05 +07:00 | not recorded |
+| `OPS-MAN-067` | Local (see detailed result) | not recorded | not recorded | not recorded |
+| `OPS-MAN-068` | Local (see detailed result) | not recorded | 2026-12-05 | not recorded |
+| `OPS-MAN-069` | Local (see detailed result) | PostgreSQL 16.16, local/SINGLE; soft-deleted role inactive with one permission row and zero assignments | 2026-12-05 19:23 +07:00 | not recorded |
+| `OPS-MAN-070` | Local (see detailed result) | HARD delete left zero role, permission-detail, and assignment rows; DB version/profile not rechecked | 2026-12-05 | not recorded |
+| `OPS-MAN-070` | Local (see detailed result) | HARD delete left zero role, permission-detail, and assignment rows; DB version/profile not rechecked | 2026-12-05 | not recorded |
+| `OPS-MAN-071` | Local (see detailed result) | not recorded | 2026-12-05 20:35 +07:00 | not recorded |
+| `OPS-MAN-072` | Local (see detailed result) | Role remained active with one permission row and zero assignments after USER denial; ADMIN cleanup removed it | not recorded | not recorded |
+| `OPS-MAN-073` | Local (see detailed result) | not recorded | 2026-12-05 21:32–21:52 +07:00 | not recorded |
+| `OPS-MAN-073` | Local (see detailed result) | not recorded | 2026-12-05 21:32–21:52 +07:00 | not recorded |
+| `OPS-MAN-074` | Local (see detailed result) | not recorded | 2026-12-05 22:10 +07:00 | not recorded |
+| `OPS-MAN-075` | Local (see detailed result) | not recorded | 2026-12-05 22:13 +07:00 | not recorded |
+| `OPS-MAN-076` | Local (see detailed result) | PostgreSQL 16.16 | 2026-12-05 22:25 +07:00 | not recorded |
+| `OPS-MAN-076` | Local (see detailed result) | PostgreSQL 16.16 | 2026-12-05 22:25 +07:00 | not recorded |
+| `OPS-MAN-077` | Local (see detailed result) | PostgreSQL 16.16 | 2026-12-05 22:45 +07:00 | not recorded |
+| `OPS-MAN-077` | Local (see detailed result) | PostgreSQL 16.16 | 2026-12-05 22:45 +07:00 | not recorded |
+| `OPS-MAN-078` | Local (see detailed result) | PostgreSQL 16.16 | 2026-12-05 22:48–22:57 +07:00 | not recorded |
+| `OPS-MAN-079` | Local (see detailed result) | not recorded | 2026-12-05 | not recorded |
+| `OPS-MAN-080` | Local (see detailed result) | PostgreSQL 16.16, Redis 7.4.12 | 2026-12-06 | not recorded |
+| `OPS-MAN-081` | Local (see detailed result) | Read-only queries checked registered-client rows/scopes and revocation state; see detailed result | 2026-12-06 01:56 to 02:28 +07:00 | not recorded |
+| `OPS-MAN-082` | Local (see detailed result) | not recorded | 2026-12-06 | not recorded |
+| `OPS-MAN-083` | Local (see detailed result) | not recorded | 2026-12-06 03:15 +07:00 | not recorded |
 
 ## Tutorial-to-evidence map
 
