@@ -96,8 +96,8 @@ while successful DELETE requests return HTTP `200` with the standard
 ### Verification notes
 
 Local SOFT- and HARD-delete API, catalog, database, and audit checks passed on
-the rebuilt JAR; see [`OPS-MAN-069`](../assessments/functional-operational-testing.md)
-and [`OPS-MAN-070`](../assessments/functional-operational-testing.md).
+the rebuilt JAR; see [`OPS-MAN-069`](../assessments/functional-operational-manual-evidence.md#ops-man-069)
+and [`OPS-MAN-070`](../assessments/functional-operational-manual-evidence.md#ops-man-070).
 
 User responses include the current `roles` list. The legacy singular `role`
 field remains as a `USER`/`ADMIN` compatibility summary; use `roles` for current

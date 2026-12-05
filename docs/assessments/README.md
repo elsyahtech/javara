@@ -15,12 +15,16 @@ in the [security assessment](../security/assessment/README.md) and
 - [Feature catalog](../FEATURE-CATALOG.md): code-derived navigation across
   implemented features, implementation entry points, guides, tutorials, tests,
   and evidence.
-- [Functional and operational test evidence](functional-operational-testing.md):
-  records automated/local operational test results, limitations, and
-  workflows for which no result is recorded for the specific operational
-  scenario or environment. This is not a claim that unit or integration tests
-  do not exist; see the [Feature Catalog](../FEATURE-CATALOG.md) for mapped
-  test locations and run references.
+- [Functional and operational scenario matrix](functional-operational-testing.md):
+  indexes unit, integration, manual, and deployment/environment scenarios and
+  links to the detailed evidence records.
+- [Automated evidence ledger](functional-operational-automated-evidence.md):
+  records automated test outcomes, limitations, and source/build provenance.
+- [Manual evidence ledger](functional-operational-manual-evidence.md):
+  records local workflows and operational observations, including their
+  limitations and environment provenance. Missing evidence for a specific
+  scenario does not mean unit or integration tests do not exist; see the
+  [Feature Catalog](../FEATURE-CATALOG.md) for mapped test locations.
 
 ## How to read evidence status
 
@@ -53,7 +57,8 @@ Present evidence under the test form it actually represents:
 | Local test | A workflow or endpoint exercised against the locally running application | `completed / passed` means the reported local check finished and its expected result was observed. |
 | Real-infrastructure test | A test against the actual or agreed staging/production-like infrastructure and its real dependencies | Record its own result and environment. If no result is recorded, that says nothing about whether a separate local test passed. |
 
-For example, `OPS-MAN-023` records the local logout check as
+For example, [`OPS-MAN-023`](functional-operational-manual-evidence.md#ops-man-023)
+records the local logout check as
 `completed / passed`: logout returned `200`, then the same session was denied
 by the session-list endpoint with `401`. Its `partial` automated-test mapping
 does not downgrade that local result. Real-infrastructure evidence is a

@@ -31,8 +31,10 @@ For JAVARA developers and integrators:
 
 For security, quality, and operational assurance:
 
-- Review [functional and operational test evidence](assessments/functional-operational-testing.md)
-  for installation, setup, and workflow observations.
+- Review the [functional and operational scenario matrix](assessments/functional-operational-testing.md)
+  and its [automated](assessments/functional-operational-automated-evidence.md)
+  and [manual](assessments/functional-operational-manual-evidence.md) evidence
+  ledgers for installation, setup, and workflow observations.
 - Use the [evidence standard](EVIDENCE-STANDARD.md) to interpret what
   implemented, tested, locally observed, and verified mean.
 - Review the separate [security assessment records](security/assessment/README.md)

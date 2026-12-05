@@ -73,5 +73,7 @@ data you need.
 
 The test commands above describe automated project coverage. For the recorded
 status of installation, setup, tutorial workflows, and operational procedures,
-see the
-[functional and operational test evidence](../assessments/functional-operational-testing.md).
+see the [functional and operational scenario matrix](../assessments/functional-operational-testing.md)
+and its [automated](../assessments/functional-operational-automated-evidence.md)
+and [manual](../assessments/functional-operational-manual-evidence.md) evidence
+ledgers.

@@ -67,7 +67,7 @@ shape for new or updated evidence, including only fields that apply:
 ### Verification notes
 - Evidence ID: <stable evidence ID>
 - Feature ID: <stable catalog ID>
-- Verification: <unit / integration / manual / local E2E> — <result>; <date>
+- Verification: <unit / integration / manual / deployment/environment> — <result>; <date>
 - Build/environment: <commit SHA or not recorded; profile and environment class>
 - Scope: confirmed <behavior>; not verified <relevant boundary>
 - Reference: <class, method, command, or canonical evidence record>
@@ -90,6 +90,8 @@ historical evidence without a source record.
   assessment.
 - For new evidence, capture its ID, feature ID, verification type, result,
   date, scope, and environment class (`local`, `staging`, or `production`).
+  Deployment/environment verification should identify the deployment topology
+  and distinguish representative deployment results from local/container tests.
   Add the exact command or manual workflow, test count, commit SHA, profile,
   and relevant dependency details when available; mark unknown values
   `not recorded`.
@@ -102,6 +104,8 @@ Evidence ID and scenario:
 Date/time and time zone:
 Tester (person or automated runner):
 Expected result:
+Execution status (completed / not_run / not_recorded):
+Execution result (passed / failed / partial / not_recorded):
 Actual result:
 Run mode and steps:
 Source commit SHA; if the worktree is dirty, source/build-input fingerprint:
@@ -142,21 +146,25 @@ Limitations or fields not recorded:
 
 ## Evidence status dimensions
 
-Never collapse test coverage, execution outcome, and evidence quality into a
-single status. Record each dimension independently and scope it to a named
-feature, scenario, and evidence reference:
+Never collapse test coverage, execution status, execution result, and evidence
+quality into a single status. Record each dimension independently and scope it
+to a named feature, scenario, and evidence reference:
 
 | Dimension | Allowed values | Meaning |
 |---|---|---|
 | `test_coverage` | `mapped`, `partial`, `not_mapped` | Whether relevant automated test sources are linked for the stated scope. `mapped` means locations are identified, not that coverage is complete. |
-| `execution_result` | `passed`, `failed`, `not_run`, `not_recorded` | Outcome of the named check. Use `not_run` only when records explicitly confirm it was not run; use `not_recorded` when the outcome is unknown or not retained. |
+| `execution_status` | `completed`, `not_run`, `not_recorded` | Whether the check was executed. Use `not_run` only when records explicitly confirm it was not executed; use `not_recorded` when execution status is unknown or not retained. |
+| `execution_result` | `passed`, `failed`, `partial`, `not_recorded` | Outcome of an executed check. Use `partial` when only part of the stated workflow or its expected cases completed; use `not_recorded` when the outcome is unknown or not retained. |
 | `evidence_quality` | `reproducible`, `incomplete`, `unpinned`, `no_evidence` | Provenance and repeatability of the result. `no_evidence` means no result was found for the stated scope; it says nothing about test-source coverage. |
 
 Use the most specific scope supported by the record. A passing run for selected
 cases does not make the entire feature `passed`; state the cases and evidence
-reference. A manual observation may have `execution_result: passed` while
-`test_coverage: not_mapped` if no automated test source is linked to that
-workflow.
+reference. For a check known not to have run, record
+`execution_status: not_run` and `execution_result: not_recorded`. If records
+do not establish whether it ran, use `not_recorded` for execution status
+instead. A manual observation may have `execution_status: completed` and
+`execution_result: passed` while `test_coverage: not_mapped` if no automated
+test source is linked to that workflow.
 
 Evidence-quality values are mutually exclusive summaries:
 
@@ -174,6 +182,7 @@ Example:
 
 ```yaml
 test_coverage: mapped
+execution_status: completed
 execution_result: passed
 evidence_quality: unpinned
 source_sha: not_recorded

@@ -17,7 +17,7 @@ documentation, tests, and evidence.
 |---|---|---|
 | JAVARA user/developer | Install, configure, call APIs, and troubleshoot | [Getting started](guide/getting-started.md), [Tutorials](tutorial/README.md), [Guides](guide/README.md) |
 | Engineer/integrator | Understand implementation areas, configuration contracts, tests, and integration points | [Feature Catalog](FEATURE-CATALOG.md), [Development and testing](guide/development-and-testing.md), feature-specific guides |
-| Auditor/assurance | Trace test evidence, security requirements, known limitations, and residual risk | [Functional/operational evidence](assessments/functional-operational-testing.md), [Evidence standard](EVIDENCE-STANDARD.md), [Security assessment](security/assessment/README.md) |
+| Auditor/assurance | Trace test evidence, security requirements, known limitations, and residual risk | [Functional/operational scenario matrix](assessments/functional-operational-testing.md), [automated evidence](assessments/functional-operational-automated-evidence.md), [manual evidence](assessments/functional-operational-manual-evidence.md), [Evidence standard](EVIDENCE-STANDARD.md), [Security assessment](security/assessment/README.md) |
 
 ## Canonical ownership
 
