@@ -439,7 +439,7 @@ For browser cookies and CSRF, see the
 | `GET /api/v1/roles/permissions` | `platform:roles:manage` authority | Lists assignable permission keys |
 | `POST /api/v1/roles` | `platform:roles:manage` authority | Creates a custom role |
 | `PUT /api/v1/roles/{key}` | `platform:roles:manage` authority | Updates a custom role |
-| `DELETE /api/v1/roles/{key}` | `platform:roles:manage` authority | Deletes an unassigned custom role |
+| `DELETE /api/v1/roles/{key}` | `platform:roles:manage` authority | Deletes an unassigned custom role; returns HTTP `200` with the standard success envelope and `data: null` |
 
 `PUT /api/v1/users/{id}` updates the active status. Send only the `isActive`
 field:

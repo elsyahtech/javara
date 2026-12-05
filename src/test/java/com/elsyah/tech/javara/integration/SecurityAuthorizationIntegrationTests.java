@@ -740,7 +740,11 @@ class SecurityAuthorizationIntegrationTests extends PostgresRedisTestSupport {
                 .andExpect(status().isOk());
         mockMvc.perform(delete("/api/v1/roles/{roleKey}", roleKey)
                         .header("Authorization", "Bearer " + adminToken))
-                .andExpect(status().isNoContent());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.httpCode").value(200))
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.message").value("Role deleted successfully"))
+                .andExpect(jsonPath("$.data").value(org.hamcrest.Matchers.nullValue()));
         assertEquals(
                 1,
                 jdbcTemplate.queryForObject(

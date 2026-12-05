@@ -90,7 +90,8 @@ The deletion audit event records `active: false`, `deletedAt`, and `deletedBy`
 as its after-state in `SOFT` mode and a null after-state in `HARD` mode. The
 `deleted_by` foreign key is cleared if its user record is physically removed.
 This preserves a clear distinction between deactivation and physical removal
-without changing the DELETE endpoint response.
+while successful DELETE requests return HTTP `200` with the standard
+`ApiResponse` success envelope and `data: null`.
 
 User responses include the current `roles` list. The legacy singular `role`
 field remains as a `USER`/`ADMIN` compatibility summary; use `roles` for current

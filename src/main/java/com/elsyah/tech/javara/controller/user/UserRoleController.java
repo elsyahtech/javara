@@ -93,11 +93,14 @@ public class UserRoleController {
 
     @DeleteMapping("/roles/{roleKey}")
     @PreAuthorize("hasAuthority('platform:roles:manage')")
-    public ResponseEntity<Void> deleteRole(
+    public ApiResponse<Void> deleteRole(
             @PathVariable String roleKey,
             @AuthenticationPrincipal Jwt jwt) {
         userRoleService.deleteRole(roleKey, actorUserId(jwt));
-        return ResponseEntity.noContent().build();
+        return ApiResponse.success(
+                HttpStatus.OK,
+                "Role deleted successfully",
+                null);
     }
 
     @GetMapping("/users/{userId:[0-9a-fA-F-]+}/roles")
