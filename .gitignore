@@ -10,3 +10,4 @@ Makefile
 mvnw
 mvnw.cmd
 pom.xml
+.env
