@@ -45,8 +45,6 @@ import com.elsyah.tech.javara.service.auth.AuthService;
 import com.elsyah.tech.javara.service.auth.AuthServiceResult;
 import com.elsyah.tech.javara.service.user.BootstrapAdminService;
 import com.elsyah.tech.javara.request.auth.LoginRequest;
-import com.elsyah.tech.javara.request.user.RoleRequest;
-import com.elsyah.tech.javara.request.user.UserRequest;
 import com.elsyah.tech.javara.request.user.UserUpdateRequest;
 import com.elsyah.tech.javara.testsupport.PostgresRedisTestSupport;
 import com.elsyah.tech.javara.testsupport.SessionTokenTestSupport;
@@ -55,6 +53,7 @@ import com.elsyah.tech.javara.service.user.UserRoleService;
 import com.elsyah.tech.javara.utils.security.PasswordHashService;
 
 @SpringBootTest(properties = {
+        "app.features.rate-limiting=false",
         "app.security.jwt.signing-key=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
         "app.security.jwt.transport=BEARER",
         "app.security.bootstrap-admin.enabled=false"
