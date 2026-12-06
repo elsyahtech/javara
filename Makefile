@@ -64,3 +64,6 @@ backup-run:
 
 backup-disable:
 	bash scripts/backup-disable.sh
+
+gen-shasum:
+	shasum -a 256 target/javara-0.0.1-SNAPSHOT.jar

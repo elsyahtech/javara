@@ -79,7 +79,10 @@ public class ServiceAuthorizationServerConfiguration {
                 context.getClaims()
                         .audience(java.util.List.of(properties.audience()))
                         .claim("principal_type", "service")
-                        .claim("client_id", context.getRegisteredClient().getClientId());
+                        .claim("client_id", context.getRegisteredClient().getClientId())
+                        .claim(
+                                ServiceClientTokenRevision.CLAIM,
+                                ServiceClientTokenRevision.current(context.getRegisteredClient()));
                 Map<String, Object> claimSources = context.getClaims().build().getClaims();
                 properties.serviceClaimMappings().forEach((claim, source) -> {
                     Object value = claimSources.get(source);

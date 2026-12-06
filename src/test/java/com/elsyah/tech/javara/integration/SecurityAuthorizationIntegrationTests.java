@@ -13,6 +13,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -920,6 +921,63 @@ class SecurityAuthorizationIntegrationTests extends PostgresRedisTestSupport {
     }
 
     @Test
+    void inactiveUserCannotLoginThroughHttpAndCanLoginAfterReactivation() throws Exception {
+        UserEntity admin = createUser("status-login-admin-password", UserRole.ADMIN);
+        String adminToken = tokenFor(admin);
+        String targetPassword = "status-login-target-password";
+        UserEntity target = createUser(targetPassword);
+        String targetPath = "/api/v1/users/" + target.getId();
+        String loginRequest = """
+                {"email":"%s","password":"%s"}
+                """.formatted(target.getEmail(), targetPassword);
+
+        mockMvc.perform(put(targetPath)
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"isActive\":false}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.isActive").value(false));
+
+        mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginRequest))
+                .andExpect(status().isUnauthorized());
+
+        assertEquals(
+                0L,
+                jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM javara_user_sessions WHERE user_id = ?",
+                        Long.class,
+                        target.getId()));
+        assertTrue(refreshTokenRepository
+                .findByUserIdAndRevokedAtIsNull(target.getId()).isEmpty());
+
+        mockMvc.perform(put(targetPath)
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"isActive\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.isActive").value(true));
+
+        mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginRequest))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.accessToken").isNotEmpty())
+                .andExpect(jsonPath("$.data.refreshToken").isNotEmpty());
+
+        assertEquals(
+                1L,
+                jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM javara_user_sessions WHERE user_id = ?",
+                        Long.class,
+                        target.getId()));
+        assertEquals(
+                1,
+                refreshTokenRepository.findByUserIdAndRevokedAtIsNull(target.getId()).size());
+    }
+
+    @Test
     void userCanReauthenticateToListAndTerminateASession() throws Exception {
         UserEntity user = createUser("session-password");
         AuthServiceResult firstLogin = authService.login(
@@ -956,6 +1014,98 @@ class SecurityAuthorizationIntegrationTests extends PostgresRedisTestSupport {
         mockMvc.perform(get("/api/v1/users/" + user.getId())
                         .header("Authorization", "Bearer " + secondLogin.accessToken()))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void terminateAllRequiresReauthenticationAndRevokesEverySession() throws Exception {
+        UserEntity user = createUser("terminate-all-password");
+        AuthServiceResult firstLogin = authService.login(
+                        new LoginRequest(user.getEmail(), "terminate-all-password"));
+        AuthServiceResult secondLogin = authService.login(
+                        new LoginRequest(user.getEmail(), "terminate-all-password"));
+
+        mockMvc.perform(post("/api/v1/auth/sessions/terminate-all")
+                                .header("Authorization", "Bearer " + secondLogin.accessToken())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"currentPassword\":\"wrong-password\"}"))
+                        .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/users/" + user.getId())
+                                .header("Authorization", "Bearer " + firstLogin.accessToken()))
+                        .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/v1/auth/sessions/terminate-all")
+                                .header("Authorization", "Bearer " + secondLogin.accessToken())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"currentPassword\":\"terminate-all-password\"}"))
+                        .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/v1/users/" + user.getId())
+                                .header("Authorization", "Bearer " + firstLogin.accessToken()))
+                        .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/users/" + user.getId())
+                                .header("Authorization", "Bearer " + secondLogin.accessToken()))
+                        .andExpect(status().isUnauthorized());
+        assertTrue(refreshTokenRepository
+                        .findByUserIdAndRevokedAtIsNull(user.getId())
+                        .isEmpty());
+    }
+
+    @Test
+    void replayedRefreshTokenRevokesSessionAndReplacementToken() throws Exception {
+        UserEntity user = createUser("refresh-replay-password");
+        AuthServiceResult initialLogin = authService.login(
+                        new LoginRequest(user.getEmail(), "refresh-replay-password"));
+        AuthServiceResult refreshed = authService.refresh(initialLogin.refreshToken());
+        assertEquals(HttpStatus.OK, refreshed.status());
+
+        mockMvc.perform(post("/api/v1/auth/refresh")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"refreshToken\":\"" + initialLogin.refreshToken() + "\"}"))
+                        .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(get("/api/v1/users/" + user.getId())
+                                .header("Authorization", "Bearer " + initialLogin.accessToken()))
+                        .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/users/" + user.getId())
+                                .header("Authorization", "Bearer " + refreshed.accessToken()))
+                        .andExpect(status().isUnauthorized());
+        assertTrue(refreshTokenRepository
+                        .findByUserIdAndRevokedAtIsNull(user.getId())
+                        .isEmpty());
+    }
+
+    @Test
+    void unauthenticatedRequestToProtectedSessionListIsDeniedWithoutChangingSessionState()
+            throws Exception {
+        List<Map<String, Object>> sessionsBefore = jdbcTemplate.queryForList("""
+                SELECT id, user_id, started_at, last_activity_at, expires_at,
+                       authentication_methods, revoked_at, created_at
+                FROM javara_user_sessions
+                ORDER BY id
+                """);
+        List<Map<String, Object>> refreshTokensBefore = jdbcTemplate.queryForList("""
+                SELECT token_hash, session_id, expires_at, created_at, revoked_at
+                FROM javara_refresh_tokens
+                ORDER BY token_hash
+                """);
+
+        mockMvc.perform(get("/api/v1/auth/sessions"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.httpCode").value(401))
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.error").value("Authentication is required"));
+
+        assertEquals(sessionsBefore, jdbcTemplate.queryForList("""
+                SELECT id, user_id, started_at, last_activity_at, expires_at,
+                       authentication_methods, revoked_at, created_at
+                FROM javara_user_sessions
+                ORDER BY id
+                """));
+        assertEquals(refreshTokensBefore, jdbcTemplate.queryForList("""
+                SELECT token_hash, session_id, expires_at, created_at, revoked_at
+                FROM javara_refresh_tokens
+                ORDER BY token_hash
+                """));
     }
 
     @Test

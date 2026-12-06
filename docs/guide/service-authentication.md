@@ -46,6 +46,40 @@ Content-Type: application/json
 {"name":"inventory sync","scopes":["service.read"]}
 ```
 
+List clients with
+`GET /api/v1/service-clients?page=0&size=20`. The response is paginated and
+contains the client ID, name, scopes, creation time, and active/revoked status;
+it never includes a client secret. Page indices start at zero and page size
+must be between 1 and 100. Listing requires the same `service-clients:manage`
+permission as other client-management operations.
+
+Update a client with
+`PUT /api/v1/service-clients/{clientId}` and send the complete editable
+representation:
+
+```http
+PUT /api/v1/service-clients/{clientId}
+Authorization: Bearer <admin-user-access-token>
+Content-Type: application/json
+
+{"name":"inventory sync","scopes":["service.write"]}
+```
+
+Both `name` and `scopes` are required. The client ID and secret are unchanged;
+the response contains only the updated summary, never the secret. Scopes must
+be in `app.security.service-auth.allowed-scopes`. When the scopes change,
+JAVARA advances that client's token revision and immediately rejects every
+previously issued service access token for that client, including tokens whose
+scope is still present. Obtain a new token with the existing client secret and
+the updated scopes. A name-only change with an unchanged scope set does not
+invalidate tokens. Updating a revoked client does not reactivate it.
+
+Immediate invalidation is enforced by JAVARA's own resource-server validation.
+An independent downstream API that only verifies the JWT signature and claims
+cannot see the current client revision and may continue accepting an older
+token until its `exp`; such APIs need an online revision/revocation check to
+enforce immediate invalidation too.
+
 The response contains a generated `clientId` and `clientSecret`. The secret is
 returned only during provisioning or rotation; persist it in a secret manager
 immediately. PostgreSQL stores only a BCrypt-encoded secret. Provisioning
@@ -56,7 +90,9 @@ Rotate a secret with
 authenticating immediately, and the new secret is shown once. Revoke a client
 with `DELETE /api/v1/service-clients/{clientId}`. Revocation disables further
 token grants and causes this application to reject that client's outstanding
-JWTs. A client cannot be re-enabled; provision a new client instead.
+JWTs. Rotation is rejected after revocation, and metadata updates do not
+reactivate the client. A client cannot be re-enabled; provision a new client
+instead.
 
 All management operations require an administrator user token. Never expose
 client secrets in browser applications, URLs, source control, or logs.

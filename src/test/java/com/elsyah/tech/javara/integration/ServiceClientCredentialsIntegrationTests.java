@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.nio.charset.StandardCharsets;
@@ -19,6 +20,7 @@ import java.security.KeyPairGenerator;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import org.junit.jupiter.api.AfterAll;
@@ -50,6 +52,7 @@ import com.elsyah.tech.javara.service.auth.AccessTokenService;
 import com.elsyah.tech.javara.service.user.UserRoleService;
 import com.elsyah.tech.javara.testsupport.PostgresRedisTestSupport;
 import com.elsyah.tech.javara.testsupport.SessionTokenTestSupport;
+import com.elsyah.tech.javara.middleware.security.ServiceClientTokenRevision;
 import com.elsyah.tech.javara.utils.security.PasswordHashService;
 
 @SpringBootTest(properties = {
@@ -58,7 +61,9 @@ import com.elsyah.tech.javara.utils.security.PasswordHashService;
         "app.features.rate-limiting=false",
         "app.security.jwt.transport=BEARER",
         "app.security.bootstrap-admin.enabled=false",
-        "app.security.service-auth.enabled=true"
+        "app.security.service-auth.enabled=true",
+        "app.security.service-auth.allowed-scopes[0]=service.read",
+        "app.security.service-auth.allowed-scopes[1]=service.write"
 })
 @AutoConfigureMockMvc
 class ServiceClientCredentialsIntegrationTests extends PostgresRedisTestSupport {
@@ -182,6 +187,32 @@ class ServiceClientCredentialsIntegrationTests extends PostgresRedisTestSupport 
         assertFalse(provisionedClientId.isBlank());
         assertFalse(firstSecret.isBlank());
 
+        mockMvc.perform(get("/api/v1/service-clients"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/service-clients")
+                        .header("Authorization", "Bearer " + userToken(UserRole.USER)))
+                .andExpect(status().isForbidden());
+
+        MvcResult listed = mockMvc.perform(get("/api/v1/service-clients")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .param("page", "0")
+                        .param("size", "100"))
+                .andExpect(status().isOk())
+                .andReturn();
+        var listedBody = objectMapper.readTree(listed.getResponse().getContentAsString());
+        var listedClients = listedBody.path("data");
+        var listedClient = java.util.stream.StreamSupport.stream(listedClients.spliterator(), false)
+                .filter(client -> provisionedClientId.equals(client.path("clientId").asString()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals("inventory sync", listedClient.path("name").asString());
+        assertEquals("service.read", listedClient.path("scopes").get(0).asString());
+        assertEquals("ACTIVE", listedClient.path("status").asString());
+        assertFalse(listedClient.has("clientSecret"));
+        assertFalse(listedClient.has("client_secret"));
+        assertEquals(0, listedBody.path("page").asInt());
+        assertEquals(100, listedBody.path("size").asInt());
+
         RegisteredClient stored = registeredClientRepository.findByClientId(provisionedClientId);
         assertNotNull(stored);
         assertNotEquals(firstSecret, stored.getClientSecret());
@@ -213,6 +244,7 @@ class ServiceClientCredentialsIntegrationTests extends PostgresRedisTestSupport 
         Jwt decoded = jwtDecoder.decode(oldJwt);
         org.junit.jupiter.api.Assertions.assertEquals("service", decoded.getClaimAsString("principal_type"));
         org.junit.jupiter.api.Assertions.assertEquals(provisionedClientId, decoded.getClaimAsString("client_id"));
+        assertEquals(0, ((Number) decoded.getClaim("client_revision")).intValue());
         assertEquals(List.of("javara-api"), decoded.getAudience());
         assertEquals("http://localhost:8080", decoded.getIssuer().toString());
         assertEquals(TEST_KEY_ID, decoded.getHeaders().get("kid"));
@@ -229,6 +261,41 @@ class ServiceClientCredentialsIntegrationTests extends PostgresRedisTestSupport 
                 .noneMatch(authority -> authority.getAuthority().equals("ROLE_ADMIN")
                         || authority.getAuthority().equals("ROLE_USER")));
 
+        String updateBody = "{\"name\":\"inventory sync updated\",\"scopes\":[\"service.write\"]}";
+        mockMvc.perform(put("/api/v1/service-clients/{clientId}", provisionedClientId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(updateBody))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(put("/api/v1/service-clients/{clientId}", provisionedClientId)
+                        .header("Authorization", "Bearer " + userToken(UserRole.USER))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(updateBody))
+                .andExpect(status().isForbidden());
+
+        MvcResult updated = mockMvc.perform(put("/api/v1/service-clients/{clientId}", provisionedClientId)
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(updateBody))
+                .andExpect(status().isOk())
+                .andReturn();
+        var updatedData = objectMapper.readTree(updated.getResponse().getContentAsString()).path("data");
+        assertEquals("inventory sync updated", updatedData.path("name").asString());
+        assertEquals("service.write", updatedData.path("scopes").get(0).asString());
+        assertEquals("ACTIVE", updatedData.path("status").asString());
+        assertFalse(updatedData.has("clientSecret"));
+        RegisteredClient updatedClient = registeredClientRepository.findByClientId(provisionedClientId);
+        assertTrue(passwordHashService.matches(firstSecret, updatedClient.getClientSecret()));
+        assertEquals(1L, ServiceClientTokenRevision.current(updatedClient));
+        mockMvc.perform(get("/api/v1/users")
+                        .header("Authorization", "Bearer " + oldJwt))
+                .andExpect(status().isUnauthorized());
+
+        String updatedJwt = token(provisionedClientId, firstSecret, "service.write");
+        assertEquals(1, ((Number) jwtDecoder.decode(updatedJwt).getClaim("client_revision")).intValue());
+        mockMvc.perform(get("/api/v1/users")
+                        .header("Authorization", "Bearer " + updatedJwt))
+                .andExpect(status().isForbidden());
+
         MvcResult rotated = mockMvc.perform(post("/api/v1/service-clients/{clientId}/rotate", provisionedClientId)
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isOk())
@@ -242,10 +309,10 @@ class ServiceClientCredentialsIntegrationTests extends PostgresRedisTestSupport 
                         .header("Authorization", basic(provisionedClientId, firstSecret))
                         .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                         .param("grant_type", "client_credentials")
-                        .param("scope", "service.read"))
+                        .param("scope", "service.write"))
                 .andExpect(status().isUnauthorized());
 
-        String currentJwt = token(provisionedClientId, secondSecret);
+        String currentJwt = token(provisionedClientId, secondSecret, "service.write");
         mockMvc.perform(get("/api/v1/users")
                         .header("Authorization", "Bearer " + currentJwt))
                 .andExpect(status().isForbidden());
@@ -253,6 +320,20 @@ class ServiceClientCredentialsIntegrationTests extends PostgresRedisTestSupport 
         mockMvc.perform(delete("/api/v1/service-clients/{clientId}", provisionedClientId)
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isNoContent());
+        MvcResult listedAfterRevoke = mockMvc.perform(get("/api/v1/service-clients")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .param("size", "100"))
+                .andExpect(status().isOk())
+                .andReturn();
+        var revokedClient = java.util.stream.StreamSupport.stream(
+                        objectMapper.readTree(listedAfterRevoke.getResponse().getContentAsString())
+                                .path("data")
+                                .spliterator(),
+                        false)
+                .filter(client -> provisionedClientId.equals(client.path("clientId").asString()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals("REVOKED", revokedClient.path("status").asString());
         mockMvc.perform(get("/api/v1/users")
                         .header("Authorization", "Bearer " + currentJwt))
                 .andExpect(status().isUnauthorized());
@@ -265,20 +346,46 @@ class ServiceClientCredentialsIntegrationTests extends PostgresRedisTestSupport 
     }
 
     @Test
-    void requestedScopesMustBeConfiguredForProvisioning() throws Exception {
+    void requestedScopesMustBeConfiguredForProvisioningAndUpdate() throws Exception {
+        String adminToken = userToken(UserRole.ADMIN);
         mockMvc.perform(post("/api/v1/service-clients")
-                        .header("Authorization", "Bearer " + userToken(UserRole.ADMIN))
+                        .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"name\":\"unexpected scope\",\"scopes\":[\"service.admin\"]}"))
                 .andExpect(status().isBadRequest());
+
+        MvcResult created = mockMvc.perform(post("/api/v1/service-clients")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"valid scope\",\"scopes\":[\"service.read\"]}"))
+                .andExpect(status().isCreated())
+                .andReturn();
+        provisionedClientId = objectMapper.readTree(created.getResponse().getContentAsString())
+                .path("data")
+                .path("clientId")
+                .asString();
+
+        mockMvc.perform(put("/api/v1/service-clients/{clientId}", provisionedClientId)
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"invalid update\",\"scopes\":[\"service.admin\"]}"))
+                .andExpect(status().isBadRequest());
+        RegisteredClient unchanged = registeredClientRepository.findByClientId(provisionedClientId);
+        assertEquals("valid scope", unchanged.getClientName());
+        assertEquals(Set.of("service.read"), unchanged.getScopes());
+        assertEquals(0L, ServiceClientTokenRevision.current(unchanged));
     }
 
     private String token(String clientId, String secret) throws Exception {
+        return token(clientId, secret, "service.read");
+    }
+
+    private String token(String clientId, String secret, String scope) throws Exception {
         MvcResult result = mockMvc.perform(post("/oauth2/token")
                         .header("Authorization", basic(clientId, secret))
                         .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                         .param("grant_type", "client_credentials")
-                        .param("scope", "service.read"))
+                        .param("scope", scope))
                 .andExpect(status().isOk())
                 .andReturn();
         var body = objectMapper.readTree(result.getResponse().getContentAsString());

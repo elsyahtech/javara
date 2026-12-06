@@ -500,6 +500,97 @@ class EmailVerificationIntegrationTests extends PostgresRedisTestSupport {
     }
 
     @Test
+    void registrationVerificationAndEmailChangeRevokeTheOriginalSession() throws Exception {
+        String oldEmail = "lifecycle-" + UUID.randomUUID() + "@example.com";
+        String password = "unique-password-123";
+        mockMvc.perform(post("/api/v1/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"%s","password":"%s"}
+                                """.formatted(oldEmail, password)))
+                .andExpect(status().isAccepted());
+
+        UserEntity user = userRepository.findGlobalByEmail(oldEmail).orElseThrow();
+        createdUserIds.add(user.getId());
+        assertFalse(user.isEmailVerified());
+        assertEquals(
+                HttpStatus.UNAUTHORIZED,
+                authService.login(new LoginRequest(oldEmail, password)).status());
+
+        EmailMessageEvent registrationEmail =
+                emailDelivery.last(EmailEventType.REGISTRATION_VERIFICATION);
+        assertEquals(oldEmail, registrationEmail.recipient());
+        String registrationToken = tokenFromBody(registrationEmail.body());
+        mockMvc.perform(post("/api/v1/auth/email/verify")
+                        .param("token", registrationToken))
+                .andExpect(status().isOk());
+        assertTrue(userRepository.findById(user.getId()).orElseThrow().isEmailVerified());
+
+        String loginResponse = mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"%s","password":"%s"}
+                                """.formatted(oldEmail, password)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.accessToken").isNotEmpty())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        String originalAccessToken = webAuthnObjectMapper.readTree(loginResponse)
+                .path("data")
+                .path("accessToken")
+                .asText();
+        assertFalse(originalAccessToken.isBlank());
+
+        String newEmail = "changed-" + UUID.randomUUID() + "@example.com";
+        mockMvc.perform(post("/api/v1/auth/email/change")
+                        .header("Authorization", "Bearer " + originalAccessToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"currentPassword":"%s","newEmail":"%s"}
+                                """.formatted(password, newEmail)))
+                .andExpect(status().isAccepted());
+        UserEntity pending = userRepository.findById(user.getId()).orElseThrow();
+        assertEquals(oldEmail, pending.getEmail());
+        assertEquals(newEmail, pending.getPendingEmail());
+
+        EmailMessageEvent emailChangeVerification =
+                emailDelivery.last(EmailEventType.EMAIL_CHANGE_VERIFICATION);
+        assertEquals(newEmail, emailChangeVerification.recipient());
+        String emailChangeToken = tokenFromBody(emailChangeVerification.body());
+        mockMvc.perform(post("/api/v1/auth/email/verify")
+                        .param("token", emailChangeToken))
+                .andExpect(status().isOk());
+
+        UserEntity updated = userRepository.findById(user.getId()).orElseThrow();
+        assertEquals(newEmail, updated.getEmail());
+        assertNull(updated.getPendingEmail());
+        assertTrue(updated.isEmailVerified());
+        assertEquals(oldEmail, emailDelivery.last(EmailEventType.EMAIL_CHANGED).recipient());
+        assertEquals(
+                HttpStatus.UNAUTHORIZED,
+                authService.login(new LoginRequest(oldEmail, password)).status());
+        assertTrue(refreshTokenRepository
+                .findByUserIdAndRevokedAtIsNull(user.getId())
+                .isEmpty());
+
+        mockMvc.perform(get("/api/v1/auth/sessions")
+                        .header("Authorization", "Bearer " + originalAccessToken))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/v1/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"email":"%s","password":"%s"}
+                                """.formatted(newEmail, password)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.accessToken").isNotEmpty())
+                .andExpect(jsonPath("$.data.refreshToken").isNotEmpty());
+        assertEquals(
+                1,
+                refreshTokenRepository.findByUserIdAndRevokedAtIsNull(user.getId()).size());
+    }
+
+    @Test
     void registrationForAnExistingAccountSendsOnlyOneSpecificNoticeToItsMailbox()
             throws Exception {
         UserEntity existing = createVerifiedUser("existing-account-password-123");
@@ -691,6 +782,11 @@ class EmailVerificationIntegrationTests extends PostgresRedisTestSupport {
                         .contains("Set password")));
         mockMvc.perform(post("/api/v1/auth/password/reset")
                         .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .header("Origin", "null")
+                        .header("Sec-Fetch-Site", "same-origin")
+                        .header("Sec-Fetch-Mode", "navigate")
+                        .header("Sec-Fetch-Dest", "document")
+                        .header("Sec-Fetch-User", "?1")
                         .param("token", token)
                         .param("newPassword", "target-new-password-456"))
                 .andExpect(status().isOk());

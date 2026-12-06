@@ -31,6 +31,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 
+import com.elsyah.tech.javara.entity.user.AuthenticationSource;
 import com.elsyah.tech.javara.entity.user.UserEntity;
 import com.elsyah.tech.javara.projection.user.UserSelectColumn;
 import com.elsyah.tech.javara.repository.auth.RefreshTokenRepository;
@@ -108,6 +109,25 @@ class UserServiceTests {
                 mock(UserRoleService.class),
                 mock(EmailNotificationService.class),
                 mock(EmailVerificationService.class),
+                mock(SuspiciousAuthenticationService.class),
+                Clock.fixed(NOW, ZoneOffset.UTC),
+                tenantScopeService());
+    }
+
+    private static UserService newService(
+            UserRepository repository,
+            PasswordHashService passwordHashService,
+            EmailNotificationService emailNotificationService,
+            EmailVerificationService emailVerificationService) {
+        return new UserService(
+                repository,
+                passwordHashService,
+                new SessionRevocationService(
+                        mock(UserSessionRepository.class), mock(RefreshTokenRepository.class)),
+                allowedPasswordPolicy(),
+                mock(UserRoleService.class),
+                emailNotificationService,
+                emailVerificationService,
                 mock(SuspiciousAuthenticationService.class),
                 Clock.fixed(NOW, ZoneOffset.UTC),
                 tenantScopeService());
@@ -447,6 +467,66 @@ class UserServiceTests {
         verifyNoInteractions(repository);
     }
 
+    @Test
+    void requestEmailChangeRequiresCurrentPassword() {
+        UserRepository repository = mock(UserRepository.class);
+        PasswordHashService passwordHashService = new PasswordHashService("ARGON2");
+        EmailNotificationService notifications = mock(EmailNotificationService.class);
+        EmailVerificationService emailVerificationService = mock(EmailVerificationService.class);
+        UUID userId = uuid("email-change-user");
+        UserEntity user = new UserEntity();
+        user.setId(userId);
+        user.setEmail("current@example.com");
+        user.setPassword(passwordHashService.encode("current-password"));
+        user.setAuthenticationSource(AuthenticationSource.LOCAL);
+        user.setIsActive(true);
+        when(repository.findMemberByIdForUpdate(userId, TENANT_ID)).thenReturn(Optional.of(user));
+        UserService service = newService(
+                repository, passwordHashService, notifications, emailVerificationService);
+
+        ServiceResult<Void> result = service.requestEmailChange(
+                userId, userId, "wrong-password", "new@example.com", false);
+
+        assertEquals(HttpStatus.UNAUTHORIZED, result.status());
+        assertEquals("current@example.com", user.getEmail());
+        assertNull(user.getPendingEmail());
+        verify(repository, never()).saveAndFlush(any());
+        verifyNoInteractions(emailVerificationService);
+    }
+
+    @Test
+    void requestEmailChangeKeepsCurrentEmailUntilConfirmation() {
+        UserRepository repository = mock(UserRepository.class);
+        PasswordHashService passwordHashService = new PasswordHashService("ARGON2");
+        EmailNotificationService notifications = mock(EmailNotificationService.class);
+        EmailVerificationService emailVerificationService = mock(EmailVerificationService.class);
+        UUID userId = uuid("email-change-user");
+        String oldEmail = "current@example.com";
+        String newEmail = "new@example.com";
+        UserEntity user = new UserEntity();
+        user.setId(userId);
+        user.setEmail(oldEmail);
+        user.setPassword(passwordHashService.encode("current-password"));
+        user.setAuthenticationSource(AuthenticationSource.LOCAL);
+        user.setIsActive(true);
+        user.setEmailVerified(true);
+        when(repository.findMemberByIdForUpdate(userId, TENANT_ID)).thenReturn(Optional.of(user));
+        when(repository.saveAndFlush(user)).thenReturn(user);
+        when(notifications.isEnabled()).thenReturn(true);
+        UserService service = newService(
+                repository, passwordHashService, notifications, emailVerificationService);
+
+        ServiceResult<Void> result = service.requestEmailChange(
+                userId, userId, "current-password", newEmail, false);
+
+        assertEquals(HttpStatus.ACCEPTED, result.status());
+        assertEquals(oldEmail, user.getEmail());
+        assertEquals(newEmail, user.getPendingEmail());
+        assertEquals(NOW, user.getUpdatedAt());
+        verify(repository).saveAndFlush(user);
+        verify(emailVerificationService).issueEmailChangeToken(user, newEmail);
+    }
+
     // Verifies that including the unchanged email is also rejected.
     @Test
     void updateRejectsIncludingUnchangedEmail() {
@@ -548,10 +628,16 @@ class UserServiceTests {
     @Test
     void changePasswordRequiresCurrentPasswordAndRevokesSessions() {
         UserRepository repository = mock(UserRepository.class);
+        UserSessionRepository userSessionRepository = mock(UserSessionRepository.class);
         RefreshTokenRepository refreshTokenRepository = mock(RefreshTokenRepository.class);
         PasswordHashService passwordHashService = new PasswordHashService();
+        EmailNotificationService emailNotificationService =
+                mock(EmailNotificationService.class);
+        SuspiciousAuthenticationService suspiciousAuthenticationService =
+                mock(SuspiciousAuthenticationService.class);
         UserEntity user = new UserEntity();
         user.setId(uuid("user-1"));
+        user.setEmail("user@example.com");
         user.setPassword(passwordHashService.encode("current-password"));
         user.setIsActive(true);
         when(repository.findByIdForUpdate(user.getId())).thenReturn(Optional.of(user));
@@ -561,12 +647,12 @@ class UserServiceTests {
                 repository,
                 passwordHashService,
                 new SessionRevocationService(
-                        mock(UserSessionRepository.class), refreshTokenRepository),
+                        userSessionRepository, refreshTokenRepository),
                 allowedPasswordPolicy(),
                 mock(UserRoleService.class),
-                mock(EmailNotificationService.class),
+                emailNotificationService,
                 mock(EmailVerificationService.class),
-                mock(SuspiciousAuthenticationService.class),
+                suspiciousAuthenticationService,
                 Clock.fixed(NOW, ZoneOffset.UTC),
                 tenantScopeService());
         ServiceResult<Void> result =
@@ -574,8 +660,13 @@ class UserServiceTests {
 
         assertEquals(HttpStatus.OK, result.status());
         assertTrue(passwordHashService.matches("new-password-123", user.getPassword()));
+        assertFalse(passwordHashService.matches("current-password", user.getPassword()));
         assertEquals(NOW, user.getUpdatedAt());
+        verify(userSessionRepository).revokeActiveSessionsForUser(user.getId(), NOW);
         verify(refreshTokenRepository).revokeActiveTokensForUser(user.getId(), NOW);
+        verify(repository).saveAndFlush(user);
+        verify(emailNotificationService).passwordChanged("user@example.com");
+        verify(suspiciousAuthenticationService).securityChange(user, "password was changed");
     }
 
     @Test
@@ -903,6 +994,43 @@ class UserServiceTests {
         assertEquals("Invalid email or password", result.message());
         verify(passwordHashService).matches("password123", user.getPassword());
         verify(repository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void deactivatedUserCannotLoginAndCanLoginAfterReactivation() {
+        UserRepository repository = mock(UserRepository.class);
+        PasswordHashService passwordHashService = new PasswordHashService("ARGON2");
+        UUID userId = uuid("user-1");
+        UserEntity user = new UserEntity();
+        user.setId(userId);
+        user.setEmail("user@example.com");
+        user.setPassword(passwordHashService.encode("password123"));
+        user.setIsActive(true);
+        when(repository.findMemberByIdForUpdate(userId, TENANT_ID)).thenReturn(Optional.of(user));
+        when(repository.findByEmailForUpdate("user@example.com", null)).thenReturn(Optional.of(user));
+        when(repository.hasActiveMembership(userId, TENANT_ID)).thenReturn(true);
+        when(repository.saveAndFlush(user)).thenReturn(user);
+        UserService service = newService(repository, passwordHashService);
+
+        ServiceResult<UserEntity> deactivated =
+                service.updateUser(userId, new UserUpdateRequest(null, false));
+        ServiceResult<UserEntity> deniedLogin =
+                service.login(new LoginRequest("user@example.com", "password123"));
+
+        assertEquals(HttpStatus.OK, deactivated.status());
+        assertFalse(user.getIsActive());
+        assertEquals(HttpStatus.UNAUTHORIZED, deniedLogin.status());
+        assertNull(deniedLogin.data());
+
+        ServiceResult<UserEntity> reactivated =
+                service.updateUser(userId, new UserUpdateRequest(null, true));
+        ServiceResult<UserEntity> successfulLogin =
+                service.login(new LoginRequest("user@example.com", "password123"));
+
+        assertEquals(HttpStatus.OK, reactivated.status());
+        assertTrue(user.getIsActive());
+        assertEquals(HttpStatus.OK, successfulLogin.status());
+        assertSame(user, successfulLogin.data());
     }
 
     private static UUID uuid(String value) {

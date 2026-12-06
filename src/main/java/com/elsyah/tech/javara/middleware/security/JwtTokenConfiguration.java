@@ -147,9 +147,16 @@ public class JwtTokenConfiguration {
                     return invalidToken();
                 }
                 RegisteredClient client = repository.findByClientId(clientId);
-                if (client == null
-                        || client.getClientSecretExpiresAt() != null
-                                && !client.getClientSecretExpiresAt().isAfter(clock.instant())) {
+                if (client == null) {
+                    return invalidToken();
+                }
+                if (client.getClientSecretExpiresAt() != null
+                        && !client.getClientSecretExpiresAt().isAfter(clock.instant())) {
+                    return invalidToken();
+                }
+                if (!client.getScopes().containsAll(scopes)
+                        || !ServiceClientTokenRevision.matches(
+                                client, token.getClaim(ServiceClientTokenRevision.CLAIM))) {
                     return invalidToken();
                 }
                 return OAuth2TokenValidatorResult.success();

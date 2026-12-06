@@ -46,7 +46,7 @@ public record JwtProperties(
     private static final Set<String> RESERVED_CLAIMS = Set.of(
             "iss", "sub", "aud", "exp", "iat", "nbf", "jti",
             "sid", "scope", "email", "tenant_id", "auth_time", "amr",
-            "principal_type", "client_id", "roles");
+            "principal_type", "client_id", ServiceClientTokenRevision.CLAIM, "roles");
     private static final Set<String> USER_CLAIM_SOURCES = Set.of(
             "sub", "email", "tenant_id", "scope", "auth_time", "amr", "sid", "jti");
     private static final Set<String> SERVICE_CLAIM_SOURCES = Set.of(

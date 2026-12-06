@@ -100,6 +100,24 @@ class JwtPropertiesTests {
                 List.of(),
                 Map.of(),
                 Map.of()));
+        assertThrows(IllegalArgumentException.class, () -> new JwtProperties(
+                null,
+                TokenTransport.BEARER,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                List.of(),
+                Map.of(),
+                Map.of("client_revision", "client_id")));
     }
 
     @Test

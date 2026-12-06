@@ -23,6 +23,7 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 @EnableConfigurationProperties(CorsProperties.class)
 public class CorsModuleConfiguration {
     private static final String EMAIL_VERIFICATION_PATH = "/api/v1/auth/email/verify";
+    private static final String PASSWORD_RESET_PATH = "/api/v1/auth/password/reset";
 
     @Bean
     @ConditionalOnProperty(prefix = "app.web.cors", name = "enabled", havingValue = "true")
@@ -37,15 +38,17 @@ public class CorsModuleConfiguration {
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", cors);
-        // Avoid globally allowing opaque origins; this is only the token-protected same-origin form.
-        return request -> isSameOriginEmailVerificationNavigation(request)
+        // Avoid globally allowing opaque origins; these are token-protected same-origin forms.
+        return request -> isSameOriginTokenFormNavigation(request)
                 ? null
                 : source.getCorsConfiguration(request);
     }
 
-    private boolean isSameOriginEmailVerificationNavigation(HttpServletRequest request) {
+    private boolean isSameOriginTokenFormNavigation(HttpServletRequest request) {
+        String servletPath = request.getServletPath();
         return "POST".equalsIgnoreCase(request.getMethod())
-                && EMAIL_VERIFICATION_PATH.equals(request.getServletPath())
+                && (EMAIL_VERIFICATION_PATH.equals(servletPath)
+                        || PASSWORD_RESET_PATH.equals(servletPath))
                 && "null".equals(request.getHeader(HttpHeaders.ORIGIN))
                 && "same-origin".equals(request.getHeader("Sec-Fetch-Site"))
                 && "navigate".equals(request.getHeader("Sec-Fetch-Mode"))

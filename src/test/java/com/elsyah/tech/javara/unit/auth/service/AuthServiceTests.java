@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentCaptor.forClass;
@@ -28,19 +29,25 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 
 import com.elsyah.tech.javara.entity.auth.RefreshTokenEntity;
 import com.elsyah.tech.javara.entity.auth.MfaMethod;
 import com.elsyah.tech.javara.entity.auth.UserSessionEntity;
 import com.elsyah.tech.javara.entity.user.UserEntity;
+import com.elsyah.tech.javara.middleware.config.ApplicationBrandingProperties;
+import com.elsyah.tech.javara.middleware.config.ApplicationIdentityProperties;
 import com.elsyah.tech.javara.middleware.security.JwtProperties;
 import com.elsyah.tech.javara.middleware.security.SessionProperties;
 import com.elsyah.tech.javara.middleware.security.TokenTransport;
+import com.elsyah.tech.javara.middleware.tenancy.TenantScopeService;
+import com.elsyah.tech.javara.middleware.email.EmailSettings;
 import com.elsyah.tech.javara.repository.auth.RefreshTokenRepository;
 import com.elsyah.tech.javara.repository.auth.UserSessionRepository;
 import com.elsyah.tech.javara.repository.user.UserRepository;
 import com.elsyah.tech.javara.request.auth.LoginRequest;
+import com.elsyah.tech.javara.request.user.UserRequest;
 import com.elsyah.tech.javara.service.auth.AccessTokenService;
 import com.elsyah.tech.javara.service.auth.AuthService;
 import com.elsyah.tech.javara.service.auth.AuthServiceResult;
@@ -49,9 +56,15 @@ import com.elsyah.tech.javara.service.auth.MfaService;
 import com.elsyah.tech.javara.service.auth.MfaLoginCompletion;
 import com.elsyah.tech.javara.service.auth.SuspiciousAuthenticationService;
 import com.elsyah.tech.javara.service.common.ServiceResult;
+import com.elsyah.tech.javara.service.email.EmailEventType;
+import com.elsyah.tech.javara.service.email.EmailMessageEvent;
 import com.elsyah.tech.javara.service.email.EmailNotificationService;
 import com.elsyah.tech.javara.response.auth.MfaChallengeResponse;
+import com.elsyah.tech.javara.service.email.EmailVerificationService;
+import com.elsyah.tech.javara.service.user.PasswordPolicyService;
+import com.elsyah.tech.javara.service.user.UserRoleService;
 import com.elsyah.tech.javara.service.user.UserService;
+import com.elsyah.tech.javara.utils.security.PasswordHashService;
 
 class AuthServiceTests {
     private static final Instant NOW = Instant.parse("2026-11-23T12:00:00Z");
@@ -94,6 +107,135 @@ class AuthServiceTests {
         assertEquals(NOW, storedToken.getLastActivityAt());
         assertEquals(NOW.plus(Duration.ofHours(12)), storedToken.getSessionExpiresAt());
         assertEquals(storedToken.getSessionExpiresAt(), storedToken.getExpiresAt());
+    }
+
+    @Test
+    void bootstrapAdminLoginIssuesTokensAndSendsNewSessionNotice() {
+        UserService userService = mock(UserService.class);
+        UserRepository userRepository = mock(UserRepository.class);
+        RefreshTokenRepository refreshRepository = mock(RefreshTokenRepository.class);
+        AccessTokenService accessTokenService = mock(AccessTokenService.class);
+        EmailNotificationService emailNotificationService =
+                mock(EmailNotificationService.class);
+        UserEntity admin = user(uuid("bootstrap-admin"));
+        admin.setEmail("bootstrap-admin@example.test");
+        LoginRequest request = new LoginRequest(admin.getEmail(), "bootstrap-test-password");
+        when(userService.login(request)).thenReturn(
+                new ServiceResult<>(admin, HttpStatus.OK, "Login successful"));
+        when(userRepository.findByIdForUpdate(admin.getId())).thenReturn(Optional.of(admin));
+        when(accessTokenService.issue(
+                        any(UserEntity.class),
+                        any(UUID.class),
+                        any(Instant.class),
+                        any()))
+                .thenReturn("access-token");
+        SuspiciousAuthenticationService suspiciousAuthenticationService =
+                mock(SuspiciousAuthenticationService.class);
+        AuthService service = service(
+                userService,
+                userRepository,
+                refreshRepository,
+                accessTokenService,
+                mfaService(),
+                suspiciousAuthenticationService,
+                sessionRepository(),
+                Clock.fixed(NOW, ZoneOffset.UTC),
+                new SessionProperties(null, null, null, null, null),
+                true,
+                emailNotificationService);
+
+        AuthServiceResult result = service.login(request);
+
+        assertEquals(HttpStatus.OK, result.status());
+        assertEquals("access-token", result.accessToken());
+        assertNotNull(result.refreshToken());
+        verify(emailNotificationService).newSession(admin.getEmail());
+    }
+
+    @Test
+    void newlyCreatedUserCanSignInAndPublishesNewSessionNotice() {
+        String email = "new-user@example.test";
+        String password = "test-user-password";
+        UserRepository userRepository = mock(UserRepository.class);
+        when(userRepository.existsByEmailInIdentityScope(email, null)).thenReturn(false);
+        when(userRepository.saveAndFlush(any(UserEntity.class)))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        when(userRepository.hasActiveMembership(any(UUID.class), any(UUID.class)))
+                .thenReturn(true);
+
+        UUID tenantId = uuid("test-tenant");
+        TenantScopeService tenantScopeService = mock(TenantScopeService.class);
+        when(tenantScopeService.requireTenantId()).thenReturn(tenantId);
+        when(tenantScopeService.identityTenantId()).thenReturn(null);
+
+        PasswordPolicyService passwordPolicyService = mock(PasswordPolicyService.class);
+        when(passwordPolicyService.isPasswordAllowed(password)).thenReturn(true);
+        ApplicationEventPublisher eventPublisher = mock(ApplicationEventPublisher.class);
+        EmailNotificationService emailNotificationService = new EmailNotificationService(
+                new EmailSettings(
+                        true,
+                        Duration.ofHours(24),
+                        "notify@example.com",
+                        "https://javara.example.com"),
+                eventPublisher,
+                new ApplicationIdentityProperties("Test Suite App"),
+                new ApplicationBrandingProperties("JAVARA"));
+        UserService userService = new UserService(
+                userRepository,
+                new PasswordHashService(),
+                new SessionRevocationService(
+                        mock(UserSessionRepository.class), mock(RefreshTokenRepository.class)),
+                passwordPolicyService,
+                mock(UserRoleService.class),
+                emailNotificationService,
+                mock(EmailVerificationService.class),
+                mock(SuspiciousAuthenticationService.class),
+                Clock.fixed(NOW, ZoneOffset.UTC),
+                tenantScopeService);
+
+        ServiceResult<UserEntity> creation = userService.createUser(
+                new UserRequest(email, password, true));
+
+        assertEquals(HttpStatus.CREATED, creation.status());
+        UserEntity createdUser = creation.data();
+        assertNotNull(createdUser);
+        assertNotEquals(password, createdUser.getPassword());
+        when(userRepository.findByEmailForUpdate(email, null)).thenReturn(Optional.of(createdUser));
+        when(userRepository.findByIdForUpdate(createdUser.getId()))
+                .thenReturn(Optional.of(createdUser));
+
+        AccessTokenService accessTokenService = mock(AccessTokenService.class);
+        when(accessTokenService.issue(
+                        any(UserEntity.class),
+                        any(UUID.class),
+                        any(Instant.class),
+                        any()))
+                .thenReturn("access-token");
+        UserSessionRepository userSessionRepository = sessionRepository();
+        AuthService authService = service(
+                userService,
+                userRepository,
+                mock(RefreshTokenRepository.class),
+                accessTokenService,
+                mfaService(),
+                mock(SuspiciousAuthenticationService.class),
+                userSessionRepository,
+                Clock.fixed(NOW, ZoneOffset.UTC),
+                new SessionProperties(null, null, null, null, null),
+                true,
+                emailNotificationService);
+
+        AuthServiceResult login = authService.login(new LoginRequest(email, password));
+
+        assertEquals(HttpStatus.OK, login.status());
+        assertSame(createdUser, login.user());
+        ArgumentCaptor<EmailMessageEvent> eventCaptor = forClass(EmailMessageEvent.class);
+        verify(eventPublisher).publishEvent(eventCaptor.capture());
+        EmailMessageEvent event = eventCaptor.getValue();
+        assertEquals(EmailEventType.NEW_SESSION, event.type());
+        assertEquals(email, event.recipient());
+        assertEquals("New Test Suite App sign-in", event.subject());
+        assertTrue(event.body().contains("new Test Suite App session"));
     }
 
     @Test
@@ -879,6 +1021,32 @@ class AuthServiceTests {
             Clock clock,
             SessionProperties sessionProperties,
             boolean refreshTokenRotationEnabled) {
+        return service(
+                userService,
+                userRepository,
+                refreshRepository,
+                accessTokenService,
+                mfaService,
+                suspiciousAuthenticationService,
+                userSessionRepository,
+                clock,
+                sessionProperties,
+                refreshTokenRotationEnabled,
+                mock(EmailNotificationService.class));
+    }
+
+    private static AuthService service(
+            UserService userService,
+            UserRepository userRepository,
+            RefreshTokenRepository refreshRepository,
+            AccessTokenService accessTokenService,
+            MfaService mfaService,
+            SuspiciousAuthenticationService suspiciousAuthenticationService,
+            UserSessionRepository userSessionRepository,
+            Clock clock,
+            SessionProperties sessionProperties,
+            boolean refreshTokenRotationEnabled,
+            EmailNotificationService emailNotificationService) {
         when(suspiciousAuthenticationService.recordSuccessfulSource(
                         any(UserEntity.class),
                         org.mockito.ArgumentMatchers.isNull()))
@@ -901,7 +1069,7 @@ class AuthServiceTests {
                         "REFRESH_TOKEN",
                         refreshTokenRotationEnabled),
                 sessionProperties,
-                mock(EmailNotificationService.class),
+                emailNotificationService,
                 mfaService,
                 suspiciousAuthenticationService,
                 clock,
