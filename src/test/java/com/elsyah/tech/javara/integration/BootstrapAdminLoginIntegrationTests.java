@@ -11,16 +11,19 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -31,6 +34,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 import com.elsyah.tech.javara.entity.user.UserEntity;
+import com.elsyah.tech.javara.middleware.ratelimit.LoginRateLimitProperties;
 import com.elsyah.tech.javara.repository.auth.RefreshTokenRepository;
 import com.elsyah.tech.javara.repository.user.UserRepository;
 import com.elsyah.tech.javara.request.auth.LoginRequest;
@@ -43,6 +47,8 @@ import com.elsyah.tech.javara.testsupport.PostgresRedisTestSupport;
 @AutoConfigureMockMvc
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class BootstrapAdminLoginIntegrationTests extends PostgresRedisTestSupport {
+    private static final String LOGIN_RATE_LIMIT_KEY_PREFIX =
+            "test:javara:bootstrap-admin-login:" + UUID.randomUUID();
     private static final String BOOTSTRAP_EMAIL =
             "bootstrap-integration-" + UUID.randomUUID() + "@example.test";
     private static final String BOOTSTRAP_PASSWORD =
@@ -70,6 +76,12 @@ class BootstrapAdminLoginIntegrationTests extends PostgresRedisTestSupport {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
+    @Autowired
+    private StringRedisTemplate redisTemplate;
+
+    @Autowired
+    private LoginRateLimitProperties loginRateLimitProperties;
+
     @MockitoBean
     private EmailDelivery emailDelivery;
 
@@ -83,6 +95,20 @@ class BootstrapAdminLoginIntegrationTests extends PostgresRedisTestSupport {
         registry.add("app.security.bootstrap-admin.enabled", () -> true);
         registry.add("app.security.bootstrap-admin.email", () -> BOOTSTRAP_EMAIL);
         registry.add("app.security.bootstrap-admin.password", () -> BOOTSTRAP_PASSWORD);
+        registry.add("app.middleware.rate-limit.login.enabled", () -> true);
+        registry.add("app.middleware.rate-limit.login.max-requests", () -> 10);
+        registry.add("app.middleware.rate-limit.login.window", () -> "1m");
+        registry.add(
+                "app.middleware.rate-limit.login.key-prefix",
+                () -> LOGIN_RATE_LIMIT_KEY_PREFIX);
+    }
+
+    @BeforeEach
+    void clearLoginRateLimitKeys() {
+        var keys = redisTemplate.keys(LOGIN_RATE_LIMIT_KEY_PREFIX + ":*");
+        if (keys != null && !keys.isEmpty()) {
+            redisTemplate.delete(keys);
+        }
     }
 
     @Test
@@ -122,6 +148,11 @@ class BootstrapAdminLoginIntegrationTests extends PostgresRedisTestSupport {
     @Test
     void adminCreatedUserCanSignInAndReceivesNoticeBeforeTestDataIsCleaned()
             throws Exception {
+        assertThat(loginRateLimitProperties.enabled()).isTrue();
+        assertThat(loginRateLimitProperties.maxRequests()).isEqualTo(10);
+        assertThat(loginRateLimitProperties.window()).hasSeconds(60);
+        assertThat(loginRateLimitProperties.keyPrefix()).isEqualTo(LOGIN_RATE_LIMIT_KEY_PREFIX);
+
         MvcResult adminLogin = mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(
@@ -166,10 +197,22 @@ class BootstrapAdminLoginIntegrationTests extends PostgresRedisTestSupport {
                 Long.class,
                 createdUser.getId()))
                 .isEqualTo(1L);
+
+        var loginRateLimitKeys =
+                redisTemplate.keys(LOGIN_RATE_LIMIT_KEY_PREFIX + "*:ip:*");
+        assertThat(loginRateLimitKeys)
+                .as("Login limiter keys for configured prefix %s", LOGIN_RATE_LIMIT_KEY_PREFIX)
+                .hasSize(1);
+        String loginRateLimitKey = loginRateLimitKeys.iterator().next();
+        assertThat(redisTemplate.opsForValue().get(loginRateLimitKey)).isEqualTo("2");
+        assertThat(redisTemplate.getExpire(loginRateLimitKey, TimeUnit.MILLISECONDS))
+                .isPositive()
+                .isLessThanOrEqualTo(60_000L);
     }
 
     @AfterEach
     void cleanUpTestUsers() {
+        clearLoginRateLimitKeys();
         cleanUpUser(TEST_USER_EMAIL, false);
     }
 

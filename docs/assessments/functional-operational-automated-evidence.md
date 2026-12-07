@@ -491,7 +491,7 @@ Runtime: local Maven/JUnit on macOS, Eclipse Temurin `25.0.5+8`. Source base: Gi
 
 On 2026-12-07 at 23:02:27 +07:00, `./mvnw -Dtest=MfaServiceTests,EmailVerificationIntegrationTests test` passed 7 unit tests and 19 integration tests: 0 failures, 0 errors, 0 skipped (`BUILD SUCCESS`). Direct `MfaService` unit tests cover Email OTP challenge issuance and successful login verification, enrollment challenge issuance and successful enrollment verification, preferred-method change and disable, expiry-boundary rejection, maximum-attempt consumption, and publication of the recovery-required event.
 
-The integration suite uses Spring Boot/MockMvc with disposable PostgreSQL/Redis Testcontainers and recording email delivery. It verifies authenticated enrollment challenge issuance; a wrong enrollment code returning `401` without consuming the challenge, followed by the correct code returning `200`, enabling/preferencing `EMAIL_OTP`, consuming the challenge, and revoking the prior session; OTP sign-in invalid-ID/wrong-code/success/replay behavior through the HTTP endpoint; expiry rejection without incrementing attempts; maximum-attempt lockout through the HTTP endpoint with an isolated rate-limit key; and HTTP preference/disable routes plus persisted method state. Email is captured by a recording test delivery, not a live SMTP provider. Recovery completion remains a client/deployment integration responsibility; this application only publishes the recovery-required event.
+The integration suite uses Spring Boot/MockMvc with disposable PostgreSQL/Redis Testcontainers and recording email delivery. It verifies authenticated enrollment challenge issuance; a wrong enrollment code returning `401` without consuming the challenge, followed by the correct code returning `200`, enabling/preferencing `EMAIL_OTP`, consuming the challenge, and revoking the prior session; OTP sign-in invalid-ID/wrong-code/success/replay behavior through the HTTP endpoint; expiry rejection without incrementing attempts; maximum-attempt lockout through the HTTP endpoint with an isolated rate-limit key; and HTTP preference/disable routes plus persisted method state. Email is captured by a recording test delivery, not a live SMTP provider. At the time of this run, the built-in MFA recovery flows had not yet been added, so this evidence covers recovery-required event publication only. The later built-in recovery flows were exercised manually in [`OPS-MAN-089`](functional-operational-manual-evidence.md#ops-man-089); this automated run does not cover them.
 
 Runtime: local Maven/JUnit on macOS, Eclipse Temurin `25.0.5+8`. Source base: Git `a11faf7c03e6ce9251fcbc59aa495c0dc37acace`; `MfaService.java` SHA-256 `f30e926eedd292d6d5d912e1c5b11dde6a1c73b0cc9f8cf201bdd2217cffdb4e`; `MfaServiceTests.java` SHA-256 `8f0173a18ee9d99aa7815d987deff059057ba638158972eca57b51c7c952bfe8`; `EmailVerificationIntegrationTests.java` SHA-256 `e70604dc028bdf81cdb2c134dd43ecea39d230b15f0801e83f3458250afec796`.
 
@@ -508,9 +508,54 @@ On 2026-12-07 at 23:15:31 +07:00, `./mvnw -Dtest=MfaServiceTests,EmailVerificati
 
 On 2026-12-07 at 23:49:37 +07:00, `make test` also passed the setup-script regressions and the full Maven suite: 476 tests, 0 failures, 0 errors, 0 skipped (`BUILD SUCCESS`). The `EmailVerificationIntegrationTests` test context sets the login threshold to 1000 while leaving rate limiting enabled, because its normal authentication flows share the suite's Redis/IP bucket; `RedisRateLimitStoreIntegrationTests` separately retains the configured threshold-1 cases and verifies actual `429` responses.
 
-This verifies SMTP protocol delivery to the disposable Mailpit test server and the end-to-end enrollment flow; it does not verify an external SMTP provider, DNS, production TLS/authentication, or real mailbox deliverability. The existing email integration suite continues to use its recording test double. Recovery completion remains the consuming client's/deployment's responsibility; JAVARA publishes the recovery-required event only.
+This verifies SMTP protocol delivery to the disposable Mailpit test server and the end-to-end enrollment flow; it does not verify an external SMTP provider, DNS, production TLS/authentication, or real mailbox deliverability. The existing email integration suite continues to use its recording test double. This run predates built-in account recovery and covers enrollment only. `MfaRecoveryRequiredEvent` is a separate integration signal for downstream recovery handling; it is not the built-in `MfaRecoveryService` flow.
 
 Runtime: local Maven/JUnit on macOS, Eclipse Temurin `25.0.5+8`. Source base: Git `a11faf7c03e6ce9251fcbc59aa495c0dc37acace` (base/reference only; working tree was not clean); `EmailSmtpIntegrationTests.java` SHA-256 `2ff1b02fdb33d701f2012568579cf40512ab952ca36c0197cf3561833fb7a0df`; `EmailVerificationIntegrationTests.java` SHA-256 `4971145f8c96df42d00937f8de265fb29fcbbbe1fce24542a6f684c041162d6c`.
+
+### <a id="ops-auto-045"></a>OPS-AUTO-045 — Built-in MFA recovery service unit tests
+
+| Field | Value |
+|---|---|
+| Automated-test mapping | `mapped` |
+| Execution status | `completed` |
+| Result | `passed` |
+| Evidence provenance | `reproducible` |
+
+On 2026-12-08 at 04:12:14 +07:00, `bash scripts/maven.sh -Dtest=MfaRecoveryServiceTests test` passed 13 unit tests: 0 failures, 0 errors, 0 skipped (`BUILD SUCCESS`). The tests invoke the real `MfaRecoveryService` with repositories and downstream services mocked and a fixed clock. They cover disabled-mode rejection, shared-tenancy and permission/password denial, admin-assisted reset delegation and failure handling, audit and notice creation, email-link authorization with a hashed 15-minute token and session revocation, unavailable email delivery without mutation, successful one-time link completion, and rejection of expired, consumed, malformed, or mode-disabled links without resetting factors.
+
+The tests verify that `MfaRecoveryService` delegates factor removal and reenrollment state changes to `MfaService`; they do not replace the integration tests that verify the persisted factor/session outcomes. They do not cover the audit trail persistence implementation, every authorization boundary, or external SMTP delivery.
+
+Runtime: local Maven/JUnit; compiled for Java 25. Source base: Git `4accb57d6e72666d5efefcc9613a1b2038b650d6` (base/reference only; working tree was not clean); `MfaRecoveryService.java` SHA-256 `ea6c56f82e7bdb3dff0a0d12b1504b74302e5d33718136b88a5f8da195bbd49d`; `MfaRecoveryServiceTests.java` SHA-256 `a83d233c29b7916381f82242d2c9b29d0fccfa1945341a79f2d6c6b3a1eb9dc7`.
+
+### <a id="ops-auto-046"></a>OPS-AUTO-046 — Built-in MFA recovery integration tests
+
+| Field | Value |
+|---|---|
+| Automated-test mapping | `mapped` |
+| Execution status | `completed` |
+| Result | `passed` |
+| Evidence provenance | `reproducible` |
+
+On 2026-12-08 at approximately 04:20 +07:00, `bash scripts/maven.sh '-Dtest=EmailVerificationIntegrationTests,MfaRecoveryDisabledModeIntegrationTests' test` passed 25 integration tests: 0 failures, 0 errors, 0 skipped (`BUILD SUCCESS`). `EmailVerificationIntegrationTests` passed 24 cases and `MfaRecoveryDisabledModeIntegrationTests` passed 1.
+
+The HTTP/database tests verify admin-assisted reset and email-link authorization/confirmation, persisted audit records for successful recovery actions, factor removal and required reenrollment, session revocation, expired-link rejection, and single-use/replay rejection. Denial cases verify that both admin endpoints reject a caller without `mfa-recovery:manage` (`403`) and an authorized ADMIN using an incorrect password (`401`), without changing target factors, recovery state, tokens, audit records, or active sessions. A separate Spring context with recovery mode `DISABLED` verifies both endpoints reject an ADMIN that has the permission and correct password (`403`) without changing target state; the test also confirms the permission is present before exercising the disabled-mode guard.
+
+This run does not exercise custom-role allow behavior, external-IdP or inactive targets, shared-tenancy HTTP behavior, a production deployment, or external SMTP delivery. Those are not claimed as passed by this evidence.
+
+Runtime: local Maven/JUnit on macOS, Eclipse Temurin `25.0.5+8`; disposable PostgreSQL and Redis test services through `PostgresRedisTestSupport`; email delivery uses the suite's recording test implementation. Git `4accb57d6e72666d5efefcc9613a1b2038b650d6` is the base/reference only; the working tree was not clean. `EmailVerificationIntegrationTests.java` SHA-256 `d357aa6d93e9cea397a919ab35f162f12a8b348ea79b09e499e3993cf8d939b2`; `MfaRecoveryDisabledModeIntegrationTests.java` SHA-256 `b3de76675934f9f718c978f4543a64482fef860010779cbb7e3bede5cdb382a7`.
+
+### <a id="ops-auto-047"></a>OPS-AUTO-047 — Full project test suite after MFA recovery updates
+
+| Field | Value |
+|---|---|
+| Automated-test mapping | `mapped` |
+| Execution status | `completed` |
+| Result | `passed` |
+| Evidence provenance | `reproducible` |
+
+On 2026-12-08, the operator ran `make test`. The full suite completed with 500 tests, 0 failures, 0 errors, and 0 skipped (`BUILD SUCCESS`); total duration was 3 minutes 13 seconds, finishing at 06:10:20 +07:00. This is a local full-suite regression result, not a remote CI run or deployment test. It includes the earlier bootstrap-login rate-limit isolation fix and the current MFA recovery tests; it does not by itself establish exhaustive recovery coverage beyond the linked focused records.
+
+Runtime: local macOS 15.8.3 x86_64, Eclipse Temurin Java `25.0.5+8`, Maven Wrapper `3.10.1` (toolchain versions captured shortly before this run). Git `HEAD` was `4accb57d6e72666d5efefcc9613a1b2038b650d6`; the worktree was dirty, with no `src/main` changes reported. The modified test sources exercised by the run are identified by their SHA-256 fingerprints: `BootstrapAdminLoginIntegrationTests.java` `9bac9356e19b0be2079aa84c7facd3af82d86e38aae9881df4d272d98803edba`; `EmailVerificationIntegrationTests.java` `d357aa6d93e9cea397a919ab35f162f12a8b348ea79b09e499e3993cf8d939b2`; `MfaRecoveryDisabledModeIntegrationTests.java` `b3de76675934f9f718c978f4543a64482fef860010779cbb7e3bede5cdb382a7`; `MfaRecoveryServiceTests.java` `a83d233c29b7916381f82242d2c9b29d0fccfa1945341a79f2d6c6b3a1eb9dc7`. Documentation-only worktree changes do not affect the test inputs. The result verifies this recorded local worktree state; the resulting commit and remote CI remain to be checked.
 
 ## Source revision notes
 
@@ -571,6 +616,9 @@ Use Evidence ID to join these metadata tables to the detailed evidence records a
 | `OPS-AUTO-042` | a11faf7c03e6ce9251fcbc59aa495c0dc37acace (base; see source/test fingerprints in details) | not applicable (automated tests; no packaged JAR exercised) |
 | `OPS-AUTO-043` | a11faf7c03e6ce9251fcbc59aa495c0dc37acace (base; see source/test fingerprints in details) | not applicable (automated tests; no packaged JAR exercised) |
 | `OPS-AUTO-044` | a11faf7c03e6ce9251fcbc59aa495c0dc37acace (base/reference only; see test-source fingerprint in details) | not applicable (automated tests; no packaged JAR exercised) |
+| `OPS-AUTO-045` | 4accb57d6e72666d5efefcc9613a1b2038b650d6 (base/reference only; see source/test fingerprints in details) | not applicable (automated tests; no packaged JAR exercised) |
+| `OPS-AUTO-046` | 4accb57d6e72666d5efefcc9613a1b2038b650d6 (base/reference only; see test-source fingerprints in details) | not applicable (automated tests; no packaged JAR exercised) |
+| `OPS-AUTO-047` | 4accb57d6e72666d5efefcc9613a1b2038b650d6 (dirty worktree; see modified test-source fingerprints in details) | not applicable (automated tests; no packaged JAR exercised) |
 
 
 ### Test context
@@ -621,3 +669,6 @@ Use Evidence ID to join these metadata tables to the detailed evidence records a
 | `OPS-AUTO-042` | Local JUnit process; real `MfaService` with repository and OTP-delivery collaborators mocked | not applicable; no database used | 2026-12-07 22:16:22 +07:00 | Automated runner; operator not recorded |
 | `OPS-AUTO-043` | Local JUnit and Spring Boot/MockMvc integration tests; real `MfaService` | Unit tests use mocked collaborators; integration uses disposable PostgreSQL/Redis Testcontainers and recording email delivery | 2026-12-07 23:02:27 +07:00 | Automated runner; operator not recorded |
 | `OPS-AUTO-044` | Local Maven/JUnit and Spring Boot/MockMvc; disposable PostgreSQL/Redis and Mailpit SMTP Testcontainers | SMTP enrollment and OTP verification passed; the setup-script checks and all 476 Maven tests also passed | 2026-12-07 23:13–23:49 +07:00 | Automated runner; operator not recorded |
+| `OPS-AUTO-045` | Local Maven/JUnit; real `MfaRecoveryService` with repository and downstream-service collaborators mocked; fixed clock | not applicable; no database used | 2026-12-08 04:12:14 +07:00 | Automated runner; operator not recorded |
+| `OPS-AUTO-046` | Local Maven/JUnit; Spring Boot/MockMvc integration tests | Disposable PostgreSQL and Redis test services; recording email delivery | 2026-12-08 approximately 04:20 +07:00 | Automated runner; operator not recorded |
+| `OPS-AUTO-047` | Local macOS 15.8.3 x86_64; Temurin Java 25.0.5; Maven Wrapper 3.10.1; `make test` | Project-wide suite; database/service state managed by individual test contexts | 2026-12-08, finished 06:10:20 +07:00 | Automated runner; operator (user) |

@@ -36,6 +36,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 
+import com.elsyah.tech.javara.entity.auth.AdminMfaRecoveryAuditEntity;
 import com.elsyah.tech.javara.entity.auth.EmailVerificationTokenEntity;
 import com.elsyah.tech.javara.entity.auth.MfaMethod;
 import com.elsyah.tech.javara.entity.auth.PasswordResetTokenEntity;
@@ -43,6 +44,7 @@ import com.elsyah.tech.javara.entity.auth.UserMfaMethodEntity;
 import com.elsyah.tech.javara.entity.user.UserEntity;
 import com.elsyah.tech.javara.entity.user.UserRole;
 import com.elsyah.tech.javara.middleware.security.MfaProperties;
+import com.elsyah.tech.javara.repository.auth.AdminMfaRecoveryAuditRepository;
 import com.elsyah.tech.javara.repository.auth.AdminPasswordResetAuditRepository;
 import com.elsyah.tech.javara.repository.auth.EmailVerificationTokenRepository;
 import com.elsyah.tech.javara.repository.auth.MfaChallengeRepository;
@@ -113,6 +115,9 @@ class EmailVerificationIntegrationTests extends PostgresRedisTestSupport {
     private MfaRecoveryTokenRepository mfaRecoveryTokenRepository;
 
     @Autowired
+    private AdminMfaRecoveryAuditRepository mfaRecoveryAuditRepository;
+
+    @Autowired
     @Qualifier("mfaWebAuthnObjectMapper")
     private ObjectMapper webAuthnObjectMapper;
 
@@ -150,6 +155,10 @@ class EmailVerificationIntegrationTests extends PostgresRedisTestSupport {
 
     @AfterEach
     void cleanUpUsers() {
+        mfaRecoveryAuditRepository.deleteAll(mfaRecoveryAuditRepository.findAll().stream()
+                .filter(audit -> createdUserIds.contains(audit.getActorUserId())
+                        || createdUserIds.contains(audit.getTargetUserId()))
+                .toList());
         for (UUID userId : createdUserIds) {
             passwordResetAuditRepository.deleteByActorUserId(userId);
             passwordResetAuditRepository.deleteByTargetUserId(userId);
@@ -1068,6 +1077,8 @@ class EmailVerificationIntegrationTests extends PostgresRedisTestSupport {
                 .isEmpty());
         assertTrue(refreshTokenRepository.findByUserIdAndRevokedAtIsNull(target.getId()).isEmpty());
         assertTrue(emailDelivery.has(EmailEventType.MFA_RECOVERY_ADMIN_RESET));
+        assertRecoveryAudit(
+                admin.getId(), target.getId(), "ADMIN_RESET", "MFA-SUP-101");
         mockMvc.perform(get("/api/v1/auth/sessions")
                         .header("Authorization", "Bearer " + targetLogin.accessToken()))
                 .andExpect(status().isUnauthorized());
@@ -1076,6 +1087,73 @@ class EmailVerificationIntegrationTests extends PostgresRedisTestSupport {
                 new LoginRequest(target.getEmail(), "target-current-password-123"));
         assertEquals(HttpStatus.ACCEPTED, pending.status());
         assertEquals(MfaMethod.EMAIL_OTP, pending.mfaChallenge().method());
+    }
+
+    @Test
+    void adminWithoutRecoveryPermissionCannotResetOrAuthorizeMfa() throws Exception {
+        UserEntity admin = createVerifiedUser("admin-current-password-123");
+        UserEntity target = createVerifiedUser("target-current-password-123");
+        var adminLogin = authService.login(
+                new LoginRequest(admin.getEmail(), "admin-current-password-123"));
+        var targetLogin = authService.login(
+                new LoginRequest(target.getEmail(), "target-current-password-123"));
+        enableEmailOtpForLogin(target);
+        int activeRefreshTokens =
+                refreshTokenRepository.findByUserIdAndRevokedAtIsNull(target.getId()).size();
+
+        postAdminRecoveryRequest(
+                "/api/v1/admin/users/{userId}/security/mfa/force-reset",
+                target.getId(),
+                adminLogin.accessToken(),
+                "admin-current-password-123",
+                "MFA-SUP-104",
+                403);
+        postAdminRecoveryRequest(
+                "/api/v1/admin/users/{userId}/security/mfa/recovery/authorize",
+                target.getId(),
+                adminLogin.accessToken(),
+                "admin-current-password-123",
+                "MFA-SUP-105",
+                403);
+
+        assertRecoveryStateUnchanged(target, activeRefreshTokens);
+        mockMvc.perform(get("/api/v1/auth/sessions")
+                        .header("Authorization", "Bearer " + targetLogin.accessToken()))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void adminWithRecoveryPermissionButWrongPasswordCannotChangeTarget() throws Exception {
+        UserEntity admin = createVerifiedUser("admin-current-password-123");
+        userRoleService.replaceUserRoles(admin.getId(), null, List.of(UserRole.ADMIN.name()));
+        UserEntity target = createVerifiedUser("target-current-password-123");
+        var adminLogin = authService.login(
+                new LoginRequest(admin.getEmail(), "admin-current-password-123"));
+        var targetLogin = authService.login(
+                new LoginRequest(target.getEmail(), "target-current-password-123"));
+        enableEmailOtpForLogin(target);
+        int activeRefreshTokens =
+                refreshTokenRepository.findByUserIdAndRevokedAtIsNull(target.getId()).size();
+
+        postAdminRecoveryRequest(
+                "/api/v1/admin/users/{userId}/security/mfa/force-reset",
+                target.getId(),
+                adminLogin.accessToken(),
+                "incorrect-admin-password",
+                "MFA-SUP-106",
+                401);
+        postAdminRecoveryRequest(
+                "/api/v1/admin/users/{userId}/security/mfa/recovery/authorize",
+                target.getId(),
+                adminLogin.accessToken(),
+                "incorrect-admin-password",
+                "MFA-SUP-107",
+                401);
+
+        assertRecoveryStateUnchanged(target, activeRefreshTokens);
+        mockMvc.perform(get("/api/v1/auth/sessions")
+                        .header("Authorization", "Bearer " + targetLogin.accessToken()))
+                .andExpect(status().isOk());
     }
 
     @Test
@@ -1102,6 +1180,8 @@ class EmailVerificationIntegrationTests extends PostgresRedisTestSupport {
                                 """))
                 .andExpect(status().isAccepted());
 
+        assertRecoveryAudit(
+                admin.getId(), target.getId(), "EMAIL_LINK_AUTHORIZED", "MFA-SUP-102");
         EmailMessageEvent recoveryEmail = emailDelivery.last(EmailEventType.MFA_RECOVERY_LINK);
         assertEquals(target.getEmail(), recoveryEmail.recipient());
         String token = tokenFromBody(recoveryEmail.body());
@@ -1139,6 +1219,8 @@ class EmailVerificationIntegrationTests extends PostgresRedisTestSupport {
                 .orElseThrow()
                 .getConsumedAt());
         assertTrue(emailDelivery.has(EmailEventType.MFA_RECOVERY_COMPLETED));
+        assertRecoveryAudit(
+                target.getId(), target.getId(), "EMAIL_LINK_COMPLETED", "MFA-SUP-102");
         mockMvc.perform(get("/api/v1/auth/sessions")
                         .header("Authorization", "Bearer " + targetLogin.accessToken()))
                 .andExpect(status().isUnauthorized());
@@ -1314,6 +1396,50 @@ class EmailVerificationIntegrationTests extends PostgresRedisTestSupport {
         emailMfa.setCreatedAt(java.time.Instant.now());
         emailMfa.setUpdatedAt(java.time.Instant.now());
         userMfaMethodRepository.saveAndFlush(emailMfa);
+    }
+
+    private void postAdminRecoveryRequest(
+            String path,
+            UUID targetUserId,
+            String adminAccessToken,
+            String currentPassword,
+            String supportCaseReference,
+            int expectedStatus)
+            throws Exception {
+        mockMvc.perform(post(path, targetUserId)
+                        .header("Authorization", "Bearer " + adminAccessToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "currentPassword":"%s",
+                                  "supportCaseReference":"%s"
+                                }
+                                """.formatted(currentPassword, supportCaseReference)))
+                .andExpect(status().is(expectedStatus));
+    }
+
+    private void assertRecoveryStateUnchanged(UserEntity target, int activeRefreshTokens) {
+        UserEntity persisted = userRepository.findById(target.getId()).orElseThrow();
+        assertFalse(persisted.isMfaRecoveryRequired());
+        assertTrue(userMfaMethodRepository
+                .findByUserIdAndMethod(target.getId(), MfaMethod.EMAIL_OTP)
+                .isPresent());
+        assertEquals(
+                activeRefreshTokens,
+                refreshTokenRepository.findByUserIdAndRevokedAtIsNull(target.getId()).size());
+        assertTrue(mfaRecoveryTokenRepository.findAll().stream()
+                .noneMatch(token -> token.getUserId().equals(target.getId())));
+        assertTrue(mfaRecoveryAuditRepository.findAll().stream()
+                .noneMatch(audit -> target.getId().equals(audit.getTargetUserId())));
+    }
+
+    private void assertRecoveryAudit(
+            UUID actorUserId, UUID targetUserId, String action, String supportCaseReference) {
+        assertTrue(mfaRecoveryAuditRepository.findAll().stream()
+                .anyMatch(audit -> actorUserId.equals(audit.getActorUserId())
+                        && targetUserId.equals(audit.getTargetUserId())
+                        && action.equals(audit.getAction())
+                        && supportCaseReference.equals(audit.getSupportCaseReference())));
     }
 
     private AuthServiceResult loginWithEmailOtp(UserEntity user) {
