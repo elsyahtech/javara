@@ -49,6 +49,7 @@ import com.elsyah.tech.javara.entity.auth.MfaChallengeEntity;
 import com.elsyah.tech.javara.entity.auth.MfaChallengePurpose;
 import com.elsyah.tech.javara.entity.auth.MfaMethod;
 import com.elsyah.tech.javara.entity.auth.UserMfaMethodEntity;
+import com.elsyah.tech.javara.entity.user.AuthenticationSource;
 import com.elsyah.tech.javara.entity.user.UserEntity;
 import com.elsyah.tech.javara.middleware.security.JwtProperties;
 import com.elsyah.tech.javara.middleware.security.MfaProfile;
@@ -161,7 +162,8 @@ public class MfaService {
         }
 
         List<MfaMethod> enrolled = enrolledMethods(user.getId());
-        boolean enrollment = enrolled.isEmpty() && properties.required();
+        boolean enrollment = enrolled.isEmpty()
+                && (properties.required() || user.isMfaRecoveryRequired());
         if (enrolled.isEmpty() && !enrollment) {
             if (requestedMethod != null) {
                 return failure(HttpStatus.BAD_REQUEST, "MFA is not enabled for this account");
@@ -229,6 +231,10 @@ public class MfaService {
 
     @Transactional
     public ServiceResult<MfaStatusResponse> status(UUID userId) {
+        return status(userId, "MFA settings retrieved");
+    }
+
+    private ServiceResult<MfaStatusResponse> status(UUID userId, String message) {
         List<MfaMethod> enrolled = enrolledMethods(userId);
         MfaMethod preferred = preferredMethodOrNull(userId, enrolled);
         return success(
@@ -239,7 +245,7 @@ public class MfaService {
                         enrolled,
                         preferred),
                 HttpStatus.OK,
-                "MFA settings retrieved");
+                message);
     }
 
     @Transactional
@@ -293,7 +299,7 @@ public class MfaService {
         enableMethod(userId, MfaMethod.EMAIL_OTP);
         suspiciousAuthenticationService.securityChange(user, "email MFA was enrolled");
         revokeSessions(userId);
-        return status(userId);
+        return status(userId, "Email MFA enrolled successfully");
     }
 
     @Transactional
@@ -372,6 +378,11 @@ public class MfaService {
         challenge.setConsumedAt(clock.instant());
         if (challenge.getPurpose() == MfaChallengePurpose.REQUIRED_ENROLLMENT) {
             enableMethod(user.getId(), challenge.getMethod());
+            if (user.isMfaRecoveryRequired()) {
+                user.setMfaRecoveryRequired(false);
+                user.setUpdatedAt(clock.instant());
+                userRepository.saveAndFlush(user);
+            }
             suspiciousAuthenticationService.securityChange(
                     user, challenge.getMethod() == MfaMethod.WEBAUTHN
                             ? "a passkey was enrolled"
@@ -436,11 +447,44 @@ public class MfaService {
         }
         challenge.setConsumedAt(clock.instant());
         enableMethod(user.getId(), MfaMethod.WEBAUTHN);
+        if (user.isMfaRecoveryRequired()) {
+            user.setMfaRecoveryRequired(false);
+            user.setUpdatedAt(clock.instant());
+            userRepository.saveAndFlush(user);
+        }
         suspiciousAuthenticationService.securityChange(user, "a passkey was enrolled");
         return success(
                 new MfaLoginCompletion(user.getId(), MfaMethod.WEBAUTHN),
                 HttpStatus.OK,
                 "MFA enrollment successful");
+    }
+
+    @Transactional
+    public ServiceResult<Void> resetForRecovery(UUID userId) {
+        if (!properties.enabled()) {
+            return failure(HttpStatus.FORBIDDEN, "MFA is disabled by deployment policy");
+        }
+        Optional<UserEntity> optionalUser = userRepository.findByIdForUpdate(userId);
+        if (optionalUser.isEmpty()
+                || !Boolean.TRUE.equals(optionalUser.get().getIsActive())
+                || optionalUser.get().getAuthenticationSource() != AuthenticationSource.LOCAL) {
+            return failure(HttpStatus.CONFLICT, "MFA recovery is unavailable for this account");
+        }
+
+        UserEntity user = optionalUser.get();
+        Bytes stableId = webAuthnUserId(userId);
+        webAuthnCredentialRepository.findByUserId(stableId)
+                .forEach(credential ->
+                        webAuthnCredentialRepository.delete(credential.getCredentialId()));
+        webAuthnUserRepository.delete(stableId);
+        challengeRepository.deleteByUserId(userId);
+        methodRepository.deleteByUserId(userId);
+        suspiciousAuthenticationService.resetFailedAuthentication(user);
+        user.setMfaRecoveryRequired(true);
+        user.setUpdatedAt(clock.instant());
+        userRepository.saveAndFlush(user);
+        revokeSessions(userId);
+        return success(null, HttpStatus.OK, "MFA factors reset; reenrollment is required");
     }
 
     @Transactional
@@ -474,7 +518,7 @@ public class MfaService {
         suspiciousAuthenticationService.securityChange(
                 optionalUser.get(), "the preferred MFA method was changed");
         revokeSessions(userId);
-        return status(userId);
+        return status(userId, "Preferred MFA method updated");
     }
 
     @Transactional
@@ -527,7 +571,7 @@ public class MfaService {
         suspiciousAuthenticationService.securityChange(
                 optionalUser.get(), "an MFA method was disabled");
         revokeSessions(userId);
-        return status(userId);
+        return status(userId, "MFA method disabled successfully");
     }
 
     private ServiceResult<MfaChallengeResponse> issueOtpChallenge(

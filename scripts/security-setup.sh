@@ -80,6 +80,15 @@ validate_role_deletion_mode() {
     }
 }
 
+validate_mfa_recovery_mode() {
+    [[ "$1" == "DISABLED" || "$1" == "ADMIN_ASSISTED" \
+            || "$1" == "EMAIL_LINK" || "$1" == "BOTH" ]] || {
+        printf '%s\n' \
+            "MFA recovery mode must be DISABLED, ADMIN_ASSISTED, EMAIL_LINK, or BOTH." >&2
+        exit 1
+    }
+}
+
 if [[ ! -f "$APPLICATION_CONFIG" ]]; then
     printf '%s\n' "Run 'make setup' or 'make install' before 'make security-setup'." >&2
     exit 1
@@ -138,6 +147,7 @@ failed_mfa_action="$(read_value 'Failed-MFA action' 'LOCK_AND_NOTIFY')"
 security_change_enabled="$(read_value 'Enable security-change detection (true/false)' 'true')"
 security_change_action="$(read_value 'Security-change action' 'NOTIFY')"
 security_change_lock_duration="$(read_value 'Security-change lock duration' '15m')"
+mfa_recovery_mode="$(read_value 'MFA recovery mode (DISABLED/ADMIN_ASSISTED/EMAIL_LINK/BOTH)' 'DISABLED')"
 
 validate_duration "$idle_timeout" 43200000
 if [[ "$absolute_lifetime_enabled" == true ]]; then
@@ -168,6 +178,7 @@ validate_action "$failed_mfa_action"
 validate_boolean "$security_change_enabled"
 validate_action "$security_change_action"
 validate_duration "$security_change_lock_duration" 604800000
+validate_mfa_recovery_mode "$mfa_recovery_mode"
 
 printf '\n%s\n' "Security configuration summary:"
 if [[ "$idle_timeout_enabled" == true ]]; then
@@ -207,6 +218,7 @@ printf '  Failed MFA: %s, threshold %s in %s, %s, lock %s\n' \
     "$failed_mfa_action" "$failed_mfa_lock_duration"
 printf '  Security changes: %s, %s, lock %s\n' \
     "$security_change_enabled" "$security_change_action" "$security_change_lock_duration"
+printf '  MFA recovery mode: %s\n' "$mfa_recovery_mode"
 read -r -p "Save this security configuration? [y/N] " confirm
 if [[ "$confirm" != "y" && "$confirm" != "Y" ]]; then
     printf '%s\n' "Security configuration was not changed."
@@ -253,6 +265,8 @@ app:
         enabled: ${security_change_enabled}
         action: ${security_change_action}
         lock-duration: ${security_change_lock_duration}
+    mfa:
+      recovery-mode: ${mfa_recovery_mode}
 EOF
 commit_runtime_config "$temp_file" "$SECURITY_CONFIG"
 

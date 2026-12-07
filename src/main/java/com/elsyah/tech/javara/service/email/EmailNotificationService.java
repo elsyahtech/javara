@@ -216,6 +216,49 @@ public class EmailNotificationService {
                         + "a trusted contact channel.");
     }
 
+    public void mfaRecoveryLink(String recipient, String rawToken, Duration tokenTtl) {
+        String encodedToken = URLEncoder.encode(rawToken, StandardCharsets.UTF_8);
+        String recoveryUrl = settings.publicBaseUrl()
+                + "/api/v1/auth/mfa/recovery?token="
+                + encodedToken;
+        publish(
+                EmailEventType.MFA_RECOVERY_LINK,
+                recipient,
+                applicationIdentity.name() + " MFA recovery authorized",
+                "Support authorized recovery for your " + applicationIdentity.name()
+                        + " account. Use this single-use link to reset your enrolled MFA "
+                        + "factors:\n\n"
+                        + recoveryUrl
+                        + "\n\nThe link expires in " + tokenTtl
+                        + ". After using it, you must enroll an MFA method at your next sign-in. "
+                        + "If you did not expect this request, contact support using a trusted "
+                        + "channel.");
+    }
+
+    public void mfaRecoveryAdminResetNotice(String recipient) {
+        publish(
+                EmailEventType.MFA_RECOVERY_ADMIN_RESET,
+                recipient,
+                applicationIdentity.name() + " security alert: MFA recovery",
+                "An administrator reset the MFA factors on your "
+                        + applicationIdentity.name()
+                        + " account and revoked all active sessions. You must enroll an MFA "
+                        + "method at your next sign-in. If you did not expect this action, "
+                        + "contact support using a trusted channel.");
+    }
+
+    public void mfaRecoveryCompletedNotice(String recipient) {
+        publish(
+                EmailEventType.MFA_RECOVERY_COMPLETED,
+                recipient,
+                applicationIdentity.name() + " security alert: MFA recovery",
+                "Your " + applicationIdentity.name()
+                        + " account's MFA factors were reset using an authorized recovery link. "
+                        + "All active sessions were revoked and MFA enrollment is required at "
+                        + "your next sign-in. If you did not make this change, contact support "
+                        + "using a trusted channel.");
+    }
+
     public void emailChanged(String recipient) {
         publish(
                 EmailEventType.EMAIL_CHANGED,

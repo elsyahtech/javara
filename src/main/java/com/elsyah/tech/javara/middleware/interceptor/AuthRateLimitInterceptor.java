@@ -52,6 +52,7 @@ public class AuthRateLimitInterceptor implements HandlerInterceptor {
     private static final String PASSWORD_RESET_PATH = "/api/v1/auth/password/reset";
     private static final String PASSWORD_RESET_REQUEST_PATH =
             "/api/v1/auth/password/reset/request";
+    private static final String MFA_RECOVERY_PATH = "/api/v1/auth/mfa/recovery";
     private static final String SESSION_PATH_PREFIX = "/api/v1/auth/sessions/";
     private static final String SESSION_TERMINATE_ALL_PATH =
             "/api/v1/auth/sessions/terminate-all";
@@ -98,7 +99,8 @@ public class AuthRateLimitInterceptor implements HandlerInterceptor {
                     MFA_LOGIN_PASSKEY_ENROLL_PATH -> loginProperties;
             case REGISTER_PATH, EMAIL_VERIFICATION_RESEND_PATH, EMAIL_VERIFICATION_PATH ->
                     registerProperties;
-            case PASSWORD_RESET_PATH, PASSWORD_RESET_REQUEST_PATH -> sessionReauthProperties;
+            case PASSWORD_RESET_PATH, PASSWORD_RESET_REQUEST_PATH, MFA_RECOVERY_PATH ->
+                    sessionReauthProperties;
             case REFRESH_PATH -> refreshProperties;
             case PASSWORD_CHANGE_PATH, EMAIL_CHANGE_PATH -> sessionReauthProperties;
             default -> isSessionReauthenticationPath(path)
@@ -122,11 +124,19 @@ public class AuthRateLimitInterceptor implements HandlerInterceptor {
         boolean administratorRecoveryAuthorization =
                 path.startsWith(ADMIN_SESSION_PATH_PREFIX)
                         && path.endsWith("/password/recovery/authorize");
+        boolean administratorMfaForceReset =
+                path.startsWith(ADMIN_SESSION_PATH_PREFIX)
+                        && path.endsWith("/security/mfa/force-reset");
+        boolean administratorMfaRecoveryAuthorization =
+                path.startsWith(ADMIN_SESSION_PATH_PREFIX)
+                        && path.endsWith("/security/mfa/recovery/authorize");
         return SESSION_TERMINATE_ALL_PATH.equals(path)
                 || userSessionTermination
                 || administratorSessionTermination
                 || administratorEmailChange
                 || administratorEmergencyPasswordReset
-                || administratorRecoveryAuthorization;
+                || administratorRecoveryAuthorization
+                || administratorMfaForceReset
+                || administratorMfaRecoveryAuthorization;
     }
 }

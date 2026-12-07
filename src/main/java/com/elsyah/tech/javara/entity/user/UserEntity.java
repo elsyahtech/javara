@@ -66,6 +66,9 @@ public class UserEntity {
     @Column(name = "password_reset_support_required", nullable = false)
     private boolean passwordResetSupportRequired;
 
+    @Column(name = "mfa_recovery_required", nullable = false)
+    private boolean mfaRecoveryRequired;
+
     @Column(name = "failed_login_attempts", nullable = false)
     private int failedLoginAttempts;
 
@@ -151,6 +154,11 @@ public class UserEntity {
     public boolean isPasswordResetSupportRequired() { return passwordResetSupportRequired; }
     public void setPasswordResetSupportRequired(boolean passwordResetSupportRequired) {
         this.passwordResetSupportRequired = passwordResetSupportRequired;
+    }
+
+    public boolean isMfaRecoveryRequired() { return mfaRecoveryRequired; }
+    public void setMfaRecoveryRequired(boolean mfaRecoveryRequired) {
+        this.mfaRecoveryRequired = mfaRecoveryRequired;
     }
 
     public int getFailedLoginAttempts() { return failedLoginAttempts; }

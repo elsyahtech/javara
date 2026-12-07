@@ -124,8 +124,9 @@ correct password during that window requires step-up. In the `STANDARD` MFA
 profile, a one-time code may be sent to a verified email when no factor is
 enrolled. In the `PHISHING_RESISTANT` profile, step-up requires an enrolled
 WebAuthn authenticator; if none is available, login is denied and
-`MfaRecoveryRequiredEvent` is published for the deployment's verified recovery
-integration. Failed MFA attempts consume only their challenge's bounded
+`MfaRecoveryRequiredEvent` is published for integrations that provide their
+own verified recovery workflow; local accounts can instead use the configured
+JAVARA MFA recovery modes after out-of-band support verification. Failed MFA attempts consume only their challenge's bounded
 attempts. The risk window
 cannot be extended by further failures and clears after successful step-up or
 verified password recovery.

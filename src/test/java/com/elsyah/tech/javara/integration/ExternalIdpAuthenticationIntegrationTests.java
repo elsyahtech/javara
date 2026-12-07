@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.nio.charset.StandardCharsets;
@@ -152,6 +153,9 @@ class ExternalIdpAuthenticationIntegrationTests extends PostgresRedisTestSupport
         userIdsToCleanUp.forEach(userId ->
                 jdbcTemplate.update("DELETE FROM javara_users WHERE id = ?", userId));
         roleKeysToCleanUp.forEach(roleKey -> {
+            jdbcTemplate.update(
+                    "DELETE FROM javara_platform_role_audit_events WHERE role_key = ?",
+                    roleKey);
             jdbcTemplate.update(
                     "DELETE FROM javara_user_role_details WHERE role_id = "
                             + "(SELECT id FROM javara_user_roles WHERE role_key = ?)",
@@ -533,6 +537,62 @@ class ExternalIdpAuthenticationIntegrationTests extends PostgresRedisTestSupport
                                 }
                                 """))
                 .andExpect(status().isBadRequest());
+        assertThat(jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM javara_user_roles WHERE role_key = ?",
+                        Integer.class,
+                        "FORGED_PLATFORM_ROLE"))
+                .isZero();
+
+        String guardedRoleKey = "PLATFORM_PERMISSION_GUARD_"
+                + UUID.randomUUID().toString().replace("-", "").substring(0, 12).toUpperCase();
+        roleKeysToCleanUp.add(guardedRoleKey);
+        mockMvc.perform(post("/api/v1/roles")
+                        .header("Authorization", "Bearer platform-admin-token")
+                        .header(TenantContextFilter.TENANT_HEADER, tenant.key())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "key": "%s",
+                                  "displayName": "Platform permission guard",
+                                  "description": "Must remain unchanged after rejected update",
+                                  "permissions": ["auth:self"]
+                                }
+                                """.formatted(guardedRoleKey)))
+                .andExpect(status().isCreated());
+
+        mockMvc.perform(put("/api/v1/roles/{roleKey}", guardedRoleKey)
+                        .header("Authorization", "Bearer platform-admin-token")
+                        .header(TenantContextFilter.TENANT_HEADER, tenant.key())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "key": "%s",
+                                  "displayName": "Platform permission guard",
+                                  "description": "Must remain unchanged after rejected update",
+                                  "permissions": ["platform:roles:manage"]
+                                }
+                                """.formatted(guardedRoleKey)))
+                .andExpect(status().isBadRequest());
+        assertThat(jdbcTemplate.queryForList(
+                        """
+                        SELECT permission_key
+                        FROM javara_user_role_details
+                        WHERE role_id = (
+                            SELECT id FROM javara_user_roles WHERE role_key = ?
+                        )
+                        """,
+                        String.class,
+                        guardedRoleKey))
+                .containsExactly("auth:self");
+        assertThat(jdbcTemplate.queryForObject(
+                        """
+                        SELECT COUNT(*)
+                        FROM javara_platform_role_audit_events
+                        WHERE role_key = ? AND event_type = 'ROLE_UPDATED'
+                        """,
+                        Integer.class,
+                        guardedRoleKey))
+                .isZero();
     }
 
     @Test

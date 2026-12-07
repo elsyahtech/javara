@@ -62,6 +62,7 @@ public class ApiSecurityConfiguration {
             "/api/v1/auth/mfa/login/otp/verify",
             "/api/v1/auth/mfa/login/passkey/verify",
             "/api/v1/auth/mfa/login/passkey/enroll",
+            "/api/v1/auth/mfa/recovery",
             "/api/v1/auth/invitations/accept",
             "/api/v1/auth/email/verify",
             "/api/v1/auth/email/verification/resend",
@@ -168,7 +169,8 @@ public class ApiSecurityConfiguration {
                     .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler())
                     .ignoringRequestMatchers(
                             "/api/v1/auth/email/verify",
-                            "/api/v1/auth/password/reset"));
+                            "/api/v1/auth/password/reset",
+                            "/api/v1/auth/mfa/recovery"));
         } else {
             security.csrf(AbstractHttpConfigurer::disable);
         }

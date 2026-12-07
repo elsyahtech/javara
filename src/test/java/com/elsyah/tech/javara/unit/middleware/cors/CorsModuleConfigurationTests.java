@@ -96,6 +96,28 @@ class CorsModuleConfigurationTests {
     }
 
     @Test
+    void skipsCorsForSameOriginMfaRecoveryFormWithNullOrigin() {
+        contextRunner
+                .withPropertyValues(
+                        "app.web.cors.enabled=true",
+                        "app.web.cors.allowed-origins[0]=http://localhost:8080")
+                .run(context -> {
+                    CorsConfigurationSource source =
+                            context.getBean(CorsConfigurationSource.class);
+                    MockHttpServletRequest request = new MockHttpServletRequest(
+                            "POST", "/api/v1/auth/mfa/recovery");
+                    request.setServletPath("/api/v1/auth/mfa/recovery");
+                    request.addHeader("Origin", "null");
+                    request.addHeader("Sec-Fetch-Site", "same-origin");
+                    request.addHeader("Sec-Fetch-Mode", "navigate");
+                    request.addHeader("Sec-Fetch-Dest", "document");
+                    request.addHeader("Sec-Fetch-User", "?1");
+
+                    assertNull(source.getCorsConfiguration(request));
+                });
+    }
+
+    @Test
     void keepsCorsPolicyForCrossSiteEmailVerificationWithNullOrigin() {
         contextRunner
                 .withPropertyValues(
@@ -107,6 +129,28 @@ class CorsModuleConfigurationTests {
                     MockHttpServletRequest request = new MockHttpServletRequest(
                             "POST", "/api/v1/auth/email/verify");
                     request.setServletPath("/api/v1/auth/email/verify");
+                    request.addHeader("Origin", "null");
+                    request.addHeader("Sec-Fetch-Site", "cross-site");
+                    request.addHeader("Sec-Fetch-Mode", "navigate");
+                    request.addHeader("Sec-Fetch-Dest", "document");
+                    request.addHeader("Sec-Fetch-User", "?1");
+
+                    assertNotNull(source.getCorsConfiguration(request));
+                });
+    }
+
+    @Test
+    void keepsCorsPolicyForCrossSiteMfaRecoveryWithNullOrigin() {
+        contextRunner
+                .withPropertyValues(
+                        "app.web.cors.enabled=true",
+                        "app.web.cors.allowed-origins[0]=http://localhost:8080")
+                .run(context -> {
+                    CorsConfigurationSource source =
+                            context.getBean(CorsConfigurationSource.class);
+                    MockHttpServletRequest request = new MockHttpServletRequest(
+                            "POST", "/api/v1/auth/mfa/recovery");
+                    request.setServletPath("/api/v1/auth/mfa/recovery");
                     request.addHeader("Origin", "null");
                     request.addHeader("Sec-Fetch-Site", "cross-site");
                     request.addHeader("Sec-Fetch-Mode", "navigate");

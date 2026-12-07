@@ -406,6 +406,10 @@ For browser cookies and CSRF, see the
 | `POST /api/v1/admin/users/{userId}/email/change` | ADMIN | Requires the administrator's current password and confirmation of the new address |
 | `POST /api/v1/admin/users/{userId}/security/force-password-reset` | ADMIN | Emergency action: replaces the password with an undisclosed random secret, revokes sessions, locks sign-in, and emails an admin-authored notice |
 | `POST /api/v1/admin/users/{userId}/password/recovery/authorize` | ADMIN | After out-of-band support verification, sends a one-time link for the user to choose a password |
+| `POST /api/v1/admin/users/{userId}/security/mfa/force-reset` | `mfa-recovery:manage` | After out-of-band support verification, resets MFA factors, revokes sessions, and requires reenrollment |
+| `POST /api/v1/admin/users/{userId}/security/mfa/recovery/authorize` | `mfa-recovery:manage` | After out-of-band support verification, emails a single-use MFA reset link to the verified address |
+| `GET /api/v1/auth/mfa/recovery?token=...` | Public one-time token | Displays the recovery confirmation form without consuming the token |
+| `POST /api/v1/auth/mfa/recovery` | Public one-time token | Consumes the confirmation and resets MFA factors |
 | `POST /api/v1/auth/login` | Public | Returns tokens or an MFA challenge; unverified accounts receive the generic invalid-credentials response |
 | `POST /api/v1/auth/mfa/login/otp/verify` | Public MFA challenge | Verifies a one-time code from a configured provider; issues tokens only after successful verification |
 | `POST /api/v1/auth/mfa/login/passkey/verify` | Public MFA challenge | Verifies a WebAuthn assertion; issues tokens only after successful verification |
@@ -832,6 +836,63 @@ delivery fails, support must verify the case again and issue a new authorization
 If the user's current email is unverified, the emergency lock still applies,
 but no email is sent; support must restore a verified contact channel before
 authorizing recovery.
+
+MFA recovery is configured separately with `app.security.mfa.recovery-mode`
+using `DISABLED` (default), `ADMIN_ASSISTED`, `EMAIL_LINK`, or `BOTH`. The
+`make security-setup` wizard writes this setting to `config/security.yml`.
+Each administrator request below requires `mfa-recovery:manage`, the
+administrator's current password, and a support case reference. Verify the
+user through a separate trusted support channel before calling either route.
+The migration grants this permission to the built-in `ADMIN` role; custom
+roles require an explicit assignment. These routes currently support local
+accounts in `SINGLE` tenancy mode.
+
+For direct support-assisted reset, select `ADMIN_ASSISTED` or `BOTH`:
+
+```http
+POST /api/v1/admin/users/{userId}/security/mfa/force-reset
+Content-Type: application/json
+Authorization: Bearer <admin-access-token>
+```
+
+```json
+{
+  "currentPassword": "admin-current-secret",
+  "supportCaseReference": "MFA-SUP-1234"
+}
+```
+
+JAVARA removes enrolled factors, outstanding MFA challenges and WebAuthn
+credentials, revokes all active sessions, clears failed-authentication risk
+counters, and requires MFA reenrollment at the user's next login. When email
+delivery is enabled, a security notice is sent to a verified email address.
+
+For email-link recovery, select `EMAIL_LINK` or `BOTH` and ensure email
+delivery is enabled. After support verification, authorize the email:
+
+```http
+POST /api/v1/admin/users/{userId}/security/mfa/recovery/authorize
+Content-Type: application/json
+Authorization: Bearer <admin-access-token>
+```
+
+```json
+{
+  "currentPassword": "admin-current-secret",
+  "supportCaseReference": "MFA-SUP-1234"
+}
+```
+
+The target must be an active local account with a verified email. Authorization
+revokes sessions immediately and sends a single-use link that expires after 15
+minutes. Its `GET /api/v1/auth/mfa/recovery?token=...` page does not consume
+the token; the user must submit the form with `POST
+/api/v1/auth/mfa/recovery`. Completion resets factors and forces reenrollment
+at the next login. The link proves possession of the mailbox only; support
+must verify identity before authorizing it. Recovery tokens are stored as
+hashes; redact the URL token from query logs and monitoring. These endpoints
+do not reset the user's password, and JAVARA MFA recovery does not apply to
+external-identity-provider accounts.
 
 An incorrect current password returns `401 Unauthorized`; reusing the current
 password or selecting a password in the configured common/breached-password

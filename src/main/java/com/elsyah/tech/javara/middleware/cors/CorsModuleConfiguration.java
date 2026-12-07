@@ -24,6 +24,7 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 public class CorsModuleConfiguration {
     private static final String EMAIL_VERIFICATION_PATH = "/api/v1/auth/email/verify";
     private static final String PASSWORD_RESET_PATH = "/api/v1/auth/password/reset";
+    private static final String MFA_RECOVERY_PATH = "/api/v1/auth/mfa/recovery";
 
     @Bean
     @ConditionalOnProperty(prefix = "app.web.cors", name = "enabled", havingValue = "true")
@@ -48,7 +49,8 @@ public class CorsModuleConfiguration {
         String servletPath = request.getServletPath();
         return "POST".equalsIgnoreCase(request.getMethod())
                 && (EMAIL_VERIFICATION_PATH.equals(servletPath)
-                        || PASSWORD_RESET_PATH.equals(servletPath))
+                        || PASSWORD_RESET_PATH.equals(servletPath)
+                        || MFA_RECOVERY_PATH.equals(servletPath))
                 && "null".equals(request.getHeader(HttpHeaders.ORIGIN))
                 && "same-origin".equals(request.getHeader("Sec-Fetch-Site"))
                 && "navigate".equals(request.getHeader("Sec-Fetch-Mode"))

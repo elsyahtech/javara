@@ -42,9 +42,11 @@ import com.elsyah.tech.javara.entity.auth.PasswordResetTokenEntity;
 import com.elsyah.tech.javara.entity.auth.UserMfaMethodEntity;
 import com.elsyah.tech.javara.entity.user.UserEntity;
 import com.elsyah.tech.javara.entity.user.UserRole;
+import com.elsyah.tech.javara.middleware.security.MfaProperties;
 import com.elsyah.tech.javara.repository.auth.AdminPasswordResetAuditRepository;
 import com.elsyah.tech.javara.repository.auth.EmailVerificationTokenRepository;
 import com.elsyah.tech.javara.repository.auth.MfaChallengeRepository;
+import com.elsyah.tech.javara.repository.auth.MfaRecoveryTokenRepository;
 import com.elsyah.tech.javara.repository.auth.PasswordResetTokenRepository;
 import com.elsyah.tech.javara.repository.auth.RefreshTokenRepository;
 import com.elsyah.tech.javara.repository.auth.UserMfaMethodRepository;
@@ -69,7 +71,9 @@ import tools.jackson.databind.ObjectMapper;
         "app.branding.powered-by=JAVARA",
         "app.security.jwt.signing-key=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
         "app.security.jwt.transport=BEARER",
+        "app.security.mfa.recovery-mode=BOTH",
         "app.security.bootstrap-admin.enabled=false",
+        "app.middleware.rate-limit.login.max-requests=1000",
         "app.middleware.rate-limit.register.max-requests=100",
         "app.middleware.rate-limit.session-reauth.max-requests=100",
         "app.email.enabled=true",
@@ -106,6 +110,9 @@ class EmailVerificationIntegrationTests extends PostgresRedisTestSupport {
     private MfaChallengeRepository mfaChallengeRepository;
 
     @Autowired
+    private MfaRecoveryTokenRepository mfaRecoveryTokenRepository;
+
+    @Autowired
     @Qualifier("mfaWebAuthnObjectMapper")
     private ObjectMapper webAuthnObjectMapper;
 
@@ -123,6 +130,9 @@ class EmailVerificationIntegrationTests extends PostgresRedisTestSupport {
 
     @Autowired
     private MfaService mfaService;
+
+    @Autowired
+    private MfaProperties mfaProperties;
 
     @Autowired
     private JwtDecoder jwtDecoder;
@@ -144,6 +154,7 @@ class EmailVerificationIntegrationTests extends PostgresRedisTestSupport {
             passwordResetAuditRepository.deleteByActorUserId(userId);
             passwordResetAuditRepository.deleteByTargetUserId(userId);
             mfaChallengeRepository.deleteByUserId(userId);
+            mfaRecoveryTokenRepository.deleteByUserId(userId);
             userMfaMethodRepository.deleteByUserId(userId);
             webAuthnUserRepository.delete(webAuthnUserId(userId));
             passwordResetTokenRepository.deleteByUserId(userId);
@@ -160,15 +171,7 @@ class EmailVerificationIntegrationTests extends PostgresRedisTestSupport {
     void emailMfaRequiresVerificationBeforeIssuingTokensAndConsumesChallenge()
             throws Exception {
         UserEntity target = createVerifiedUser("target-current-password-123");
-        UserMfaMethodEntity emailMfa = new UserMfaMethodEntity();
-        emailMfa.setId(UUID.randomUUID());
-        emailMfa.setUserId(target.getId());
-        emailMfa.setMethod(MfaMethod.EMAIL_OTP);
-        emailMfa.setEnabled(true);
-        emailMfa.setPreferred(true);
-        emailMfa.setCreatedAt(java.time.Instant.now());
-        emailMfa.setUpdatedAt(java.time.Instant.now());
-        userMfaMethodRepository.saveAndFlush(emailMfa);
+        enableEmailOtpForLogin(target);
 
         AuthServiceResult pending = authService.login(
                 new LoginRequest(target.getEmail(), "target-current-password-123"));
@@ -188,10 +191,12 @@ class EmailVerificationIntegrationTests extends PostgresRedisTestSupport {
         assertTrue(code.matches("[0-9]{8}"));
 
         String incorrectCode = "00000000".equals(code) ? "00000001" : "00000000";
-        assertEquals(
-                HttpStatus.UNAUTHORIZED,
-                authService.verifyMfaOtpLogin(
-                        pending.mfaChallenge().challengeId(), incorrectCode).status());
+        mockMvc.perform(post("/api/v1/auth/mfa/login/otp/verify")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"challengeId":"%s","code":"%s"}
+                                """.formatted(UUID.randomUUID(), code)))
+                .andExpect(status().isUnauthorized());
         mockMvc.perform(post("/api/v1/auth/mfa/login/otp/verify")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("""
@@ -201,23 +206,109 @@ class EmailVerificationIntegrationTests extends PostgresRedisTestSupport {
                 .andExpect(status().isUnauthorized())
                 .andExpect(content().string(containsString(
                         "MFA challenge is invalid, expired, or has already been used")));
-        AuthServiceResult authenticated = authService.verifyMfaOtpLogin(
-                pending.mfaChallenge().challengeId(), code);
-        assertEquals(HttpStatus.OK, authenticated.status());
-        assertNotNull(authenticated.accessToken());
-        assertNotNull(authenticated.refreshToken());
+
+        String authenticatedResponse = mockMvc.perform(
+                        post("/api/v1/auth/mfa/login/otp/verify")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("""
+                                        {"challengeId":"%s","code":"%s"}
+                                        """.formatted(
+                                                pending.mfaChallenge().challengeId(), code)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.accessToken").isNotEmpty())
+                .andExpect(jsonPath("$.data.refreshToken").isNotEmpty())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        String accessToken = webAuthnObjectMapper.readTree(authenticatedResponse)
+                .path("data")
+                .path("accessToken")
+                .asText();
         assertEquals(
                 List.of("pwd", "otp"),
-                jwtDecoder.decode(authenticated.accessToken()).getClaimAsStringList("amr"));
+                jwtDecoder.decode(accessToken).getClaimAsStringList("amr"));
         assertEquals(
                 "pwd,otp",
                 refreshTokenRepository.findByUserIdAndRevokedAtIsNull(target.getId())
                         .getFirst()
                         .getAuthenticationMethods());
+        mockMvc.perform(post("/api/v1/auth/mfa/login/otp/verify")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"challengeId":"%s","code":"%s"}
+                                """.formatted(
+                                        pending.mfaChallenge().challengeId(), code)))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void expiredEmailMfaChallengeIsRejectedWithoutIncrementingAttempts() throws Exception {
+        UserEntity target = createVerifiedUser("target-current-password-123");
+        enableEmailOtpForLogin(target);
+        AuthServiceResult pending = authService.login(
+                new LoginRequest(target.getEmail(), "target-current-password-123"));
+        UUID challengeId = pending.mfaChallenge().challengeId();
+        var challenge = mfaChallengeRepository.findById(challengeId).orElseThrow();
+        challenge.setExpiresAt(java.time.Instant.now().minusSeconds(1));
+        mfaChallengeRepository.saveAndFlush(challenge);
+
+        mockMvc.perform(post("/api/v1/auth/mfa/login/otp/verify")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"challengeId":"%s","code":"12345678"}
+                                """.formatted(challengeId)))
+                .andExpect(status().isUnauthorized());
+
+        var rejectedChallenge = mfaChallengeRepository.findById(challengeId).orElseThrow();
+        assertEquals(0, rejectedChallenge.getAttempts());
+        assertNull(rejectedChallenge.getConsumedAt());
+    }
+
+    @Test
+    void emailMfaChallengeIsConsumedAfterMaximumFailedAttempts() throws Exception {
+        UserEntity target = createVerifiedUser("target-current-password-123");
+        enableEmailOtpForLogin(target);
+        AuthServiceResult pending = authService.login(
+                new LoginRequest(target.getEmail(), "target-current-password-123"));
+        UUID challengeId = pending.mfaChallenge().challengeId();
+        EmailMessageEvent codeEmail = emailDelivery.last(EmailEventType.MFA_ONE_TIME_CODE);
+        String marker = "complete sign-in to your Integration Portal account: ";
+        int codeStart = codeEmail.body().indexOf(marker) + marker.length();
+        String code = codeEmail.body().substring(codeStart, codeStart + 8);
+        String incorrectCode = "00000000".equals(code) ? "00000001" : "00000000";
+        String remoteAddress = UUID.randomUUID().toString();
+
+        for (int attempt = 1; attempt <= mfaProperties.maxAttempts(); attempt++) {
+            mockMvc.perform(post("/api/v1/auth/mfa/login/otp/verify")
+                            .with(request -> {
+                                request.setRemoteAddr(remoteAddress);
+                                return request;
+                            })
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"challengeId":"%s","code":"%s"}
+                                    """.formatted(challengeId, incorrectCode)))
+                    .andExpect(status().isUnauthorized());
+            assertEquals(
+                    attempt,
+                    mfaChallengeRepository.findById(challengeId).orElseThrow().getAttempts());
+        }
+
+        var lockedChallenge = mfaChallengeRepository.findById(challengeId).orElseThrow();
+        assertNotNull(lockedChallenge.getConsumedAt());
+        mockMvc.perform(post("/api/v1/auth/mfa/login/otp/verify")
+                        .with(request -> {
+                            request.setRemoteAddr(remoteAddress);
+                            return request;
+                        })
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"challengeId":"%s","code":"%s"}
+                                """.formatted(challengeId, code)))
+                .andExpect(status().isUnauthorized());
         assertEquals(
-                HttpStatus.UNAUTHORIZED,
-                authService.verifyMfaOtpLogin(
-                        pending.mfaChallenge().challengeId(), code).status());
+                mfaProperties.maxAttempts(),
+                mfaChallengeRepository.findById(challengeId).orElseThrow().getAttempts());
     }
 
     @Test
@@ -241,6 +332,127 @@ class EmailVerificationIntegrationTests extends PostgresRedisTestSupport {
         assertTrue(codeEmail.body().contains(
                 "This code is only for MFA setup and cannot be used to sign in."));
         assertFalse(codeEmail.body().contains("complete sign-in"));
+    }
+
+    @Test
+    void emailMfaEnrollmentRejectsWrongCodeThenEnablesMethodAndRevokesSession()
+            throws Exception {
+        UserEntity target = createVerifiedUser("target-current-password-123");
+        AuthServiceResult login = authService.login(
+                new LoginRequest(target.getEmail(), "target-current-password-123"));
+        assertEquals(HttpStatus.OK, login.status());
+        assertEquals(
+                1,
+                refreshTokenRepository.findByUserIdAndRevokedAtIsNull(target.getId()).size());
+
+        String enrollmentResponse = mockMvc.perform(post("/api/v1/auth/mfa/email/enroll")
+                        .header("Authorization", "Bearer " + login.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"currentPassword":"target-current-password-123"}
+                                """))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.data.action").value("ENROLL"))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        UUID challengeId = UUID.fromString(webAuthnObjectMapper.readTree(enrollmentResponse)
+                .path("data")
+                .path("challengeId")
+                .asText());
+        EmailMessageEvent codeEmail = emailDelivery.last(EmailEventType.MFA_ONE_TIME_CODE);
+        String marker = "Use this one-time code to enroll email OTP MFA for your "
+                + "Integration Portal account: ";
+        int codeStart = codeEmail.body().indexOf(marker) + marker.length();
+        String code = codeEmail.body().substring(codeStart, codeStart + 8);
+        assertTrue(code.matches("[0-9]{8}"));
+        String incorrectCode = "00000000".equals(code) ? "00000001" : "00000000";
+
+        mockMvc.perform(post("/api/v1/auth/mfa/email/enroll/verify")
+                        .header("Authorization", "Bearer " + login.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"challengeId":"%s","code":"%s"}
+                                """.formatted(challengeId, incorrectCode)))
+                .andExpect(status().isUnauthorized());
+        var pendingChallenge = mfaChallengeRepository.findById(challengeId).orElseThrow();
+        assertEquals(1, pendingChallenge.getAttempts());
+        assertNull(pendingChallenge.getConsumedAt());
+
+        mockMvc.perform(post("/api/v1/auth/mfa/email/enroll/verify")
+                        .header("Authorization", "Bearer " + login.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"challengeId":"%s","code":"%s"}
+                                """.formatted(challengeId, code)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.message").value("Email MFA enrolled successfully"))
+                .andExpect(jsonPath("$.data.enabled").value(true))
+                .andExpect(jsonPath("$.data.enrolledMethods[0]").value("EMAIL_OTP"))
+                .andExpect(jsonPath("$.data.preferredMethod").value("EMAIL_OTP"));
+
+        var completedChallenge = mfaChallengeRepository.findById(challengeId).orElseThrow();
+        assertNotNull(completedChallenge.getConsumedAt());
+        UserMfaMethodEntity enrolledMethod = userMfaMethodRepository
+                .findByUserIdAndMethod(target.getId(), MfaMethod.EMAIL_OTP)
+                .orElseThrow();
+        assertTrue(enrolledMethod.isEnabled());
+        assertTrue(enrolledMethod.isPreferred());
+        assertTrue(refreshTokenRepository
+                .findByUserIdAndRevokedAtIsNull(target.getId()).isEmpty());
+        mockMvc.perform(get("/api/v1/auth/sessions")
+                        .header("Authorization", "Bearer " + login.accessToken()))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void mfaPreferenceAndDisableRoutesUpdateMethodsAndRevokeSessions() throws Exception {
+        UserEntity target = createVerifiedUser("target-current-password-123");
+        enableEmailOtpForLogin(target);
+        AuthServiceResult authenticated = loginWithEmailOtp(target);
+
+        mockMvc.perform(post("/api/v1/auth/mfa/preference")
+                        .header("Authorization", "Bearer " + authenticated.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "method":"EMAIL_OTP",
+                                  "currentPassword":"target-current-password-123"
+                                }
+                                """))
+                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$.message").value("Preferred MFA method updated"))
+                .andExpect(jsonPath("$.data.enabled").value(true))
+                .andExpect(jsonPath("$.data.preferredMethod").value("EMAIL_OTP"));
+        assertTrue(userMfaMethodRepository
+                .findByUserIdAndMethod(target.getId(), MfaMethod.EMAIL_OTP)
+                .orElseThrow()
+                .isPreferred());
+        mockMvc.perform(get("/api/v1/auth/sessions")
+                        .header("Authorization", "Bearer " + authenticated.accessToken()))
+                .andExpect(status().isUnauthorized());
+
+        AuthServiceResult reauthenticated = loginWithEmailOtp(target);
+        mockMvc.perform(post("/api/v1/auth/mfa/disable")
+                        .header("Authorization", "Bearer " + reauthenticated.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "method":"EMAIL_OTP",
+                                  "currentPassword":"target-current-password-123"
+                                }
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.message").value("MFA method disabled successfully"))
+                .andExpect(jsonPath("$.data.enabled").value(false));
+        assertTrue(userMfaMethodRepository
+                .findByUserIdAndMethod(target.getId(), MfaMethod.EMAIL_OTP)
+                .isEmpty());
+        assertTrue(refreshTokenRepository
+                .findByUserIdAndRevokedAtIsNull(target.getId()).isEmpty());
+        mockMvc.perform(get("/api/v1/auth/sessions")
+                        .header("Authorization", "Bearer " + reauthenticated.accessToken()))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test
@@ -819,6 +1031,174 @@ class EmailVerificationIntegrationTests extends PostgresRedisTestSupport {
     }
 
     @Test
+    void adminAssistedMfaRecoveryRevokesSessionsAndRequiresReenrollment() throws Exception {
+        UserEntity admin = createVerifiedUser("admin-current-password-123");
+        userRoleService.replaceUserRoles(admin.getId(), null, List.of(UserRole.ADMIN.name()));
+        UserEntity target = createVerifiedUser("target-current-password-123");
+        var adminLogin = authService.login(
+                new LoginRequest(admin.getEmail(), "admin-current-password-123"));
+        var targetLogin = authService.login(
+                new LoginRequest(target.getEmail(), "target-current-password-123"));
+        enableEmailOtpForLogin(target);
+        target.setFailedMfaAttempts(3);
+        target.setMfaFailureWindowStartedAt(java.time.Instant.now().minusSeconds(30));
+        target.setFailedAuthenticationRiskUntil(java.time.Instant.now().plusSeconds(600));
+        userRepository.saveAndFlush(target);
+
+        mockMvc.perform(post(
+                                "/api/v1/admin/users/{userId}/security/mfa/force-reset",
+                                target.getId())
+                        .header("Authorization", "Bearer " + adminLogin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "currentPassword":"admin-current-password-123",
+                                  "supportCaseReference":"MFA-SUP-101"
+                                }
+                                """))
+                .andExpect(status().isAccepted());
+
+        UserEntity recovered = userRepository.findById(target.getId()).orElseThrow();
+        assertTrue(recovered.isMfaRecoveryRequired());
+        assertEquals(0, recovered.getFailedMfaAttempts());
+        assertNull(recovered.getMfaFailureWindowStartedAt());
+        assertNull(recovered.getFailedAuthenticationRiskUntil());
+        assertTrue(userMfaMethodRepository
+                .findByUserIdAndMethod(target.getId(), MfaMethod.EMAIL_OTP)
+                .isEmpty());
+        assertTrue(refreshTokenRepository.findByUserIdAndRevokedAtIsNull(target.getId()).isEmpty());
+        assertTrue(emailDelivery.has(EmailEventType.MFA_RECOVERY_ADMIN_RESET));
+        mockMvc.perform(get("/api/v1/auth/sessions")
+                        .header("Authorization", "Bearer " + targetLogin.accessToken()))
+                .andExpect(status().isUnauthorized());
+
+        AuthServiceResult pending = authService.login(
+                new LoginRequest(target.getEmail(), "target-current-password-123"));
+        assertEquals(HttpStatus.ACCEPTED, pending.status());
+        assertEquals(MfaMethod.EMAIL_OTP, pending.mfaChallenge().method());
+    }
+
+    @Test
+    void emailLinkMfaRecoveryIsSingleUseAndRequiresReenrollment() throws Exception {
+        UserEntity admin = createVerifiedUser("admin-current-password-123");
+        userRoleService.replaceUserRoles(admin.getId(), null, List.of(UserRole.ADMIN.name()));
+        UserEntity target = createVerifiedUser("target-current-password-123");
+        var adminLogin = authService.login(
+                new LoginRequest(admin.getEmail(), "admin-current-password-123"));
+        var targetLogin = authService.login(
+                new LoginRequest(target.getEmail(), "target-current-password-123"));
+        enableEmailOtpForLogin(target);
+
+        mockMvc.perform(post(
+                                "/api/v1/admin/users/{userId}/security/mfa/recovery/authorize",
+                                target.getId())
+                        .header("Authorization", "Bearer " + adminLogin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "currentPassword":"admin-current-password-123",
+                                  "supportCaseReference":"MFA-SUP-102"
+                                }
+                                """))
+                .andExpect(status().isAccepted());
+
+        EmailMessageEvent recoveryEmail = emailDelivery.last(EmailEventType.MFA_RECOVERY_LINK);
+        assertEquals(target.getEmail(), recoveryEmail.recipient());
+        String token = tokenFromBody(recoveryEmail.body());
+        var storedToken = mfaRecoveryTokenRepository.findAll().stream()
+                .filter(item -> item.getUserId().equals(target.getId()))
+                .findFirst()
+                .orElseThrow();
+        assertStoredHashMatchesToken(storedToken, token);
+        assertEquals(
+                15 * 60,
+                java.time.Duration.between(
+                        storedToken.getCreatedAt(), storedToken.getExpiresAt()).getSeconds());
+        assertNull(storedToken.getConsumedAt());
+        assertTrue(refreshTokenRepository.findByUserIdAndRevokedAtIsNull(target.getId()).isEmpty());
+
+        mockMvc.perform(get("/api/v1/auth/mfa/recovery").param("token", token))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Reset MFA factors")));
+        assertNull(mfaRecoveryTokenRepository.findById(storedToken.getId())
+                .orElseThrow()
+                .getConsumedAt());
+
+        mockMvc.perform(post("/api/v1/auth/mfa/recovery")
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .param("token", token))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("MFA recovery complete")));
+
+        assertTrue(userRepository.findById(target.getId()).orElseThrow()
+                .isMfaRecoveryRequired());
+        assertTrue(userMfaMethodRepository
+                .findByUserIdAndMethod(target.getId(), MfaMethod.EMAIL_OTP)
+                .isEmpty());
+        assertNotNull(mfaRecoveryTokenRepository.findById(storedToken.getId())
+                .orElseThrow()
+                .getConsumedAt());
+        assertTrue(emailDelivery.has(EmailEventType.MFA_RECOVERY_COMPLETED));
+        mockMvc.perform(get("/api/v1/auth/sessions")
+                        .header("Authorization", "Bearer " + targetLogin.accessToken()))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/v1/auth/mfa/recovery")
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .param("token", token))
+                .andExpect(status().isBadRequest());
+        assertEquals(
+                HttpStatus.ACCEPTED,
+                authService.login(new LoginRequest(
+                        target.getEmail(), "target-current-password-123")).status());
+    }
+
+    @Test
+    void expiredEmailMfaRecoveryLinkDoesNotResetFactors() throws Exception {
+        UserEntity admin = createVerifiedUser("admin-current-password-123");
+        userRoleService.replaceUserRoles(admin.getId(), null, List.of(UserRole.ADMIN.name()));
+        UserEntity target = createVerifiedUser("target-current-password-123");
+        var adminLogin = authService.login(
+                new LoginRequest(admin.getEmail(), "admin-current-password-123"));
+        enableEmailOtpForLogin(target);
+
+        mockMvc.perform(post(
+                                "/api/v1/admin/users/{userId}/security/mfa/recovery/authorize",
+                                target.getId())
+                        .header("Authorization", "Bearer " + adminLogin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "currentPassword":"admin-current-password-123",
+                                  "supportCaseReference":"MFA-SUP-103"
+                                }
+                                """))
+                .andExpect(status().isAccepted());
+
+        var storedToken = mfaRecoveryTokenRepository.findAll().stream()
+                .filter(item -> item.getUserId().equals(target.getId()))
+                .findFirst()
+                .orElseThrow();
+        storedToken.setExpiresAt(java.time.Instant.now().minusSeconds(1));
+        mfaRecoveryTokenRepository.saveAndFlush(storedToken);
+        String token = tokenFromBody(emailDelivery.last(EmailEventType.MFA_RECOVERY_LINK).body());
+
+        mockMvc.perform(post("/api/v1/auth/mfa/recovery")
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .param("token", token))
+                .andExpect(status().isBadRequest());
+
+        assertFalse(userRepository.findById(target.getId()).orElseThrow()
+                .isMfaRecoveryRequired());
+        assertTrue(userMfaMethodRepository
+                .findByUserIdAndMethod(target.getId(), MfaMethod.EMAIL_OTP)
+                .isPresent());
+        assertNull(mfaRecoveryTokenRepository.findById(storedToken.getId())
+                .orElseThrow()
+                .getConsumedAt());
+        assertFalse(emailDelivery.has(EmailEventType.MFA_RECOVERY_COMPLETED));
+    }
+
+    @Test
     void userInitiatedPasswordResetKeepsSessionsUntilUserCompletesReset() throws Exception {
         UserEntity target = createVerifiedUser("target-current-password-123");
         var targetLogin = authService.login(
@@ -924,6 +1304,34 @@ class EmailVerificationIntegrationTests extends PostgresRedisTestSupport {
         return user;
     }
 
+    private void enableEmailOtpForLogin(UserEntity user) {
+        UserMfaMethodEntity emailMfa = new UserMfaMethodEntity();
+        emailMfa.setId(UUID.randomUUID());
+        emailMfa.setUserId(user.getId());
+        emailMfa.setMethod(MfaMethod.EMAIL_OTP);
+        emailMfa.setEnabled(true);
+        emailMfa.setPreferred(true);
+        emailMfa.setCreatedAt(java.time.Instant.now());
+        emailMfa.setUpdatedAt(java.time.Instant.now());
+        userMfaMethodRepository.saveAndFlush(emailMfa);
+    }
+
+    private AuthServiceResult loginWithEmailOtp(UserEntity user) {
+        AuthServiceResult pending = authService.login(
+                new LoginRequest(user.getEmail(), "target-current-password-123"));
+        assertEquals(HttpStatus.ACCEPTED, pending.status());
+        String marker = "complete sign-in to your Integration Portal account: ";
+        String body = emailDelivery.last(EmailEventType.MFA_ONE_TIME_CODE).body();
+        int codeStart = body.indexOf(marker) + marker.length();
+        String code = body.substring(codeStart, codeStart + 8);
+        assertTrue(code.matches("[0-9]{8}"));
+
+        AuthServiceResult authenticated = authService.verifyMfaOtpLogin(
+                pending.mfaChallenge().challengeId(), code);
+        assertEquals(HttpStatus.OK, authenticated.status());
+        return authenticated;
+    }
+
     private static Bytes webAuthnUserId(UUID userId) {
         ByteBuffer bytes = ByteBuffer.allocate(16)
                 .putLong(userId.getMostSignificantBits())
@@ -962,6 +1370,16 @@ class EmailVerificationIntegrationTests extends PostgresRedisTestSupport {
         org.junit.jupiter.api.Assertions.assertEquals(hash, storedToken.getTokenHash());
     }
 
+    private void assertStoredHashMatchesToken(
+            com.elsyah.tech.javara.entity.auth.MfaRecoveryTokenEntity storedToken,
+            String rawToken) throws Exception {
+        String hash = java.util.HexFormat.of().formatHex(
+                java.security.MessageDigest.getInstance("SHA-256")
+                        .digest(rawToken.getBytes(StandardCharsets.UTF_8)));
+        assertTrue(storedToken.getTokenHash().matches("[0-9a-f]{64}"));
+        org.junit.jupiter.api.Assertions.assertEquals(hash, storedToken.getTokenHash());
+    }
+
     @TestConfiguration
     static class TestMailConfiguration {
         @Bean
@@ -977,7 +1395,7 @@ class EmailVerificationIntegrationTests extends PostgresRedisTestSupport {
         @Override
         public void send(String recipient, String subject, String body) {
             sentMessages.add(new EmailMessageEvent(
-                    classify(subject), recipient, subject, body));
+                    classify(subject, body), recipient, subject, body));
         }
 
         EmailMessageEvent last(EmailEventType type) {
@@ -1001,7 +1419,7 @@ class EmailVerificationIntegrationTests extends PostgresRedisTestSupport {
             sentMessages.clear();
         }
 
-        private static EmailEventType classify(String subject) {
+        private static EmailEventType classify(String subject, String body) {
             if (subject.startsWith("Email verification pending for Integration Portal")) {
                 return EmailEventType.REGISTRATION_PENDING_VERIFICATION;
             }
@@ -1019,6 +1437,14 @@ class EmailVerificationIntegrationTests extends PostgresRedisTestSupport {
             }
             if (subject.contains("account recovery authorized")) {
                 return EmailEventType.PASSWORD_RESET_SUPPORT_AUTHORIZED;
+            }
+            if (subject.contains("MFA recovery authorized")) {
+                return EmailEventType.MFA_RECOVERY_LINK;
+            }
+            if (subject.contains("security alert: MFA recovery")) {
+                return body.contains("An administrator reset")
+                        ? EmailEventType.MFA_RECOVERY_ADMIN_RESET
+                        : EmailEventType.MFA_RECOVERY_COMPLETED;
             }
             if (subject.contains("Reset your Integration Portal password")) {
                 return EmailEventType.PASSWORD_RESET_REQUESTED;

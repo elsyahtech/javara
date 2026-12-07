@@ -1,4 +1,4 @@
-.PHONY: install setup tenant-setup server-setup db-setup tls-setup mtls-setup security-setup jwt-setup run test test-setup-scripts build db-up db-down db-reset psql backup-setup backup-run backup-disable
+.PHONY: install setup tenant-setup server-setup db-setup tls-setup mtls-setup security-setup jwt-setup run test test-setup-scripts build db-up db-down db-reset psql redis-cli backup-setup backup-run backup-disable
 
 install:
 	bash scripts/install.sh
@@ -55,6 +55,9 @@ db-reset:
 
 psql:
 	bash scripts/docker-compose.sh exec postgres sh -c 'exec psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'
+
+redis-cli:
+	bash scripts/docker-compose.sh exec redis sh -c 'REDISCLI_AUTH="$$REDIS_PASSWORD" exec redis-cli --no-auth-warning'
 
 backup-setup:
 	bash scripts/backup-setup.sh

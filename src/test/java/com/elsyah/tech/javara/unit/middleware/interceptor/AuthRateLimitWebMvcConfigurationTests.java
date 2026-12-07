@@ -57,7 +57,10 @@ class AuthRateLimitWebMvcConfigurationTests {
                         "/api/v1/admin/users/*/security/force-password-reset",
                         "/api/v1/admin/users/*/password/recovery/authorize",
                         "/api/v1/auth/password/reset",
-                        "/api/v1/auth/password/reset/request"
+                        "/api/v1/auth/password/reset/request",
+                        "/api/v1/auth/mfa/recovery",
+                        "/api/v1/admin/users/*/security/mfa/force-reset",
+                        "/api/v1/admin/users/*/security/mfa/recovery/authorize"
                 },
                 mapped.getIncludePathPatterns());
     }

@@ -15,6 +15,7 @@ import org.springframework.context.annotation.Configuration;
 import com.elsyah.tech.javara.entity.auth.MfaMethod;
 import com.elsyah.tech.javara.middleware.security.MfaProfile;
 import com.elsyah.tech.javara.middleware.security.MfaProperties;
+import com.elsyah.tech.javara.middleware.security.MfaRecoveryMode;
 
 class MfaPropertiesTests {
     private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
@@ -60,6 +61,49 @@ class MfaPropertiesTests {
                 5,
                 "auth.example.com",
                 Set.of("https://app.example.com")));
+    }
+
+    @Test
+    void acceptsBothMfaRecoveryModesWhenMfaIsEnabled() {
+        assertDoesNotThrow(() -> new MfaProperties(
+                true,
+                false,
+                MfaProfile.STANDARD,
+                MfaMethod.EMAIL_OTP,
+                Set.of(MfaMethod.EMAIL_OTP, MfaMethod.WEBAUTHN),
+                Duration.ofMinutes(5),
+                5,
+                "localhost",
+                Set.of("http://localhost:3000"),
+                MfaRecoveryMode.BOTH));
+    }
+
+    @Test
+    void rejectsEnabledRecoveryWhenMfaIsDisabled() {
+        assertThrows(IllegalArgumentException.class, () -> new MfaProperties(
+                false,
+                false,
+                MfaProfile.STANDARD,
+                MfaMethod.EMAIL_OTP,
+                Set.of(),
+                Duration.ofMinutes(5),
+                5,
+                "localhost",
+                Set.of("http://localhost:3000"),
+                MfaRecoveryMode.BOTH));
+    }
+
+    @Test
+    void bindsConfiguredRecoveryMode() {
+        contextRunner
+                .withPropertyValues(
+                        "app.security.mfa.enabled=true",
+                        "app.security.mfa.recovery-mode=EMAIL_LINK")
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context.getBean(MfaProperties.class).recoveryMode())
+                            .isEqualTo(MfaRecoveryMode.EMAIL_LINK);
+                });
     }
 
     @Test

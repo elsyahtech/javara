@@ -54,6 +54,7 @@ public class AuthRateLimitWebMvcConfiguration implements WebMvcConfigurer {
     private static final String PASSWORD_RESET_PATH = "/api/v1/auth/password/reset";
     private static final String PASSWORD_RESET_REQUEST_PATH =
             "/api/v1/auth/password/reset/request";
+    private static final String MFA_RECOVERY_PATH = "/api/v1/auth/mfa/recovery";
     private static final String REFRESH_PATH = "/api/v1/auth/refresh";
     private static final String PASSWORD_CHANGE_PATH = "/api/v1/auth/password/change";
     private static final String EMAIL_CHANGE_PATH = "/api/v1/auth/email/change";
@@ -77,6 +78,10 @@ public class AuthRateLimitWebMvcConfiguration implements WebMvcConfigurer {
             "/api/v1/admin/users/*/security/force-password-reset";
     private static final String ADMIN_RECOVERY_AUTHORIZATION_PATH =
             "/api/v1/admin/users/*/password/recovery/authorize";
+    private static final String ADMIN_MFA_FORCE_RESET_PATH =
+            "/api/v1/admin/users/*/security/mfa/force-reset";
+    private static final String ADMIN_MFA_RECOVERY_AUTHORIZATION_PATH =
+            "/api/v1/admin/users/*/security/mfa/recovery/authorize";
 
     private final AuthRateLimitInterceptor rateLimitInterceptor;
     private final LoginRateLimitProperties loginProperties;
@@ -131,6 +136,9 @@ public class AuthRateLimitWebMvcConfiguration implements WebMvcConfigurer {
             paths.add(ADMIN_RECOVERY_AUTHORIZATION_PATH);
             paths.add(PASSWORD_RESET_PATH);
             paths.add(PASSWORD_RESET_REQUEST_PATH);
+            paths.add(MFA_RECOVERY_PATH);
+            paths.add(ADMIN_MFA_FORCE_RESET_PATH);
+            paths.add(ADMIN_MFA_RECOVERY_AUTHORIZATION_PATH);
         }
         if (!paths.isEmpty()) {
             registry.addInterceptor(rateLimitInterceptor).addPathPatterns(paths);

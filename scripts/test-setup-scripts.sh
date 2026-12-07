@@ -55,7 +55,7 @@ EOF
 printf '%s\n' 'original security settings' > "$SECURITY_FIXTURE/config/security.yml"
 
 security_setup_input() {
-    local deletion_mode=$1
+    local deletion_mode=$1 recovery_mode=${2:-DISABLED}
     printf 'y\n'
     # Idle timeout and absolute lifetime each ask for a value after their enabled toggle.
     for _ in {1..6}; do
@@ -65,6 +65,7 @@ security_setup_input() {
     for _ in {1..17}; do
         printf '\n'
     done
+    printf '%s\n' "$recovery_mode"
     printf 'Y\n'
 }
 
@@ -92,6 +93,16 @@ else
 fi
 grep -Fq '      deletion-mode: HARD' "$SECURITY_FIXTURE/config/security.yml" \
     || fail "Security setup did not persist the HARD role-deletion mode"
+if security_setup_input 'HARD' 'BOTH' \
+        | (cd "$SECURITY_FIXTURE" && bash scripts/security-setup.sh) \
+            >"$TEMP_DIR/security-setup-mfa-recovery.log" 2>&1; then
+    :
+else
+    cat "$TEMP_DIR/security-setup-mfa-recovery.log" >&2
+    fail "Security setup failed with both MFA recovery modes enabled"
+fi
+grep -Fq '      recovery-mode: BOTH' "$SECURITY_FIXTURE/config/security.yml" \
+    || fail "Security setup did not persist the MFA recovery mode"
 cp "$SECURITY_FIXTURE/config/security.yml" "$TEMP_DIR/security-before-invalid-mode.yml"
 if security_setup_input 'PURGE' \
         | (cd "$SECURITY_FIXTURE" && bash scripts/security-setup.sh) \
@@ -101,6 +112,16 @@ fi
 grep -Fq 'Role deletion mode must be SOFT or HARD.' \
     "$TEMP_DIR/security-setup-invalid.log" \
     || fail "Security setup did not explain the invalid role-deletion mode"
+assert_file_equals "$TEMP_DIR/security-before-invalid-mode.yml" \
+    "$SECURITY_FIXTURE/config/security.yml"
+if security_setup_input 'HARD' 'INVALID' \
+        | (cd "$SECURITY_FIXTURE" && bash scripts/security-setup.sh) \
+            >"$TEMP_DIR/security-setup-invalid-mfa-recovery.log" 2>&1; then
+    fail "Security setup accepted an invalid MFA recovery mode"
+fi
+grep -Fq 'MFA recovery mode must be DISABLED, ADMIN_ASSISTED, EMAIL_LINK, or BOTH.' \
+    "$TEMP_DIR/security-setup-invalid-mfa-recovery.log" \
+    || fail "Security setup did not explain the invalid MFA recovery mode"
 assert_file_equals "$TEMP_DIR/security-before-invalid-mode.yml" \
     "$SECURITY_FIXTURE/config/security.yml"
 

@@ -22,6 +22,7 @@ app:
       enabled: true
       required: false
       profile: STANDARD
+      recovery-mode: DISABLED
       default-method: EMAIL_OTP
       allowed-methods:
         - EMAIL_OTP
@@ -65,12 +66,80 @@ risk-step-up fallback. WebAuthn user verification is required for registration
 and authentication. Accounts without an enrolled factor can complete the
 restricted required-enrollment flow before receiving tokens. If an account is
 already risk-flagged and has no usable WebAuthn factor, login is denied and
-JAVARA publishes `MfaRecoveryRequiredEvent`; a client integration can listen
-for this event and invoke its independently verified recovery process. Client
-integrations may also call `MfaService.requestRecovery(userId)` after they
-independently verify a recovery request. Event listeners are hooks only:
-JAVARA does not verify the client's recovery proof or provide an email-based
-recovery bypass. Encourage users to register a backup authenticator.
+JAVARA publishes `MfaRecoveryRequiredEvent` for integrations that provide
+their own recovery workflow. Encourage users to register a backup
+authenticator.
+
+## MFA account recovery
+
+Choose a built-in recovery mode with `make security-setup`; it writes the
+selection to the ignored `config/security.yml`. The default `DISABLED`
+preserves deployments that do not want administrator-assisted factor reset.
+The available values are:
+
+| Mode | Behavior |
+|---|---|
+| `DISABLED` | Both built-in MFA recovery operations are disabled |
+| `ADMIN_ASSISTED` | An authorized administrator resets factors after separate support verification |
+| `EMAIL_LINK` | An authorized administrator approves recovery; the user confirms a one-time link at their verified email |
+| `BOTH` | Enables both recovery flows |
+
+The recovery paths have different confirmation steps but share the same
+support-verification and reenrollment requirements:
+
+```mermaid
+flowchart TD
+    A[Support verifies the user's identity out of band] --> B[ADMIN with permission, current password, and case reference]
+    B --> C{Configured recovery mode}
+    C -->|ADMIN_ASSISTED or BOTH| D[Force-reset request]
+    D --> E[Reset factors and revoke sessions]
+    C -->|EMAIL_LINK or BOTH| F[Authorize email-link request]
+    F --> G[Revoke sessions and email a single-use link]
+    G --> H[User opens GET confirmation page]
+    H --> I[User submits POST confirmation form]
+    I --> J[Reset factors]
+    E --> K[Next login requires MFA enrollment]
+    J --> K
+```
+
+Both flows require `mfa-recovery:manage`, an administrator's current password,
+and a support case reference. JAVARA records the action for audit. The
+administrator or support team must verify the user's identity through a
+separate trusted channel before authorizing recovery; neither the API
+permission nor an email link performs identity verification. The database
+migration grants `mfa-recovery:manage` to the built-in `ADMIN` role; assign it
+explicitly to any custom role that should authorize recovery. These endpoints
+currently support local accounts in `SINGLE` tenancy mode. Shared-tenant
+administrators and external-identity-provider accounts must use their
+deployment's separate recovery integration.
+
+`ADMIN_ASSISTED` removes the user's enrolled Email OTP and WebAuthn factors,
+deletes outstanding MFA challenges and credentials, revokes active sessions,
+clears failed-authentication risk counters, and requires MFA reenrollment at
+the next login. When email delivery is enabled, JAVARA sends a security notice
+to a verified email; otherwise support must notify the user through a verified
+channel.
+
+`EMAIL_LINK` requires an active local account and verified email. After
+support verification, an administrator authorizes delivery of a
+single-use link. Authorization revokes current sessions immediately. The
+link expires after 15 minutes; opening its `GET` page does not consume it, and
+the user must submit the confirmation form to reset factors. Successful
+completion removes the factors and requires enrollment at the next login.
+Tokens are stored as hashes and never returned by the admin API. Redact
+recovery tokens from query-string logs and monitoring. SMTP must be enabled
+for this mode.
+
+The admin endpoints are
+`POST /api/v1/admin/users/{userId}/security/mfa/force-reset` and
+`POST /api/v1/admin/users/{userId}/security/mfa/recovery/authorize`.
+The email confirmation page is
+`GET`/`POST /api/v1/auth/mfa/recovery`. MFA recovery does not reset a
+password: the user still needs a valid password to sign in. Use the separate
+password-recovery flow if both password and MFA factors are lost. For
+external-identity-provider accounts, configure MFA and recovery at the
+identity provider instead. For a guided local walkthrough of both built-in
+recovery flows, see the [MFA recovery tutorial](../tutorial/mfa-recovery.md).
 
 The profile enforces WebAuthn and user verification, but does not attest or
 certify that a credential is a physical hardware security key. Clients must

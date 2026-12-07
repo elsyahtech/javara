@@ -85,6 +85,8 @@ alternate outcomes when those outcomes change the reader's next action.
   request password recovery, and understand duplicate-registration responses.
 - [Enroll email OTP MFA](mfa-email-otp.md): enroll a second factor and complete
   an MFA login.
+- [Configure and test MFA recovery](mfa-recovery.md): compare and exercise
+  administrator-assisted and email-link recovery in a disposable local setup.
 - [Enroll and use a passkey](webauthn-passkeys.md): configure browser origins,
   enroll a WebAuthn credential, and sign in with it.
 - [Test suspicious-login step-up](suspicious-authentication.md): trigger a

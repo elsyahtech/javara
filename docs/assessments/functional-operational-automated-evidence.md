@@ -116,7 +116,7 @@ On 2026-12-03, `make test` ran in a clean detached Git worktree at source SHA `a
 | Result | `passed` |
 | Evidence provenance | `unpinned` |
 
-`bash scripts/maven.sh -Dtest=EmailNotificationServiceTests,EmailVerificationIntegrationTests test` passed on 2026-12-03: 20 tests, 0 failures, 0 errors, 0 skipped (8 unit tests and 12 integration tests). Assertions cover distinct enrollment/sign-in subjects and instructions, enrollment-only warning that the code cannot sign in, and sign-in email routing. Integration email delivery uses the test recording implementation and PostgreSQL/Redis test services; no live SMTP provider was exercised. The source/test worktree had uncommitted changes, so this result is not pinned to a clean SHA.
+`bash scripts/maven.sh -Dtest=EmailNotificationServiceTests,EmailVerificationIntegrationTests test` passed on 2026-12-03: 20 tests, 0 failures, 0 errors, 0 skipped (8 unit tests and 12 integration tests). Unit assertions cover distinct enrollment/sign-in subjects and instructions, the enrollment-only warning that the code cannot sign in, and sign-in email routing. The integration run also includes `EmailVerificationIntegrationTests.emailMfaRequiresVerificationBeforeIssuingTokensAndConsumesChallenge`: it rejects a wrong code, accepts the correct code and issues access/refresh tokens with the `pwd,otp` authentication methods, then rejects replay of the consumed challenge. Challenge-expiry and maximum-attempt behavior are not covered by this run. Integration email delivery uses the test recording implementation and PostgreSQL/Redis test services; no live SMTP provider was exercised. The source/test worktree had uncommitted changes, so this result is not pinned to a clean SHA.
 
 ### <a id="ops-auto-011"></a>OPS-AUTO-011 — WebAuthn option persistence and reconstruction
 
@@ -303,7 +303,7 @@ On 2026-12-06 at 21:30:20 +07:00, `bash scripts/maven.sh '-Dtest=SecurityAuthori
 | Result | `passed` |
 | Evidence provenance | `reproducible` |
 
-On 2026-12-06 at 21:40 +07:00, `bash scripts/maven.sh '-Dtest=AuthServiceTests,UserServiceTests,EmailNotificationServiceTests' test` passed 64 tests: 0 failures, 0 errors, 0 skipped (`BUILD SUCCESS`). `AuthServiceTests.newlyCreatedUserCanSignInAndPublishesNewSessionNotice` creates a user through the real `UserService`, signs in using that same user through `AuthService`, then captures the `NEW_SESSION` event emitted by the real `EmailNotificationService` and verifies its recipient, subject, and content. The related UserService and email-notification unit suites also passed. The repository and event publisher are mocked; this verifies service logic/event generation, not persistence cleanup or SMTP delivery. No database was used, so account-data non-retention remains integration/manual scope. Runtime: local JUnit on macOS, Eclipse Temurin OpenJDK `25.0.5+8`. Source base: Git `e776be6c17622122fc4825ddb8acc3d3674f7772`; `AuthServiceTests.java` SHA-256 `8bb32ffabfe0fe186d4f67d8c9833bc62b6d3a1847b2d7108ebe5eb6006fa302`.
+On 2026-12-06 at 21:40 +07:00, `bash scripts/maven.sh '-Dtest=AuthServiceTests,UserServiceTests,EmailNotificationServiceTests' test` passed 64 tests: 0 failures, 0 errors, 0 skipped (`BUILD SUCCESS`). `AuthServiceTests.newlyCreatedUserCanSignInAndPublishesNewSessionNotice` creates a user through the real `UserService`, signs in using that same user through `AuthService`, then captures the `NEW_SESSION` event emitted by the real `EmailNotificationService` and verifies its recipient, subject, and content. The class-wide `AuthServiceTests` run also included `loginReturnsMfaChallengeWithoutIssuingTokens` and `successfulMfaVerificationIssuesTokensWithAuthenticationMethodClaim`; these verify AuthService orchestration around challenge issuance and token claims, with `MfaService` mocked, not OTP generation/verification or challenge expiry/attempt state. The related UserService and email-notification unit suites also passed. The repository and event publisher are mocked; this verifies service logic/event generation, not persistence cleanup or SMTP delivery. No database was used, so account-data non-retention remains integration/manual scope. Runtime: local JUnit on macOS, Eclipse Temurin OpenJDK `25.0.5+8`. Source base: Git `e776be6c17622122fc4825ddb8acc3d3674f7772`; `AuthServiceTests.java` SHA-256 `8bb32ffabfe0fe186d4f67d8c9833bc62b6d3a1847b2d7108ebe5eb6006fa302`.
 
 ### <a id="ops-auto-028"></a>OPS-AUTO-028 — Admin-created user sign-in, notification, and cleanup integration
 
@@ -467,6 +467,51 @@ The same run passed 3 integration tests: 0 failures, 0 errors, 0 skipped (`BUILD
 
 Immediate invalidation is limited to APIs using JAVARA's current client-revision validation. Independent downstream resource servers that only verify JWT signatures may accept already-issued tokens until expiry. Existing clients without a stored revision remain at revision zero until their scopes change. Update, rotate, and revoke lock the registered-client row in the transaction so concurrent mutations cannot overwrite one another's state. Runtime: local Maven/JUnit on macOS, OpenJDK `25.0.5` (Temurin). Source base: Git `e776be6c17622122fc4825ddb8acc3d3674f7772` (base only; worktree contains other changes). `ServiceClientController.java` SHA-256 `69f07ed8fbc259b78ec11f1ff490e8e19a1b33ff19e278c233b7ef38ff40f29a`; `ServiceClientService.java` SHA-256 `7cbde8d8480bb3d7591a50a08ed876dc1b2313b164bc424bb6e8990293c501a3`; `UpdateServiceClientRequest.java` SHA-256 `5e4053930d5f77a34299909e000626bfcbeffea03313baa91882925264bf5cab`; `ServiceClientTokenRevision.java` SHA-256 `815f39be67b687cc4f51a99e2eaef8ca4c8fb03601bfb36f78046580d373dc7d`; `ServiceAuthorizationServerConfiguration.java` SHA-256 `6e297e1df5bd4b726e94a5bc5124263412891b6014f32cfd270bec413d543892`; `JwtTokenConfiguration.java` SHA-256 `95af89d00bbbddb5b71461578fca950d01b706f68e167e6b93170e3b3bf7bbfa`; `JwtProperties.java` SHA-256 `496106471b57591d768097c79214a07eac5013b4b75a9abe9c101eb7628a66da`; `ServiceClientControllerAuthorizationTests.java` SHA-256 `7c18ee5b9f23814e83cc52f87d8af358ecb59b4afcae14c4b508c491b104196c`; `ServiceClientServiceTests.java` SHA-256 `6a801171de7db828547becf1aba766961b0e37575bcaa673919f46cdac613d01`; `ServiceClientTokenRevisionTests.java` SHA-256 `cd9b18a086e608db48a6e89e8b75e218d77580a3e201900d3e8bc9787aa8d45e`; `JwtPropertiesTests.java` SHA-256 `23351e1c08c4d31f436d7d7fb24bdfe7c9ff157e7d4989685fbb98a809788302`; `ServiceClientCredentialsIntegrationTests.java` SHA-256 `9a869339830f767c84e862088ba3d8bdb68db9d39ec9ea72ae66f78af4b96c40`.
 
+### <a id="ops-auto-042"></a>OPS-AUTO-042 — Email OTP challenge lifecycle unit coverage
+
+| Field | Value |
+|---|---|
+| Automated-test mapping | `mapped` |
+| Execution status | `completed` |
+| Result | `passed` |
+| Evidence provenance | `reproducible` |
+
+On 2026-12-07 at 22:16:22 +07:00, `./mvnw -Dtest=MfaServiceTests test` passed 4 unit tests: 0 failures, 0 errors, 0 skipped (`BUILD SUCCESS`). The tests invoke the real `MfaService` with repositories and delivery collaborators mocked. They verify OTP challenge issuance and successful verification using the delivered code, including challenge consumption; rejection at the exact expiry boundary without incrementing attempts; challenge consumption at the maximum failed-attempt count and rejection of a subsequent attempt; and publication of a recovery-required event when phishing-resistant step-up has no enrolled authenticator. Full email-enrollment verification and completion of an account-recovery workflow are not covered by this unit run.
+
+Runtime: local Maven/JUnit on macOS, Eclipse Temurin `25.0.5+8`. Source base: Git `a11faf7c03e6ce9251fcbc59aa495c0dc37acace`; `MfaService.java` SHA-256 `f30e926eedd292d6d5d912e1c5b11dde6a1c73b0cc9f8cf201bdd2217cffdb4e`; `MfaServiceTests.java` SHA-256 `e7fb82a62a817f5dc49ed9208434eeaf13c821f53f0cbe9fbba49a50ab1af016`.
+
+### <a id="ops-auto-043"></a>OPS-AUTO-043 — Email OTP enrollment, verification, and lifecycle regressions
+
+| Field | Value |
+|---|---|
+| Automated-test mapping | `mapped` |
+| Execution status | `completed` |
+| Result | `passed` |
+| Evidence provenance | `reproducible` |
+
+On 2026-12-07 at 23:02:27 +07:00, `./mvnw -Dtest=MfaServiceTests,EmailVerificationIntegrationTests test` passed 7 unit tests and 19 integration tests: 0 failures, 0 errors, 0 skipped (`BUILD SUCCESS`). Direct `MfaService` unit tests cover Email OTP challenge issuance and successful login verification, enrollment challenge issuance and successful enrollment verification, preferred-method change and disable, expiry-boundary rejection, maximum-attempt consumption, and publication of the recovery-required event.
+
+The integration suite uses Spring Boot/MockMvc with disposable PostgreSQL/Redis Testcontainers and recording email delivery. It verifies authenticated enrollment challenge issuance; a wrong enrollment code returning `401` without consuming the challenge, followed by the correct code returning `200`, enabling/preferencing `EMAIL_OTP`, consuming the challenge, and revoking the prior session; OTP sign-in invalid-ID/wrong-code/success/replay behavior through the HTTP endpoint; expiry rejection without incrementing attempts; maximum-attempt lockout through the HTTP endpoint with an isolated rate-limit key; and HTTP preference/disable routes plus persisted method state. Email is captured by a recording test delivery, not a live SMTP provider. Recovery completion remains a client/deployment integration responsibility; this application only publishes the recovery-required event.
+
+Runtime: local Maven/JUnit on macOS, Eclipse Temurin `25.0.5+8`. Source base: Git `a11faf7c03e6ce9251fcbc59aa495c0dc37acace`; `MfaService.java` SHA-256 `f30e926eedd292d6d5d912e1c5b11dde6a1c73b0cc9f8cf201bdd2217cffdb4e`; `MfaServiceTests.java` SHA-256 `8f0173a18ee9d99aa7815d987deff059057ba638158972eca57b51c7c952bfe8`; `EmailVerificationIntegrationTests.java` SHA-256 `e70604dc028bdf81cdb2c134dd43ecea39d230b15f0801e83f3458250afec796`.
+
+### <a id="ops-auto-044"></a>OPS-AUTO-044 — Email OTP enrollment over containerized SMTP
+
+| Field | Value |
+|---|---|
+| Automated-test mapping | `mapped` |
+| Execution status | `completed` |
+| Result | `passed` |
+| Evidence provenance | `reproducible` |
+
+On 2026-12-07 at 23:15:31 +07:00, `./mvnw -Dtest=MfaServiceTests,EmailVerificationIntegrationTests,EmailSmtpIntegrationTests test` passed 7 unit tests and 20 integration tests: 0 failures, 0 errors, 0 skipped (`BUILD SUCCESS`). The additional `EmailSmtpIntegrationTests` starts `axllent/mailpit:v1.27.8` with Testcontainers, configures Spring Mail to use its SMTP port, requests Email OTP enrollment through MockMvc, retrieves the delivered message from Mailpit, checks its recipient, purpose-specific subject/body and code, then submits that code to the HTTP verification endpoint successfully.
+
+On 2026-12-07 at 23:49:37 +07:00, `make test` also passed the setup-script regressions and the full Maven suite: 476 tests, 0 failures, 0 errors, 0 skipped (`BUILD SUCCESS`). The `EmailVerificationIntegrationTests` test context sets the login threshold to 1000 while leaving rate limiting enabled, because its normal authentication flows share the suite's Redis/IP bucket; `RedisRateLimitStoreIntegrationTests` separately retains the configured threshold-1 cases and verifies actual `429` responses.
+
+This verifies SMTP protocol delivery to the disposable Mailpit test server and the end-to-end enrollment flow; it does not verify an external SMTP provider, DNS, production TLS/authentication, or real mailbox deliverability. The existing email integration suite continues to use its recording test double. Recovery completion remains the consuming client's/deployment's responsibility; JAVARA publishes the recovery-required event only.
+
+Runtime: local Maven/JUnit on macOS, Eclipse Temurin `25.0.5+8`. Source base: Git `a11faf7c03e6ce9251fcbc59aa495c0dc37acace` (base/reference only; working tree was not clean); `EmailSmtpIntegrationTests.java` SHA-256 `2ff1b02fdb33d701f2012568579cf40512ab952ca36c0197cf3561833fb7a0df`; `EmailVerificationIntegrationTests.java` SHA-256 `4971145f8c96df42d00937f8de265fb29fcbbbe1fce24542a6f684c041162d6c`.
+
 ## Source revision notes
 
 - [`OPS-AUTO-009`](functional-operational-automated-evidence.md#ops-auto-009) ran on the exact clean source revision `a0fc3bc84bd2e0cfabc6a3787ca7992b1743bf6e`.
@@ -523,6 +568,9 @@ Use Evidence ID to join these metadata tables to the detailed evidence records a
 | `OPS-AUTO-039` | e776be6c17622122fc4825ddb8acc3d3674f7772 (base; see test-source fingerprints in details) | not applicable (automated tests; no packaged JAR exercised) |
 | `OPS-AUTO-040` | e776be6c17622122fc4825ddb8acc3d3674f7772 (base; see source/test fingerprints in details) | not applicable (automated tests; no packaged JAR exercised) |
 | `OPS-AUTO-041` | e776be6c17622122fc4825ddb8acc3d3674f7772 (base; see source/test fingerprints in details) | not applicable (automated tests; no packaged JAR exercised) |
+| `OPS-AUTO-042` | a11faf7c03e6ce9251fcbc59aa495c0dc37acace (base; see source/test fingerprints in details) | not applicable (automated tests; no packaged JAR exercised) |
+| `OPS-AUTO-043` | a11faf7c03e6ce9251fcbc59aa495c0dc37acace (base; see source/test fingerprints in details) | not applicable (automated tests; no packaged JAR exercised) |
+| `OPS-AUTO-044` | a11faf7c03e6ce9251fcbc59aa495c0dc37acace (base/reference only; see test-source fingerprint in details) | not applicable (automated tests; no packaged JAR exercised) |
 
 
 ### Test context
@@ -570,3 +618,6 @@ Use Evidence ID to join these metadata tables to the detailed evidence records a
 | `OPS-AUTO-039` | Spring Boot/MockMvc integration tests; disposable PostgreSQL/Redis Testcontainers | Role assignment/audit/deletion and inactive/suspended/deleted eligibility passed | 2026-12-07 02:19:57 +07:00 | Automated runner; operator not recorded |
 | `OPS-AUTO-040` | Local JUnit/Spring method-security unit tests and Spring Boot/MockMvc integration tests | Unit collaborators mocked; integration uses disposable PostgreSQL/Redis Testcontainers and verifies client list status and secret exclusion | 2026-12-07 03:32:19 / 03:33:36 +07:00 | Automated runner; operator not recorded |
 | `OPS-AUTO-041` | Local JUnit/Spring method-security and revision tests; Spring Boot/MockMvc integration tests | Unit collaborators mocked; integration uses disposable PostgreSQL/Redis Testcontainers to verify immediate stale-token rejection on JAVARA | 2026-12-07 04:00:37 +07:00 | Automated runner; operator not recorded |
+| `OPS-AUTO-042` | Local JUnit process; real `MfaService` with repository and OTP-delivery collaborators mocked | not applicable; no database used | 2026-12-07 22:16:22 +07:00 | Automated runner; operator not recorded |
+| `OPS-AUTO-043` | Local JUnit and Spring Boot/MockMvc integration tests; real `MfaService` | Unit tests use mocked collaborators; integration uses disposable PostgreSQL/Redis Testcontainers and recording email delivery | 2026-12-07 23:02:27 +07:00 | Automated runner; operator not recorded |
+| `OPS-AUTO-044` | Local Maven/JUnit and Spring Boot/MockMvc; disposable PostgreSQL/Redis and Mailpit SMTP Testcontainers | SMTP enrollment and OTP verification passed; the setup-script checks and all 476 Maven tests also passed | 2026-12-07 23:13–23:49 +07:00 | Automated runner; operator not recorded |
