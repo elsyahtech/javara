@@ -31,7 +31,7 @@ import com.elsyah.tech.javara.testsupport.PostgresRedisTestSupport;
         "app.security.jwt.transport=BEARER",
         "app.security.bootstrap-admin.enabled=false",
         "app.middleware.rate-limit.login.max-requests=1",
-        "app.middleware.rate-limit.login.window=30s",
+        "app.middleware.rate-limit.login.window=2s",
         "app.middleware.rate-limit.login.key-prefix=test:javara:login-rate-integration",
         "app.middleware.rate-limit.register.max-requests=1",
         "app.middleware.rate-limit.register.window=30s",
@@ -158,6 +158,26 @@ class RedisRateLimitStoreIntegrationTests extends PostgresRedisTestSupport {
                         .header().exists("Retry-After"))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
                         .jsonPath("$.httpCode").value(429));
+    }
+
+    @Test
+    void loginEndpointReturnsToValidationAfterConfiguredWindowExpires() throws Exception {
+        String clientIp = "192.0.2.92";
+
+        performInvalidLogin(clientIp, "10.0.0.10")
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .status().isBadRequest());
+        performInvalidLogin(clientIp, "10.0.0.11")
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .status().isTooManyRequests())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .header().exists("Retry-After"));
+
+        Thread.sleep(Duration.ofSeconds(2).plusMillis(200).toMillis());
+
+        performInvalidLogin(clientIp, "10.0.0.12")
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .status().isBadRequest());
     }
 
     @Test

@@ -572,6 +572,81 @@ The new test submits five concurrent `POST /api/v1/auth/mfa/recovery` requests w
 
 Runtime: local Maven/JUnit on macOS with Eclipse Temurin Java `25.0.5+8`; Testcontainers used Docker Desktop `29.7.2`. Git `HEAD` was `03076cb905a9c12bc36570b31db7964f8e292257`; the worktree was dirty. The tested `EmailVerificationIntegrationTests.java` source SHA-256 was `ab25ecb582c1b04ad69ec7851c9e7012048aabc1572ecfa68bfaffdb55197995`.
 
+### <a id="ops-auto-049"></a>OPS-AUTO-049 — Rate-limit endpoint recovery after window expiry
+
+| Field | Value |
+|---|---|
+| Automated-test mapping | `mapped` |
+| Execution status | `completed` |
+| Result | `passed` |
+| Evidence provenance | `reproducible` |
+
+On 2026-12-08, `bash scripts/maven.sh '-Dtest=RedisRateLimitStoreIntegrationTests,RedisUnavailableAfterStartupIntegrationTests' test` passed 10 integration tests: 0 failures, 0 errors, 0 skipped (`BUILD SUCCESS`), finished at 16:09:07 +07:00.
+
+The new `RedisRateLimitStoreIntegrationTests.loginEndpointReturnsToValidationAfterConfiguredWindowExpires` test sends the same invalid-login request through the HTTP filter chain using the same client address. The first request reaches validation (`400`), the next is rate-limited (`429` with `Retry-After`), and after the configured two-second Redis window expires, the request reaches validation again (`400`). This complements the existing store-level expiration test with an endpoint-level recovery assertion. The same run also passed `RedisUnavailableAfterStartupIntegrationTests`, which verifies HTTP `503` after its test store injects a Redis connection failure; it does not simulate stopping the Redis container.
+
+Runtime: local Maven/JUnit with disposable PostgreSQL and Redis Testcontainers; Eclipse Temurin Java `25.0.5+8`. Git `HEAD` was `d5797acd06f77d1b3b45233d5808fec1fc5a7500`; the worktree was dirty. `RedisRateLimitStoreIntegrationTests.java` SHA-256 `a902a8376beddb4e8176411e36f85692de49e84e2add0704456c3a0463e78352`.
+
+### <a id="ops-auto-050"></a>OPS-AUTO-050 — Passkey challenge expiry, rejected assertions, and attempt limit
+
+| Field | Value |
+|---|---|
+| Automated-test mapping | `mapped` |
+| Execution status | `completed` |
+| Result | `passed` |
+| Evidence provenance | `incomplete` |
+
+On 2026-12-08, `bash scripts/maven.sh -Dtest=MfaServiceTests test` passed all 10 `MfaServiceTests`: 0 failures, 0 errors, 0 skipped (`BUILD SUCCESS`), finished at 16:49:38 +07:00.
+
+The new unit cases verify that an expired passkey login challenge is rejected before the user lookup or WebAuthn verifier and does not consume attempts; a verifier rejection (`WebAuthnException`) returns `401`, increments attempts, and records the MFA failure; and the final allowed failed attempt consumes the challenge, while replay neither calls the verifier nor repeats the failure side effect. The relying-party verifier is mocked, so these tests cover service handling and attempt accounting, not cryptographic signature verification or a browser ceremony. The current-JAR browser enrollment/sign-in evidence remains in [`OPS-MAN-038`](functional-operational-manual-evidence.md#ops-man-038); invalid cryptographic assertions, expiry, and the attempt limit have not been retested in a browser.
+
+Runtime: local Maven/JUnit on macOS with Eclipse Temurin Java `25.0.5+8`; no database was used and repository/service collaborators were mocked. Git `HEAD` was `d5797acd06f77d1b3b45233d5808fec1fc5a7500`; the worktree was dirty. `MfaServiceTests.java` SHA-256 `4544f0abcc1f38da5ab90a500d4629b8fd12ca1d01b63e6945eeef7a5be02805`; `MfaService.java` SHA-256 `a3a7dca3656424979f7c9f939bc3cf94b139ec0b6b689a2e408a67af8271e223`. These target-file fingerprints do not identify the complete working tree.
+
+### <a id="ops-auto-051"></a>OPS-AUTO-051 — Passkey enrollment, login, rejection, and concurrent consumption integration
+
+| Field | Value |
+|---|---|
+| Automated-test mapping | `mapped` |
+| Execution status | `completed` |
+| Result | `passed` |
+| Evidence provenance | `incomplete` |
+
+On 2026-12-08, `bash scripts/maven.sh clean -Dtest=PasskeyLoginIntegrationTests test` passed all 7 `PasskeyLoginIntegrationTests`: 0 failures, 0 errors, 0 skipped (`BUILD SUCCESS`), finished at 17:12:47 +07:00. The clean build recompiled the test source.
+
+The Spring Boot/MockMvc integration tests use disposable PostgreSQL and Redis Testcontainers and the production WebAuthn relying-party verifier, with locally generated P-256 authenticator credentials. They exercise ordinary passkey enrollment and required enrollment during login through the registration endpoint, then verify persisted credentials and successful authentication. Additional cases reject a cryptographically invalid signature and an expired challenge without issuing tokens, consume the challenge at the configured failed-attempt limit without repeating effects on replay, and race two valid HTTP assertions against one challenge. The concurrent case returns exactly one `200` and one `401`, updates the credential signature counter once, and persists exactly one active refresh token.
+
+This is integration coverage using a synthetic authenticator, not a physical authenticator or browser run. Manual browser checks for invalid signatures, expiry, and maximum attempts remain open; see [`OPS-MAN-038`](functional-operational-manual-evidence.md#ops-man-038) and [`OPS-MAN-039`](functional-operational-manual-evidence.md#ops-man-039) for the existing browser evidence.
+
+Runtime: local Maven/JUnit on macOS with Eclipse Temurin Java `25.0.5+8`; Testcontainers `2.0.5` used disposable PostgreSQL and Redis services on Docker Desktop. Git `HEAD` was `d5797acd06f77d1b3b45233d5808fec1fc5a7500`; the worktree was dirty. `PasskeyLoginIntegrationTests.java` SHA-256 `d122138220e7fd165549e6253724c9b88564e83e9c9fdbaf9e4a5f9708740c4f`; `MfaService.java` SHA-256 `a3a7dca3656424979f7c9f939bc3cf94b139ec0b6b689a2e408a67af8271e223`. These target-file fingerprints do not identify the complete working tree.
+
+### <a id="ops-auto-052"></a>OPS-AUTO-052 — Service-client write-scope feature toggle
+
+| Field | Value |
+|---|---|
+| Automated-test mapping | `mapped` |
+| Execution status | `completed` |
+| Result | `passed` |
+| Evidence provenance | `incomplete` |
+
+On 2026-12-08, `bash scripts/maven.sh -Dtest=ServiceAuthPropertiesTests,ServiceClientServiceTests test` passed 9 unit tests: 0 failures, 0 errors, 0 skipped (`BUILD SUCCESS`), finished at 20:22:12 +07:00. Coverage verifies the default is read-only, enabling the flag adds `service.write`, disabling it removes that scope even if present in the base allowlist, and the service rejects a write-scope update while disabled without saving the client.
+
+`bash scripts/maven.sh -Dtest=ServiceClientCredentialsIntegrationTests test` passed 3 integration tests: 0 failures, 0 errors, 0 skipped (`BUILD SUCCESS`), finished at 20:20:23 +07:00. The test context configures only `service.read` in `allowed-scopes` and sets `write-scope-enabled=true`; the existing HTTP/JWT lifecycle then provisions and updates to `service.write`, confirms the existing secret remains usable, and rejects the previously issued token with `401` on JAVARA. PostgreSQL/Redis use disposable Testcontainers and the real Spring filter chain. This is automated local coverage; packaged-JAR and manual verification remain separate.
+
+Runtime: local Maven/JUnit on macOS with Eclipse Temurin Java `25.0.5+8`; disposable PostgreSQL/Redis Testcontainers for integration. Git `HEAD` was `d5797acd06f77d1b3b45233d5808fec1fc5a7500`; the worktree was dirty. `ServiceAuthProperties.java` SHA-256 `379dded9b01cd0e4c84c74f62deac0af054ae7ee4fc1ba7a568e35d7fb9e4458`; `ServiceAuthPropertiesTests.java` SHA-256 `93e0503f91405eac5b821c28d5e7c9afe56466f62eed86d6e06863bd2b453e28`; `ServiceClientServiceTests.java` SHA-256 `31f146304d8f933f6562853ab394fdb58df96e114c01b6e528c34d5a6ac54c1c`; `ServiceClientCredentialsIntegrationTests.java` SHA-256 `8dbe732c83a3e6e3c3af23b40ef626719d26af2243eaea8fc8f20da4006e0f3b`; packaged defaults `src/main/resources/application.yml` SHA-256 `fc1ba2759f8d8f83ca0e15d0a4b8bce04bf28bd51e8fd386d6904314e1441a88`; local `config/application.yml` SHA-256 `2e2a5c32284ddf8f1b0cf7493c605467ca4f87886e9967a63d1ceb8ba8ee2f7e`. Target-file fingerprints do not identify the complete worktree.
+
+### <a id="ops-auto-053"></a>OPS-AUTO-053 — Standard response envelope for service-client revoke
+
+| Field | Value |
+|---|---|
+| Automated-test mapping | `mapped` |
+| Execution status | `completed` |
+| Result | `passed` |
+| Evidence provenance | `incomplete` |
+
+On 2026-12-08, `bash scripts/maven.sh -Dtest=ServiceClientCredentialsIntegrationTests test` passed 3 integration tests: 0 failures, 0 errors, 0 skipped (`BUILD SUCCESS`), finished at 21:08:23 +07:00. The revoke request now returns HTTP `200` with the standard JAVARA response envelope (`httpCode: 200`, `success: true`, and `Service client revoked successfully`); the same lifecycle verifies that the client is listed as `REVOKED`, its previous service token is rejected with `401`, and further token grants are rejected. The integration uses disposable PostgreSQL/Redis Testcontainers and the real Spring filter chain.
+
+`bash scripts/maven.sh -DskipTests package` completed with `BUILD SUCCESS` at 21:08:55 +07:00. The packaged `target/javara-0.0.1-SNAPSHOT.jar` SHA-256 is `7f4ae2ab3287aabb093ecaec366102cb66480e3647a2104399dac8867b62bbdb`. Runtime: local macOS with Temurin Java `25.0.5+8`; source `HEAD` `d5797acd06f77d1b3b45233d5808fec1fc5a7500`, dirty worktree. `ServiceClientController.java` SHA-256 `9e382caac0d8735396d88c1a478ef4c647732047eb9954d89ab65495b8700c67`; `ServiceClientCredentialsIntegrationTests.java` SHA-256 `03ff8357675524172ecdc2035e2cd1a606ed216e2e603b4997d8f819128cdbb4`. The targeted manual DELETE check against this artifact returned HTTP `200` with the standard envelope; see [`OPS-MAN-095`](functional-operational-manual-evidence.md#ops-man-095).
+
 ## Source revision notes
 
 - [`OPS-AUTO-009`](functional-operational-automated-evidence.md#ops-auto-009) ran on the exact clean source revision `a0fc3bc84bd2e0cfabc6a3787ca7992b1743bf6e`.
@@ -635,6 +710,11 @@ Use Evidence ID to join these metadata tables to the detailed evidence records a
 | `OPS-AUTO-046` | 4accb57d6e72666d5efefcc9613a1b2038b650d6 (base/reference only; see test-source fingerprints in details) | not applicable (automated tests; no packaged JAR exercised) |
 | `OPS-AUTO-047` | 4accb57d6e72666d5efefcc9613a1b2038b650d6 (dirty worktree; see modified test-source fingerprints in details) | not applicable (automated tests; no packaged JAR exercised) |
 | `OPS-AUTO-048` | 03076cb905a9c12bc36570b31db7964f8e292257 (dirty worktree; see test-source fingerprint in details) | not applicable (automated tests; no packaged JAR exercised) |
+| `OPS-AUTO-049` | d5797acd06f77d1b3b45233d5808fec1fc5a7500 (dirty worktree; see test-source fingerprint in details) | not applicable (automated tests; no packaged JAR exercised) |
+| `OPS-AUTO-050` | d5797acd06f77d1b3b45233d5808fec1fc5a7500 (dirty worktree; see target-file fingerprints in details) | not applicable (automated tests; no packaged JAR exercised) |
+| `OPS-AUTO-051` | d5797acd06f77d1b3b45233d5808fec1fc5a7500 (dirty worktree; see target-file fingerprints in details) | not applicable (automated tests; no packaged JAR exercised) |
+| `OPS-AUTO-052` | d5797acd06f77d1b3b45233d5808fec1fc5a7500 (dirty worktree; see target-file fingerprints in details) | not applicable (automated tests; no packaged JAR exercised) |
+| `OPS-AUTO-053` | d5797acd06f77d1b3b45233d5808fec1fc5a7500 (dirty worktree; see target-file fingerprints in details) | 7f4ae2ab3287aabb093ecaec366102cb66480e3647a2104399dac8867b62bbdb |
 
 
 ### Test context
@@ -689,3 +769,8 @@ Use Evidence ID to join these metadata tables to the detailed evidence records a
 | `OPS-AUTO-046` | Local Maven/JUnit; Spring Boot/MockMvc integration tests | Disposable PostgreSQL and Redis test services; recording email delivery | 2026-12-08 approximately 04:20 +07:00 | Automated runner; operator not recorded |
 | `OPS-AUTO-047` | Local macOS 15.8.3 x86_64; Temurin Java 25.0.5; Maven Wrapper 3.10.1; `make test` | Project-wide suite; database/service state managed by individual test contexts | 2026-12-08, finished 06:10:20 +07:00 | Automated runner; operator (user) |
 | `OPS-AUTO-048` | Local Maven/JUnit; Spring Boot/MockMvc with five concurrent recovery requests | Disposable PostgreSQL/Redis Testcontainers; recording email delivery; one success and four rejections with one audit/email effect | 2026-12-08 07:30:56 (isolated test), 07:32:00 (focused suite) +07:00 | Automated runner; operator (user) |
+| `OPS-AUTO-049` | Local Maven/JUnit; Spring Boot/MockMvc integration tests | Disposable PostgreSQL/Redis Testcontainers; endpoint returns to validation after expiry; Redis failure path uses injected connection exception | 2026-12-08 16:09:07 +07:00 | Automated runner; operator (user) |
+| `OPS-AUTO-050` | Local Maven/JUnit; `MfaService` with repository and relying-party collaborators mocked | not applicable; no database used | 2026-12-08 16:49:38 +07:00 | Automated runner; operator (user) |
+| `OPS-AUTO-051` | Local Maven/JUnit; Spring Boot/MockMvc; production WebAuthn relying-party verifier | Disposable PostgreSQL/Redis Testcontainers; synthetic P-256 authenticator; enrollment, login, invalid signature, expiry, attempt limit/replay, and concurrent assertion cases | 2026-12-08 17:12:47 +07:00 | Automated runner; operator (user) |
+| `OPS-AUTO-052` | Local Maven/JUnit; Spring Boot/MockMvc service-client tests | Unit checks for default-off/opt-in scope behavior; integration uses disposable PostgreSQL/Redis Testcontainers and verifies HTTP provisioning/update with `service.write` enabled | 2026-12-08 20:20:23 / 20:22:12 +07:00 | Automated runner; operator (user) |
+| `OPS-AUTO-053` | Local Maven/JUnit; Spring Boot/MockMvc service-client integration test; Temurin Java 25.0.5 | Disposable PostgreSQL/Redis Testcontainers; service-client revoke returns the JAVARA envelope and invalidates the client's token/grant | 2026-12-08 21:08:23 +07:00; package 21:08:55 +07:00 | Automated runner; operator (user) |

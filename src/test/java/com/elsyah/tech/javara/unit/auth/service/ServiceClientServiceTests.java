@@ -97,6 +97,31 @@ class ServiceClientServiceTests {
     }
 
     @Test
+    void updateRejectsWriteScopeWhenTheFeatureFlagIsDisabled() {
+        RegisteredClientRepository repository = mock(RegisteredClientRepository.class);
+        JdbcTemplate jdbcTemplate = jdbcForClient();
+        when(repository.findByClientId(CLIENT_ID))
+                .thenReturn(client("inventory sync", Set.of("service.read"), 0L));
+        ServiceClientService service = service(
+                repository,
+                jdbcTemplate,
+                new ServiceAuthProperties(
+                        true,
+                        Duration.ofMinutes(5),
+                        Set.of("service.read", "service.write"),
+                        false));
+
+        assertThatThrownBy(() -> service.update(
+                CLIENT_ID,
+                new UpdateServiceClientRequest("write disabled", Set.of("service.write"))))
+                .isInstanceOf(ApiException.class)
+                .extracting("httpStatus")
+                .isEqualTo(org.springframework.http.HttpStatus.BAD_REQUEST);
+
+        verify(repository, never()).save(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
     void updateReturnsNotFoundForUnknownClient() {
         RegisteredClientRepository repository = mock(RegisteredClientRepository.class);
         JdbcTemplate jdbcTemplate = mock(JdbcTemplate.class);
@@ -144,14 +169,25 @@ class ServiceClientServiceTests {
 
     private static ServiceClientService service(
             RegisteredClientRepository repository, JdbcTemplate jdbcTemplate) {
+        return service(
+                repository,
+                jdbcTemplate,
+                new ServiceAuthProperties(
+                        true,
+                        Duration.ofMinutes(5),
+                        Set.of("service.read"),
+                        true));
+    }
+
+    private static ServiceClientService service(
+            RegisteredClientRepository repository,
+            JdbcTemplate jdbcTemplate,
+            ServiceAuthProperties properties) {
         return new ServiceClientService(
                 repository,
                 jdbcTemplate,
                 mock(PasswordHashService.class),
-                new ServiceAuthProperties(
-                        true,
-                        Duration.ofMinutes(5),
-                        Set.of("service.read", "service.write")),
+                properties,
                 Clock.fixed(NOW, ZoneOffset.UTC));
     }
 

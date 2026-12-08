@@ -12,6 +12,7 @@ Service authentication is enabled by default and can be disabled independently:
 app.security.service-auth.enabled=true
 app.security.service-auth.access-token-ttl=5m
 app.security.service-auth.allowed-scopes[0]=service.read
+app.security.service-auth.write-scope-enabled=false
 app.security.jwt.issuer=https://auth.example.com
 app.security.jwt.audience=javara-api
 ```
@@ -23,8 +24,11 @@ it with `make jwt-setup`; see the
 downstream validation. The default local issuer is `http://localhost:8080`.
 The service-token lifetime defaults to five minutes (maximum one hour), and
 the default scope allowlist contains only `service.read`. Configure only the
-scopes required by your services. Flyway creates the PostgreSQL-backed OAuth
-client and authorization tables.
+scopes required by your services. `write-scope-enabled` defaults to `false`;
+set it to `true` to add `service.write` to the effective allowlist. When false,
+`service.write` is rejected even if it appears in `allowed-scopes`. This
+dedicated switch does not enable any other scopes. Flyway creates the
+PostgreSQL-backed OAuth client and authorization tables.
 
 When `app.security.service-auth.enabled=false`, the authorization endpoint and
 the administrative service-client API are not registered. User cookie/Bearer
@@ -92,7 +96,8 @@ with `DELETE /api/v1/service-clients/{clientId}`. Revocation disables further
 token grants and causes this application to reject that client's outstanding
 JWTs. Rotation is rejected after revocation, and metadata updates do not
 reactivate the client. A client cannot be re-enabled; provision a new client
-instead.
+instead. A successful revoke returns HTTP `200` with the standard JAVARA
+`ApiResponse` envelope and a `Service client revoked successfully` message.
 
 All management operations require an administrator user token. Never expose
 client secrets in browser applications, URLs, source control, or logs.

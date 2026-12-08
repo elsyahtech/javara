@@ -63,7 +63,7 @@ import com.elsyah.tech.javara.utils.security.PasswordHashService;
         "app.security.bootstrap-admin.enabled=false",
         "app.security.service-auth.enabled=true",
         "app.security.service-auth.allowed-scopes[0]=service.read",
-        "app.security.service-auth.allowed-scopes[1]=service.write"
+        "app.security.service-auth.write-scope-enabled=true"
 })
 @AutoConfigureMockMvc
 class ServiceClientCredentialsIntegrationTests extends PostgresRedisTestSupport {
@@ -317,9 +317,14 @@ class ServiceClientCredentialsIntegrationTests extends PostgresRedisTestSupport 
                         .header("Authorization", "Bearer " + currentJwt))
                 .andExpect(status().isForbidden());
 
-        mockMvc.perform(delete("/api/v1/service-clients/{clientId}", provisionedClientId)
+        MvcResult revokeResult = mockMvc.perform(delete("/api/v1/service-clients/{clientId}", provisionedClientId)
                         .header("Authorization", "Bearer " + adminToken))
-                .andExpect(status().isNoContent());
+                .andExpect(status().isOk())
+                .andReturn();
+        var revokeResponse = objectMapper.readTree(revokeResult.getResponse().getContentAsString());
+        assertEquals(200, revokeResponse.path("httpCode").asInt());
+        assertTrue(revokeResponse.path("success").asBoolean());
+        assertEquals("Service client revoked successfully", revokeResponse.path("message").asString());
         MvcResult listedAfterRevoke = mockMvc.perform(get("/api/v1/service-clients")
                         .header("Authorization", "Bearer " + adminToken)
                         .param("size", "100"))

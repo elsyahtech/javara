@@ -14,11 +14,13 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -30,7 +32,9 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.web.webauthn.jackson.WebauthnJacksonModule;
 import org.springframework.security.web.webauthn.management.PublicKeyCredentialUserEntityRepository;
+import org.springframework.security.web.webauthn.management.RelyingPartyAuthenticationRequest;
 import org.springframework.security.web.webauthn.management.WebAuthnRelyingPartyOperations;
 import org.springframework.security.web.webauthn.management.UserCredentialRepository;
 
@@ -55,7 +59,11 @@ import com.elsyah.tech.javara.service.auth.SuspiciousAuthenticationService;
 import com.elsyah.tech.javara.service.email.EmailNotificationService;
 import com.elsyah.tech.javara.utils.security.PasswordHashService;
 
+import com.webauthn4j.util.exception.WebAuthnException;
+
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 class MfaServiceTests {
     private static final Instant NOW = Instant.parse("2026-11-30T00:00:00Z");
@@ -410,6 +418,189 @@ class MfaServiceTests {
                 .recordFailedMfa(userId);
     }
 
+    @Test
+    void expiredPasskeyLoginChallengeIsRejectedWithoutInvokingVerifierOrConsumingAttempts()
+            throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID challengeId = UUID.randomUUID();
+        MfaChallengeEntity challenge = passkeyChallenge(
+                userId, challengeId, NOW, 0, "current-password-hash");
+        MfaChallengeRepository challengeRepository = mock(MfaChallengeRepository.class);
+        when(challengeRepository.findByIdForUpdate(challengeId))
+                .thenReturn(Optional.of(challenge));
+        UserRepository userRepository = mock(UserRepository.class);
+        WebAuthnRelyingPartyOperations webAuthnOperations =
+                mock(WebAuthnRelyingPartyOperations.class);
+        MfaService service = passkeyService(
+                challengeRepository,
+                userRepository,
+                mock(SuspiciousAuthenticationService.class),
+                webAuthnOperations,
+                passkeyObjectMapper());
+
+        var result = service.verifyLoginPasskey(challengeId, new ObjectMapper().readTree("{}"));
+
+        assertEquals(HttpStatus.UNAUTHORIZED, result.status());
+        assertEquals(0, challenge.getAttempts());
+        assertNull(challenge.getConsumedAt());
+        verify(userRepository, never()).findByIdForUpdate(userId);
+        verify(webAuthnOperations, never())
+                .authenticate(any(RelyingPartyAuthenticationRequest.class));
+    }
+
+    @Test
+    void rejectedPasskeyAssertionIncrementsAttemptsAndRecordsMfaFailure() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID challengeId = UUID.randomUUID();
+        MfaChallengeEntity challenge = passkeyChallenge(
+                userId, challengeId, NOW.plus(Duration.ofMinutes(5)), 0, "current-password-hash");
+        MfaChallengeRepository challengeRepository = mock(MfaChallengeRepository.class);
+        when(challengeRepository.findByIdForUpdate(challengeId))
+                .thenReturn(Optional.of(challenge));
+        UserRepository userRepository = mock(UserRepository.class);
+        when(userRepository.findByIdForUpdate(userId))
+                .thenReturn(Optional.of(eligibleUser(userId)));
+        SuspiciousAuthenticationService suspiciousAuthenticationService =
+                mock(SuspiciousAuthenticationService.class);
+        WebAuthnRelyingPartyOperations webAuthnOperations =
+                mock(WebAuthnRelyingPartyOperations.class);
+        when(webAuthnOperations.authenticate(any(RelyingPartyAuthenticationRequest.class)))
+                .thenThrow(new WebAuthnException("invalid assertion"));
+        ObjectMapper objectMapper = passkeyObjectMapper();
+        MfaService service = passkeyService(
+                challengeRepository,
+                userRepository,
+                suspiciousAuthenticationService,
+                webAuthnOperations,
+                objectMapper);
+
+        var result = service.verifyLoginPasskey(
+                challengeId, passkeyAssertionJson(objectMapper));
+
+        assertEquals(HttpStatus.UNAUTHORIZED, result.status());
+        assertEquals(1, challenge.getAttempts());
+        assertNull(challenge.getConsumedAt());
+        verify(webAuthnOperations).authenticate(any(RelyingPartyAuthenticationRequest.class));
+        verify(suspiciousAuthenticationService).recordFailedMfa(userId);
+    }
+
+    @Test
+    void passkeyChallengeIsConsumedAtMaximumFailedAttemptsAndReplayHasNoFurtherEffects()
+            throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID challengeId = UUID.randomUUID();
+        MfaChallengeEntity challenge = passkeyChallenge(
+                userId,
+                challengeId,
+                NOW.plus(Duration.ofMinutes(5)),
+                MAX_ATTEMPTS - 1,
+                "current-password-hash");
+        MfaChallengeRepository challengeRepository = mock(MfaChallengeRepository.class);
+        when(challengeRepository.findByIdForUpdate(challengeId))
+                .thenReturn(Optional.of(challenge));
+        UserRepository userRepository = mock(UserRepository.class);
+        when(userRepository.findByIdForUpdate(userId))
+                .thenReturn(Optional.of(eligibleUser(userId)));
+        SuspiciousAuthenticationService suspiciousAuthenticationService =
+                mock(SuspiciousAuthenticationService.class);
+        WebAuthnRelyingPartyOperations webAuthnOperations =
+                mock(WebAuthnRelyingPartyOperations.class);
+        when(webAuthnOperations.authenticate(any(RelyingPartyAuthenticationRequest.class)))
+                .thenThrow(new WebAuthnException("invalid assertion"));
+        ObjectMapper objectMapper = passkeyObjectMapper();
+        MfaService service = passkeyService(
+                challengeRepository,
+                userRepository,
+                suspiciousAuthenticationService,
+                webAuthnOperations,
+                objectMapper);
+        JsonNode credential = passkeyAssertionJson(objectMapper);
+
+        var firstResult = service.verifyLoginPasskey(challengeId, credential);
+        var replayResult = service.verifyLoginPasskey(challengeId, credential);
+
+        assertEquals(HttpStatus.UNAUTHORIZED, firstResult.status());
+        assertEquals(HttpStatus.UNAUTHORIZED, replayResult.status());
+        assertEquals(MAX_ATTEMPTS, challenge.getAttempts());
+        assertEquals(NOW, challenge.getConsumedAt());
+        verify(webAuthnOperations).authenticate(any(RelyingPartyAuthenticationRequest.class));
+        verify(suspiciousAuthenticationService).recordFailedMfa(userId);
+    }
+
+    private static MfaChallengeEntity passkeyChallenge(
+            UUID userId,
+            UUID challengeId,
+            Instant expiresAt,
+            int attempts,
+            String passwordHash) {
+        MfaChallengeEntity challenge = new MfaChallengeEntity();
+        challenge.setId(challengeId);
+        challenge.setUserId(userId);
+        challenge.setPurpose(MfaChallengePurpose.LOGIN);
+        challenge.setMethod(MfaMethod.WEBAUTHN);
+        challenge.setPasswordHashDigest(passwordHashDigest(passwordHash));
+        challenge.setOptionsJson("""
+                {
+                  "challenge": "Y2hhbGxlbmdl",
+                  "rpId": "localhost",
+                  "allowCredentials": []
+                }
+                """);
+        challenge.setAttempts(attempts);
+        challenge.setExpiresAt(expiresAt);
+        return challenge;
+    }
+
+    private static String passwordHashDigest(String passwordHash) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(passwordHash.getBytes(StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("SHA-256 is unavailable", exception);
+        }
+    }
+
+    private static ObjectMapper passkeyObjectMapper() {
+        return JsonMapper.builder().addModule(new WebauthnJacksonModule()).build();
+    }
+
+    private static JsonNode passkeyAssertionJson(ObjectMapper objectMapper) throws Exception {
+        return objectMapper.readTree("""
+                {
+                  "id": "Y3JlZGVudGlhbA",
+                  "type": "public-key",
+                  "rawId": "Y3JlZGVudGlhbA",
+                  "response": {
+                    "clientDataJSON": "Y2xpZW50",
+                    "authenticatorData": "YXV0aA",
+                    "signature": "c2ln"
+                  }
+                }
+                """);
+    }
+
+    private static MfaService passkeyService(
+            MfaChallengeRepository challengeRepository,
+            UserRepository userRepository,
+            SuspiciousAuthenticationService suspiciousAuthenticationService,
+            WebAuthnRelyingPartyOperations webAuthnOperations,
+            ObjectMapper objectMapper) {
+        return service(
+                emailOtpAndWebAuthnProperties(),
+                challengeRepository,
+                mock(UserMfaMethodRepository.class),
+                userRepository,
+                suspiciousAuthenticationService,
+                Clock.fixed(NOW, ZoneOffset.UTC),
+                mock(ApplicationEventPublisher.class),
+                List.of(),
+                mock(SessionRevocationService.class),
+                mock(PasswordHashService.class),
+                mock(EmailNotificationService.class),
+                webAuthnOperations,
+                objectMapper);
+    }
+
     private static MfaChallengeEntity emailOtpChallenge(
             UUID userId, UUID challengeId, Instant expiresAt, int attempts) {
         MfaChallengeEntity challenge = new MfaChallengeEntity();
@@ -524,6 +715,36 @@ class MfaServiceTests {
             SessionRevocationService sessionRevocationService,
             PasswordHashService passwordHashService,
             EmailNotificationService emailNotificationService) {
+        return service(
+                properties,
+                challengeRepository,
+                methodRepository,
+                userRepository,
+                suspiciousAuthenticationService,
+                clock,
+                eventPublisher,
+                otpChannels,
+                sessionRevocationService,
+                passwordHashService,
+                emailNotificationService,
+                mock(WebAuthnRelyingPartyOperations.class),
+                mock(ObjectMapper.class));
+    }
+
+    private static MfaService service(
+            MfaProperties properties,
+            MfaChallengeRepository challengeRepository,
+            UserMfaMethodRepository methodRepository,
+            UserRepository userRepository,
+            SuspiciousAuthenticationService suspiciousAuthenticationService,
+            Clock clock,
+            ApplicationEventPublisher eventPublisher,
+            List<MfaOtpDeliveryChannel> otpChannels,
+            SessionRevocationService sessionRevocationService,
+            PasswordHashService passwordHashService,
+            EmailNotificationService emailNotificationService,
+            WebAuthnRelyingPartyOperations webAuthnOperations,
+            ObjectMapper webAuthnObjectMapper) {
         JwtProperties jwtProperties = mock(JwtProperties.class);
         when(jwtProperties.secretKey()).thenReturn(new SecretKeySpec(
                 "unit-test-mfa-hmac-key".getBytes(StandardCharsets.UTF_8),
@@ -539,8 +760,8 @@ class MfaServiceTests {
                 otpChannels,
                 mock(PublicKeyCredentialUserEntityRepository.class),
                 mock(UserCredentialRepository.class),
-                mock(WebAuthnRelyingPartyOperations.class),
-                mock(ObjectMapper.class),
+                webAuthnOperations,
+                webAuthnObjectMapper,
                 jwtProperties,
                 suspiciousAuthenticationService,
                 clock,

@@ -1,6 +1,7 @@
 package com.elsyah.tech.javara.middleware.security;
 
 import java.time.Duration;
+import java.util.HashSet;
 import java.util.Set;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -17,13 +18,22 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public record ServiceAuthProperties(
         Boolean enabled,
         Duration accessTokenTtl,
-        Set<String> allowedScopes) {
+        Set<String> allowedScopes,
+        Boolean writeScopeEnabled) {
     public ServiceAuthProperties {
         enabled = enabled == null ? true : enabled;
         accessTokenTtl = accessTokenTtl == null ? Duration.ofMinutes(5) : accessTokenTtl;
-        allowedScopes = allowedScopes == null || allowedScopes.isEmpty()
+        writeScopeEnabled = writeScopeEnabled != null && writeScopeEnabled;
+
+        Set<String> effectiveScopes = new HashSet<>(allowedScopes == null || allowedScopes.isEmpty()
                 ? Set.of("service.read")
-                : Set.copyOf(allowedScopes);
+                : allowedScopes);
+        if (writeScopeEnabled) {
+            effectiveScopes.add("service.write");
+        } else {
+            effectiveScopes.remove("service.write");
+        }
+        allowedScopes = Set.copyOf(effectiveScopes);
 
         if (accessTokenTtl.isZero()
                 || accessTokenTtl.isNegative()

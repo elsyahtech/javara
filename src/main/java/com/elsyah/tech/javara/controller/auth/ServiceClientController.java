@@ -110,8 +110,11 @@ public class ServiceClientController {
 
     @DeleteMapping("/{clientId}")
     @PreAuthorize("hasAuthority('service-clients:manage')")
-    public ResponseEntity<Void> revoke(@PathVariable String clientId) {
+    public ApiResponse<Void> revoke(@PathVariable String clientId) {
         service.revoke(clientId);
-        return ResponseEntity.noContent().build();
+        return ApiResponse.success(
+                HttpStatus.OK,
+                "Service client revoked successfully",
+                null);
     }
 }

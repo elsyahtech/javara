@@ -31,6 +31,7 @@ app:
   security:
     service-auth:
       enabled: true
+      write-scope-enabled: false
     mfa:
       enabled: true
       required: false
