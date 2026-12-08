@@ -20,6 +20,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -1232,6 +1237,103 @@ class EmailVerificationIntegrationTests extends PostgresRedisTestSupport {
                 HttpStatus.ACCEPTED,
                 authService.login(new LoginRequest(
                         target.getEmail(), "target-current-password-123")).status());
+    }
+
+    @Test
+    void concurrentEmailRecoveryRequestsConsumeTokenExactlyOnce() throws Exception {
+        UserEntity admin = createVerifiedUser("admin-current-password-123");
+        userRoleService.replaceUserRoles(admin.getId(), null, List.of(UserRole.ADMIN.name()));
+        UserEntity target = createVerifiedUser("target-current-password-123");
+        var adminLogin = authService.login(
+                new LoginRequest(admin.getEmail(), "admin-current-password-123"));
+        var targetLogin = authService.login(
+                new LoginRequest(target.getEmail(), "target-current-password-123"));
+        enableEmailOtpForLogin(target);
+
+        mockMvc.perform(post(
+                                "/api/v1/admin/users/{userId}/security/mfa/recovery/authorize",
+                                target.getId())
+                        .header("Authorization", "Bearer " + adminLogin.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "currentPassword":"admin-current-password-123",
+                                  "supportCaseReference":"MFA-SUP-104"
+                                }
+                                """))
+                .andExpect(status().isAccepted());
+
+        String token = tokenFromBody(
+                emailDelivery.last(EmailEventType.MFA_RECOVERY_LINK).body());
+        var storedToken = mfaRecoveryTokenRepository.findAll().stream()
+                .filter(item -> item.getUserId().equals(target.getId()))
+                .findFirst()
+                .orElseThrow();
+        assertStoredHashMatchesToken(storedToken, token);
+        assertNull(storedToken.getConsumedAt());
+
+        int requestCount = 5;
+        CountDownLatch ready = new CountDownLatch(requestCount);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(requestCount);
+        List<Integer> statuses = new ArrayList<>(requestCount);
+        try {
+            List<Future<Integer>> attempts = new ArrayList<>(requestCount);
+            for (int i = 0; i < requestCount; i++) {
+                attempts.add(executor.submit(() -> {
+                    ready.countDown();
+                    if (!start.await(10, TimeUnit.SECONDS)) {
+                        throw new IllegalStateException("Concurrent recovery requests did not start");
+                    }
+                    return mockMvc.perform(post("/api/v1/auth/mfa/recovery")
+                                    .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                                    .param("token", token))
+                            .andReturn()
+                            .getResponse()
+                            .getStatus();
+                }));
+            }
+
+            assertTrue(ready.await(10, TimeUnit.SECONDS),
+                    "All concurrent recovery requests should be ready");
+            start.countDown();
+            for (Future<Integer> attempt : attempts) {
+                statuses.add(attempt.get(30, TimeUnit.SECONDS));
+            }
+        } finally {
+            start.countDown();
+            executor.shutdownNow();
+        }
+
+        assertEquals(1, statuses.stream()
+                .filter(status -> status == HttpStatus.OK.value())
+                .count());
+        assertEquals(4, statuses.stream()
+                .filter(status -> status == HttpStatus.BAD_REQUEST.value())
+                .count());
+        assertTrue(statuses.stream().allMatch(status ->
+                status == HttpStatus.OK.value() || status == HttpStatus.BAD_REQUEST.value()));
+
+        assertTrue(userRepository.findById(target.getId()).orElseThrow()
+                .isMfaRecoveryRequired());
+        assertTrue(userMfaMethodRepository
+                .findByUserIdAndMethod(target.getId(), MfaMethod.EMAIL_OTP)
+                .isEmpty());
+        assertNotNull(mfaRecoveryTokenRepository.findById(storedToken.getId())
+                .orElseThrow()
+                .getConsumedAt());
+        assertEquals(1, mfaRecoveryAuditRepository.findAll().stream()
+                .filter(audit -> target.getId().equals(audit.getTargetUserId())
+                        && "EMAIL_LINK_COMPLETED".equals(audit.getAction())
+                        && "MFA-SUP-104".equals(audit.getSupportCaseReference()))
+                .count());
+        assertEquals(1, emailDelivery.count(EmailEventType.MFA_RECOVERY_COMPLETED));
+        assertTrue(refreshTokenRepository
+                .findByUserIdAndRevokedAtIsNull(target.getId())
+                .isEmpty());
+        mockMvc.perform(get("/api/v1/auth/sessions")
+                        .header("Authorization", "Bearer " + targetLogin.accessToken()))
+                .andExpect(status().isUnauthorized());
     }
 
     @Test

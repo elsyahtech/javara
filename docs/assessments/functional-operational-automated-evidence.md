@@ -557,6 +557,21 @@ On 2026-12-08, the operator ran `make test`. The full suite completed with 500 t
 
 Runtime: local macOS 15.8.3 x86_64, Eclipse Temurin Java `25.0.5+8`, Maven Wrapper `3.10.1` (toolchain versions captured shortly before this run). Git `HEAD` was `4accb57d6e72666d5efefcc9613a1b2038b650d6`; the worktree was dirty, with no `src/main` changes reported. The modified test sources exercised by the run are identified by their SHA-256 fingerprints: `BootstrapAdminLoginIntegrationTests.java` `9bac9356e19b0be2079aa84c7facd3af82d86e38aae9881df4d272d98803edba`; `EmailVerificationIntegrationTests.java` `d357aa6d93e9cea397a919ab35f162f12a8b348ea79b09e499e3993cf8d939b2`; `MfaRecoveryDisabledModeIntegrationTests.java` `b3de76675934f9f718c978f4543a64482fef860010779cbb7e3bede5cdb382a7`; `MfaRecoveryServiceTests.java` `a83d233c29b7916381f82242d2c9b29d0fccfa1945341a79f2d6c6b3a1eb9dc7`. Documentation-only worktree changes do not affect the test inputs. The result verifies this recorded local worktree state; the resulting commit and remote CI remain to be checked.
 
+### <a id="ops-auto-048"></a>OPS-AUTO-048 — Concurrent consumption of an MFA recovery link
+
+| Field | Value |
+|---|---|
+| Automated-test mapping | `mapped` |
+| Execution status | `completed` |
+| Result | `passed` |
+| Evidence provenance | `reproducible` |
+
+On 2026-12-08, the isolated `EmailVerificationIntegrationTests#concurrentEmailRecoveryRequestsConsumeTokenExactlyOnce` run passed (1 test, 0 failures, 0 errors, 0 skipped; finished 07:30:56 +07:00). The subsequent focused recovery integration run, `bash scripts/maven.sh '-Dtest=EmailVerificationIntegrationTests,MfaRecoveryDisabledModeIntegrationTests' test`, passed 26 tests (0 failures, 0 errors, 0 skipped; `BUILD SUCCESS`; finished 07:32:00 +07:00).
+
+The new test submits five concurrent `POST /api/v1/auth/mfa/recovery` requests with the same token through separate MockMvc worker threads against disposable PostgreSQL/Redis Testcontainers. Exactly one request returned `200` and four returned `400`. Persisted state confirms the token was consumed, the target requires MFA reenrollment and has no enrolled Email OTP factor, and the old target session is revoked. Exactly one `EMAIL_LINK_COMPLETED` audit record and one recovery-completion email were produced. Email delivery uses the test recording implementation; no external SMTP provider or production deployment was exercised.
+
+Runtime: local Maven/JUnit on macOS with Eclipse Temurin Java `25.0.5+8`; Testcontainers used Docker Desktop `29.7.2`. Git `HEAD` was `03076cb905a9c12bc36570b31db7964f8e292257`; the worktree was dirty. The tested `EmailVerificationIntegrationTests.java` source SHA-256 was `ab25ecb582c1b04ad69ec7851c9e7012048aabc1572ecfa68bfaffdb55197995`.
+
 ## Source revision notes
 
 - [`OPS-AUTO-009`](functional-operational-automated-evidence.md#ops-auto-009) ran on the exact clean source revision `a0fc3bc84bd2e0cfabc6a3787ca7992b1743bf6e`.
@@ -619,6 +634,7 @@ Use Evidence ID to join these metadata tables to the detailed evidence records a
 | `OPS-AUTO-045` | 4accb57d6e72666d5efefcc9613a1b2038b650d6 (base/reference only; see source/test fingerprints in details) | not applicable (automated tests; no packaged JAR exercised) |
 | `OPS-AUTO-046` | 4accb57d6e72666d5efefcc9613a1b2038b650d6 (base/reference only; see test-source fingerprints in details) | not applicable (automated tests; no packaged JAR exercised) |
 | `OPS-AUTO-047` | 4accb57d6e72666d5efefcc9613a1b2038b650d6 (dirty worktree; see modified test-source fingerprints in details) | not applicable (automated tests; no packaged JAR exercised) |
+| `OPS-AUTO-048` | 03076cb905a9c12bc36570b31db7964f8e292257 (dirty worktree; see test-source fingerprint in details) | not applicable (automated tests; no packaged JAR exercised) |
 
 
 ### Test context
@@ -672,3 +688,4 @@ Use Evidence ID to join these metadata tables to the detailed evidence records a
 | `OPS-AUTO-045` | Local Maven/JUnit; real `MfaRecoveryService` with repository and downstream-service collaborators mocked; fixed clock | not applicable; no database used | 2026-12-08 04:12:14 +07:00 | Automated runner; operator not recorded |
 | `OPS-AUTO-046` | Local Maven/JUnit; Spring Boot/MockMvc integration tests | Disposable PostgreSQL and Redis test services; recording email delivery | 2026-12-08 approximately 04:20 +07:00 | Automated runner; operator not recorded |
 | `OPS-AUTO-047` | Local macOS 15.8.3 x86_64; Temurin Java 25.0.5; Maven Wrapper 3.10.1; `make test` | Project-wide suite; database/service state managed by individual test contexts | 2026-12-08, finished 06:10:20 +07:00 | Automated runner; operator (user) |
+| `OPS-AUTO-048` | Local Maven/JUnit; Spring Boot/MockMvc with five concurrent recovery requests | Disposable PostgreSQL/Redis Testcontainers; recording email delivery; one success and four rejections with one audit/email effect | 2026-12-08 07:30:56 (isolated test), 07:32:00 (focused suite) +07:00 | Automated runner; operator (user) |
