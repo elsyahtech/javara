@@ -647,6 +647,23 @@ On 2026-12-08, `bash scripts/maven.sh -Dtest=ServiceClientCredentialsIntegration
 
 `bash scripts/maven.sh -DskipTests package` completed with `BUILD SUCCESS` at 21:08:55 +07:00. The packaged `target/javara-0.0.1-SNAPSHOT.jar` SHA-256 is `7f4ae2ab3287aabb093ecaec366102cb66480e3647a2104399dac8867b62bbdb`. Runtime: local macOS with Temurin Java `25.0.5+8`; source `HEAD` `d5797acd06f77d1b3b45233d5808fec1fc5a7500`, dirty worktree. `ServiceClientController.java` SHA-256 `9e382caac0d8735396d88c1a478ef4c647732047eb9954d89ab65495b8700c67`; `ServiceClientCredentialsIntegrationTests.java` SHA-256 `03ff8357675524172ecdc2035e2cd1a606ed216e2e603b4997d8f819128cdbb4`. The targeted manual DELETE check against this artifact returned HTTP `200` with the standard envelope; see [`OPS-MAN-095`](functional-operational-manual-evidence.md#ops-man-095).
 
+### <a id="ops-auto-054"></a>OPS-AUTO-054 — Enforce disabled service-write policy on token issuance and use
+
+| Field | Value |
+|---|---|
+| Automated-test mapping | `mapped` |
+| Execution status | `completed` |
+| Result | `passed` |
+| Evidence provenance | `incomplete` |
+
+On 2026-12-08, `bash scripts/maven.sh -Dtest=ServiceClientStoredWriteScopeDisabledIntegrationTests,ServiceClientCredentialsIntegrationTests test` passed 4 integration tests: 0 failures, 0 errors, 0 skipped (`BUILD SUCCESS`), finished at 21:54:37 +07:00. With `write-scope-enabled=false`, the token endpoint grants `service.read` to a new client provisioned through `ServiceClientService` and to a legacy client whose stored scopes contain both read and write; it rejects `service.write` with OAuth `invalid_scope` for both. A valid unexpired legacy `service.write` token is rejected by JAVARA's resource-server path with `401` while disabled. The test verifies the selected recovery policy: when the same client remains active and unchanged, an unexpired prior token is accepted by the decoder again after `service.write` is re-enabled. This does not revoke or delete stored client scopes.
+
+The token-endpoint validator composes Spring Authorization Server's default requested-vs-registered-client scope validator with JAVARA's effective allowlist check. The policy is per instance and takes effect on restart. Every token-issuer and resource-server instance sharing this issuer must receive the same configuration; a rolling rollout with mixed values temporarily has mixed policy. For permanent emergency invalidation, revoke the affected client and provision a replacement after restoring the desired policy. Automated local coverage only; post-change manual verification and deployment-wide rollout are not tested.
+
+`bash scripts/maven.sh -Dtest=ServiceAuthPropertiesTests,ServiceClientServiceTests test` passed 9 unit tests: 0 failures, 0 errors, 0 skipped, finished at 21:52:16 +07:00. `bash scripts/maven.sh -DskipTests package` completed with `BUILD SUCCESS` at 21:54:56 +07:00; packaged JAR SHA-256 is `1afa0e604c8a710d65078ca116f3ac39bf81718dc2095f555e4d9c151e8dd6e6`.
+
+Runtime: local Maven/JUnit on macOS with Temurin Java `25.0.5+8`; disposable PostgreSQL/Redis Testcontainers; source `HEAD` `06b4a897e3282483585198415cde3920fc74aacf`, dirty worktree. `ServiceAuthorizationServerConfiguration.java` SHA-256 `a774871ae1ef488478d423b1d76e72786cd7defc392d8f0a823ffaa2e61dcef3`; `ServiceClientStoredWriteScopeDisabledIntegrationTests.java` SHA-256 `30091fb8a4d7dd37478c3f1e092a7c939a5f7e77bda685b763e763f6132086e6`. Target-file fingerprints do not identify the complete worktree.
+
 ## Source revision notes
 
 - [`OPS-AUTO-009`](functional-operational-automated-evidence.md#ops-auto-009) ran on the exact clean source revision `a0fc3bc84bd2e0cfabc6a3787ca7992b1743bf6e`.
@@ -715,6 +732,7 @@ Use Evidence ID to join these metadata tables to the detailed evidence records a
 | `OPS-AUTO-051` | d5797acd06f77d1b3b45233d5808fec1fc5a7500 (dirty worktree; see target-file fingerprints in details) | not applicable (automated tests; no packaged JAR exercised) |
 | `OPS-AUTO-052` | d5797acd06f77d1b3b45233d5808fec1fc5a7500 (dirty worktree; see target-file fingerprints in details) | not applicable (automated tests; no packaged JAR exercised) |
 | `OPS-AUTO-053` | d5797acd06f77d1b3b45233d5808fec1fc5a7500 (dirty worktree; see target-file fingerprints in details) | 7f4ae2ab3287aabb093ecaec366102cb66480e3647a2104399dac8867b62bbdb |
+| `OPS-AUTO-054` | 06b4a897e3282483585198415cde3920fc74aacf (dirty worktree; see target-file fingerprints in details) | 1afa0e604c8a710d65078ca116f3ac39bf81718dc2095f555e4d9c151e8dd6e6 |
 
 
 ### Test context
@@ -774,3 +792,4 @@ Use Evidence ID to join these metadata tables to the detailed evidence records a
 | `OPS-AUTO-051` | Local Maven/JUnit; Spring Boot/MockMvc; production WebAuthn relying-party verifier | Disposable PostgreSQL/Redis Testcontainers; synthetic P-256 authenticator; enrollment, login, invalid signature, expiry, attempt limit/replay, and concurrent assertion cases | 2026-12-08 17:12:47 +07:00 | Automated runner; operator (user) |
 | `OPS-AUTO-052` | Local Maven/JUnit; Spring Boot/MockMvc service-client tests | Unit checks for default-off/opt-in scope behavior; integration uses disposable PostgreSQL/Redis Testcontainers and verifies HTTP provisioning/update with `service.write` enabled | 2026-12-08 20:20:23 / 20:22:12 +07:00 | Automated runner; operator (user) |
 | `OPS-AUTO-053` | Local Maven/JUnit; Spring Boot/MockMvc service-client integration test; Temurin Java 25.0.5 | Disposable PostgreSQL/Redis Testcontainers; service-client revoke returns the JAVARA envelope and invalidates the client's token/grant | 2026-12-08 21:08:23 +07:00; package 21:08:55 +07:00 | Automated runner; operator (user) |
+| `OPS-AUTO-054` | Local Maven/JUnit; Spring Boot/MockMvc; Temurin Java 25.0.5 | Disposable PostgreSQL/Redis Testcontainers; new/legacy stored scopes, disabled grant rejection, disabled resource-server token rejection, and re-enabled-token recovery policy | 2026-12-08 21:54:37 +07:00; package 21:54:56 +07:00 | Automated runner; operator (user) |

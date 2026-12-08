@@ -27,7 +27,19 @@ the default scope allowlist contains only `service.read`. Configure only the
 scopes required by your services. `write-scope-enabled` defaults to `false`;
 set it to `true` to add `service.write` to the effective allowlist. When false,
 `service.write` is rejected even if it appears in `allowed-scopes`. This
-dedicated switch does not enable any other scopes. Flyway creates the
+dedicated switch does not enable any other scopes. The effective allowlist is
+also checked at the client-credentials token endpoint and when JAVARA validates
+service JWTs, so disabling the switch blocks new `service.write` grants and
+rejects existing `service.write` tokens locally without modifying registered
+client rows. The setting is per-instance and takes effect after restart; apply
+the same value to every issuer and resource-server instance before considering
+the scope disabled. During a rolling change, an instance still running with the
+old value retains the old policy.
+
+Re-enabling the switch restores the stored client scopes as eligible again.
+An unexpired token from an unchanged active client may therefore become valid
+again. For permanent emergency invalidation, revoke the affected client and
+provision a replacement after restoring the desired policy. Flyway creates the
 PostgreSQL-backed OAuth client and authorization tables.
 
 When `app.security.service-auth.enabled=false`, the authorization endpoint and
