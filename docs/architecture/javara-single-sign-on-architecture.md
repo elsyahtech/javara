@@ -10,6 +10,12 @@ JAVARA Central Authentication provides a shared sign-in service for connected
 JAVARA websites and APIs. Users can sign in once and then use the applications
 they are allowed to access without signing in separately to each one.
 
+This sequence diagram describes a **logical authentication flow**, not a required
+deployment topology. JAVARA Central Authentication names a responsibility and does not
+necessarily run as a separate application or process. For example, a database-specific
+starter may provide authentication as a built-in API in the same application. Check the
+selected branch's documentation for its actual implementation and deployment model.
+
 Because this service protects access to many applications, it is a critical
 part of JAVARA. JAVARA uses OWASP ASVS Level 3 as a security reference for this
 high-impact capability.

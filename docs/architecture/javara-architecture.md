@@ -6,11 +6,18 @@
 
 ## Overview
 
-JAVARA is a modular application foundation built around a shared core of business logic.
-REST API instances, authentication services, and web applications can connect to this
-core according to their responsibilities. The architecture keeps application services
-separate while supporting consistent conventions and integration patterns across the
-system.
+This document describes JAVARA's **logical architecture and responsibility boundaries**.
+The components shown do not necessarily represent separate deployable services or
+processes, and the diagram does not imply that every component is implemented in every
+database branch. A component may be integrated into the same application as other
+components or deployed separately when an implementation requires it. Refer to the
+selected database branch's documentation for implementation details and current feature
+availability.
+
+JAVARA is organized around a shared core of application conventions and business logic.
+The REST API, authentication, and web applications represent distinct responsibilities
+that work with this core. Keeping these responsibilities logically clear supports
+consistent integration patterns without prescribing a physical deployment topology.
 
 The primary data store provides persistent application data, while Redis provides a
 business-logic-driven cache. Cache synchronization is guided by application behavior and
@@ -32,13 +39,15 @@ persistent data operations behind application services or repositories.
 
 ### JAVARA Authentication
 
-JAVARA Authentication is a separate service responsible for identity and access control.
-It authenticates users or applications and provides the security context used to authorize
-requests to protected resources.
+JAVARA Authentication is the logical component responsible for identity and access
+control. It authenticates users or applications and provides the security context used to
+authorize requests to protected resources. This logical separation does not mean that
+authentication must run as a separate application or process; it may be built into the
+same deployable application as the REST API.
 
-Authentication and authorization may be integrated with the REST API, but they remain
-separate responsibilities. This allows security rules to be developed, deployed, and
-operated independently from application-specific APIs.
+Authentication and authorization may be integrated with the REST API while remaining
+separate responsibilities in the design. Any separate deployment is an implementation
+choice, not a requirement implied by this architecture.
 
 ### JAVARA Web Applications
 

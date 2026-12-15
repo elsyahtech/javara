@@ -1,7 +1,7 @@
 # JAVARA Multi-Tenancy Architecture
 
 <p align="center">
-  <img src="./javara-mutitenancy-architecture.png" alt="High-level JAVARA architecture" width="700" />
+  <img src="./javara-multitenancy-architecture.png" alt="High-level JAVARA architecture" width="700" />
 </p>
 
 ## Overview
