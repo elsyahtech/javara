@@ -244,6 +244,7 @@ public record JavaraProperties(
 			@Valid Jwt jwt,
 			@Valid Mfa mfa,
 			@Valid PasswordPolicy passwordPolicy,
+			@Valid PasswordHashing password,
 			@Valid BootstrapAdmin bootstrapAdmin,
 			@Valid SessionPolicy session,
 			@Valid RolePolicy roles,
@@ -255,6 +256,7 @@ public record JavaraProperties(
 			jwt = jwt == null ? Jwt.defaults() : jwt;
 			mfa = mfa == null ? Mfa.defaults() : mfa;
 			passwordPolicy = passwordPolicy == null ? new PasswordPolicy(true, false, "", "") : passwordPolicy;
+			password = password == null ? PasswordHashing.defaults() : password;
 			bootstrapAdmin = bootstrapAdmin == null ? new BootstrapAdmin(false, "", "") : bootstrapAdmin;
 			session = session == null ? SessionPolicy.defaults() : session;
 			roles = roles == null ? new RolePolicy(RoleDeletionMode.SOFT) : roles;
@@ -267,15 +269,38 @@ public record JavaraProperties(
 
 		public static Security defaults() {
 			return new Security(Jwt.defaults(), Mfa.defaults(), new PasswordPolicy(true, false, "", ""),
-					new BootstrapAdmin(false, "", ""), SessionPolicy.defaults(),
+					PasswordHashing.defaults(), new BootstrapAdmin(false, "", ""), SessionPolicy.defaults(),
 					new RolePolicy(RoleDeletionMode.SOFT), new ActivityEvents(Duration.ofDays(365)),
 					new AuthorizationCache(true, Duration.ofSeconds(60)),
 					new ServiceAuth(false, false), new SecurityHeaders(true));
+		}
+
+		@AssertTrue(message = "BCrypt passwords must not exceed 72 UTF-8 bytes")
+		public boolean isBootstrapAdminPasswordValidForHashingAlgorithm() {
+			return !bootstrapAdmin.enabled()
+					|| bootstrapAdmin.password() == null
+					|| password.algorithm() != PasswordHashAlgorithm.BCRYPT
+					|| bootstrapAdmin.password().getBytes(StandardCharsets.UTF_8).length <= 72;
 		}
 	}
 
 	public enum JwtAlgorithm {
 		RS256
+	}
+
+	public enum PasswordHashAlgorithm {
+		BCRYPT,
+		ARGON2
+	}
+
+	public record PasswordHashing(@NotNull PasswordHashAlgorithm algorithm) {
+		public PasswordHashing {
+			algorithm = algorithm == null ? PasswordHashAlgorithm.BCRYPT : algorithm;
+		}
+
+		public static PasswordHashing defaults() {
+			return new PasswordHashing(PasswordHashAlgorithm.BCRYPT);
+		}
 	}
 
 	public enum JwtTransport {
@@ -419,11 +444,10 @@ public record JavaraProperties(
 	}
 
 	public record BootstrapAdmin(boolean enabled, String email, String password) {
-		@AssertTrue(message = "Bootstrap Admin email and password are required when bootstrap is enabled")
+		@AssertTrue(message = "Bootstrap Admin email must be valid and password must contain at least 12 characters")
 		public boolean isCredentialsValid() {
 			return !enabled || email != null && email.matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")
-					&& password != null && password.length() >= 8
-					&& password.getBytes(StandardCharsets.UTF_8).length <= 72;
+					&& password != null && password.length() >= 12;
 		}
 
 		@Override

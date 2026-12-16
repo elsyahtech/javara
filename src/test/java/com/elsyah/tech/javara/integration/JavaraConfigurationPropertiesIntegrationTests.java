@@ -1,9 +1,12 @@
 package com.elsyah.tech.javara.integration;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -11,6 +14,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -53,6 +57,10 @@ class JavaraConfigurationPropertiesIntegrationTests {
 					properties.security().mfa().allowedMethods());
 			assertEquals(JavaraProperties.MfaRecoveryMode.DISABLED,
 					properties.security().mfa().recoveryMode());
+			assertEquals(JavaraProperties.PasswordHashAlgorithm.BCRYPT,
+					properties.security().password().algorithm());
+			assertNotNull(properties.security().bootstrapAdmin());
+			assertFalse(properties.security().bootstrapAdmin().enabled());
 			assertEquals(Duration.ofMinutes(5), properties.security().mfa().challengeTtl());
 			assertEquals(Duration.ofSeconds(60), properties.security().authorizationCache().ttl());
 			assertEquals(8080, context.getEnvironment().getProperty("server.port", Integer.class));
@@ -114,6 +122,24 @@ class JavaraConfigurationPropertiesIntegrationTests {
 		contextRunner("app.security.jwt.transport=BEERER").run(context -> {
 			assertTrue(context.getStartupFailure() != null);
 			assertTrue(causeMessages(context.getStartupFailure()).contains("BEERER"));
+		});
+	}
+
+	@Test
+	void acceptsArgon2PasswordHashConfiguration() {
+		contextRunner("app.security.password.algorithm=ARGON2").run(context -> {
+			assertTrue(context.getStartupFailure() == null,
+					() -> causeMessages(context.getStartupFailure()));
+			assertEquals(JavaraProperties.PasswordHashAlgorithm.ARGON2,
+					context.getBean(JavaraProperties.class).security().password().algorithm());
+		});
+	}
+
+	@Test
+	void rejectsMd5AsANewPasswordHashAlgorithm() {
+		contextRunner("app.security.password.algorithm=MD5").run(context -> {
+			assertTrue(context.getStartupFailure() != null);
+			assertTrue(causeMessages(context.getStartupFailure()).contains("MD5"));
 		});
 	}
 
@@ -220,6 +246,7 @@ class JavaraConfigurationPropertiesIntegrationTests {
 	void externalModuleValuesOverrideEnvironmentVariables(@TempDir Path tempDirectory) throws IOException {
 		Path modulesDirectory = Files.createDirectory(tempDirectory.resolve("modules"));
 		Files.writeString(modulesDirectory.resolve("smtp.yml"), "app:\n  name: External JAVARA\n");
+		Files.writeString(modulesDirectory.resolve("server.yml"), "app:\n  name: Server Module JAVARA\n");
 
 		StandardEnvironment environment = new StandardEnvironment();
 		environment.getPropertySources().addFirst(new MapPropertySource("test-module-directory",
@@ -231,6 +258,18 @@ class JavaraConfigurationPropertiesIntegrationTests {
 				.postProcessEnvironment(environment, new SpringApplication());
 
 		assertEquals("External JAVARA", environment.getProperty("app.name"));
+	}
+
+	@Test
+	void registersEnvironmentPostProcessorUsingSpringFactoriesMetadata() throws IOException {
+		Properties factories = new Properties();
+		try (InputStream input = getClass().getClassLoader().getResourceAsStream("META-INF/spring.factories")) {
+			assertNotNull(input, "Spring factories metadata should be present");
+			factories.load(input);
+		}
+
+		assertTrue(factories.getProperty("org.springframework.boot.EnvironmentPostProcessor")
+				.contains(ExternalModuleConfigEnvironmentPostProcessor.class.getName()));
 	}
 
 	@Configuration(proxyBeanMethods = false)

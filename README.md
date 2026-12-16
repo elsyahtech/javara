@@ -25,6 +25,7 @@ security, integration, and operations workflows.
 
 ## Requirements
 
+- OS: MacOS, Linux, or Windows
 - `git` for cloning the repository
 - JDK 25 for building and running the application
 - Docker Engine with Docker Compose for PostgreSQL and Redis services
@@ -38,6 +39,11 @@ security, integration, and operations workflows.
 
 Requirements: JDK 25, `make`, and Docker with Compose for the default local
 services. The installer can offer to install missing prerequisites.
+
+`make install` checks and offers to install missing JDK/Docker prerequisites,
+creates protected local credentials and configuration, and starts the local
+PostgreSQL and Redis containers. SMTP settings are required; the installer
+validates their format but does not test server connectivity.
 
 ```bash
 git clone https://github.com/elsyahtech/javara.git
@@ -56,6 +62,13 @@ The API starts at `http://localhost:8080`. Verify it is responding:
 ```bash
 curl http://localhost:8080/
 ```
+
+On first startup, Flyway creates the schema and JAVARA provisions the
+Bootstrap Admin. The default `SINGLE` mode also creates one tenant and assigns
+the admin its Tenant Administrator role; `SHARED` starts without a tenant.
+The password is stored as a BCrypt or Argon2 hash and removed from local
+security configuration after successful bootstrap. Later starts preserve the
+stored installation settings and do not recreate the account.
 
 To connect to PostgreSQL and Redis services you already operate, configure
 JAVARA first:

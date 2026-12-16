@@ -17,6 +17,46 @@ external IdP token or response is not the token used by Child APIs.
 The sequence below shows the external IdP branch. Local JAVARA credential sign-in uses the
 same local-account resolution and JAVARA JWT issuance without the IdP redirect.
 
+## Instance SSO capability mode
+
+`make install` asks whether the instance enables JAVARA SSO (default `true`) and
+stores the choice in local configuration as `app.security.sso.enabled`. If disabled,
+the installer asks for one of two operation modes, stored as
+`app.security.sso.operation-mode`. This capability is independent of the
+`SINGLE`/`SHARED` tenancy mode.
+
+- When enabled, the instance exposes its local authentication/token-issuing and
+  role/permission management capabilities behind their respective security guards.
+  Business APIs may also run on the same instance.
+- When disabled with `CONNECTED`, the instance does not expose local login or
+  role/permission management endpoints, issue local tokens, or serve its own JWKS.
+  It acts as a Child API/resource server and validates tokens against a trusted
+  JAVARA SSO issuer/JWKS while reading central authorization data through
+  PostgreSQL and Redis connections in the JAVARA ecosystem. The installer
+  requests the remote issuer/JWKS and both central data-source configurations.
+  The instance continues to use its locally provisioned PostgreSQL/Redis for
+  its own business data and cache; central IAM connections are separate.
+  Tenant context and any tenant identity carried by a request/token are
+  validated against the active central tenant context. A duplicate local JAVARA
+  tenant record is not required. This is the default operation mode when local
+  SSO is disabled. Protected endpoints fail closed if token, tenant, or
+  authorization cannot be verified.
+- When disabled with `STANDALONE`, the instance has no central JAVARA SSO/IAM
+  integration and does not require central JWKS or IAM synchronization at
+  installation/startup. Only endpoints explicitly declared public are
+  supported; protected endpoints are not supported in this mode, and
+  non-public/unmatched routes are denied. Network/deployment controls may
+  restrict service reachability but do not constitute endpoint authorization.
+  A full JAVARA tenant or central tenant context is not required; application-
+  local tenant context is optional when business logic needs it.
+
+Neither SSO-disabled mode falls back to local JAVARA token issuance. Exact remote
+property names remain a design decision. CONNECTED resolves tenant context from
+the central source on every request, independently of local `SINGLE`/`SHARED`
+configuration. The central tenant ID is stored as an opaque value in the local
+business database; no cross-database foreign key or local tenant mirror is
+required.
+
 Local sign-in resolves accounts using the `GLOBAL`/`TENANT_LOCAL` contract above and
 verifies only `LOCAL` accounts whose status is `ACTIVE` and which are not deleted.
 Email lookup is case-insensitive; passwords are verified exactly as supplied against
@@ -68,7 +108,11 @@ only scopes identity lookup and does not authenticate the user, grant membership
 authorized tenant context. Global accounts are resolved by globally unique email without
 a tenant hint. On every protected request, tenant context is resolved again (`X-Tenant-Key`
 in `SHARED`, the sole tenant in `SINGLE`) and membership/roles/permissions are validated;
-they are not trusted as login hints or required JWT claims.
+they are not trusted as login hints or required JWT claims. The current JWT contract does
+not include a tenant claim. If a request or accepted token does carry tenant identity, it
+must match the active, authorized tenant context; it cannot select or authorize a tenant
+by itself. In CONNECTED mode, resolve that context against the central JAVARA tenant
+source.
 Each Child API validates `aud` against its configured accepted audience; a database
 registry of Child APIs is not implied by this token contract.
 
@@ -110,16 +154,22 @@ sequenceDiagram
 The external IdP authenticates the user, but JAVARA issues the token used for
 authentication across the JAVARA platform. A Child API validates the JWT and checks the
 account status. In `SHARED` mode, the request's `X-Tenant-Key` selects the tenant context.
-An active Bootstrap Admin always has platform-level authority. In `SINGLE`, the account
-also has active membership and the Tenant Administrator role in the sole tenant. In
-`SHARED`, platform-level authority does not imply membership in each tenant; tenant users
-need active membership and permission for the selected tenant. For tenant-scoped
-operations, an active Bootstrap Admin bypasses tenant-level membership/role/permission
-checks but must still present a valid token, have an active account, and resolve a valid
-active tenant context. Record such platform-admin actions against tenants in the audit
-log.
-The Child API reads authorization data from the shared database or Redis cache, with
-PostgreSQL authoritative.
+An active Bootstrap Admin has platform-level authority, but that status alone does not
+grant implicit access to tenant mutations. In `SINGLE`, the account also has active
+membership and the Tenant Administrator role in the sole tenant. In `SHARED`,
+platform-level authority does not imply membership in each tenant; tenant users need
+active membership and permission for the selected tenant.
+
+Platform support access to a tenant requires explicit break-glass activation by an
+active Platform Admin/Bootstrap Admin who has been explicitly granted the separate
+platform-level break-glass activation right. Active platform-admin status alone is
+not sufficient; tenant users cannot activate break-glass. Activation
+requires explicit target `tenant_id`, short justification, valid ticket/incident
+reference, and re-authentication; it expires automatically within 60 minutes. Context
+selection and every mutation must be recorded transactionally in the audit log.
+Break-glass does not bypass system-role protections or the minimum `TENANT_ADMIN`
+permissions. The Child API reads authorization data from the shared database or Redis
+cache, with PostgreSQL authoritative.
 
 When a JAVARA API itself acts as a Child API, it consumes the same JAVARA JWT and applies
 the same centralized authorization rules. All tenant data remains in the shared JAVARA

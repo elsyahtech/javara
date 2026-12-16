@@ -175,9 +175,13 @@ erDiagram
   another tenant.
 - **Tenant roles belong to a tenant.** Tenant administrators manage members and roles
   within their own tenant. Permission definitions describe capabilities; tenant role
-  permissions and membership role assignments determine their effective use. Each Child
-  API maps its operations to shared permission keys and provisions those keys before they
-  are assigned to roles.
+  permissions and membership role assignments determine their effective use. Definitions
+  for all permission keys, tenant roles, and role-permission mappings are managed centrally
+  by JAVARA through authorized endpoints. Child APIs do not provide role/permission CRUD;
+  they map business operations to the agreed permission keys and check authorization data
+  through the connected JAVARA database/Redis path. JAVARA provides a curated baseline of
+  tenant-administration permissions; domain permission keys are assigned explicitly, not
+  automatically granted to every role.
 - **Bootstrap Admin is a platform superuser.** `javara_platform_administrators` grants
   platform-level authority directly to an account; it is not a tenant role or a tenant
   membership. A Bootstrap Admin does not need to be enrolled in every tenant to hold
@@ -282,8 +286,10 @@ The initial JWT contract includes `sub` (JAVARA user account identity), `iss` (J
 Authentication), `aud` (intended Child API), `iat`, and `exp`. Tenant scope and role
 assignments are resolved at request time, not required as JWT claims. PostgreSQL is
 authoritative for membership and role/permission data; Redis may cache those lookups.
-The Child API owns the mapping from its capabilities to permission keys, while JAVARA's
-shared authorization data determines whether the user has the capability.
+The Child API maps its business operations to permission keys, while centrally managed
+JAVARA authorization data determines whether the user has the capability. If a Child API
+uses an independent database, its authorization-data source and integration mode remain
+to be decided.
 
 ### Tenant-Scoped Business Data Contract
 

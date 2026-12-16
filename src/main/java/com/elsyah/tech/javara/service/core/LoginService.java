@@ -1,5 +1,5 @@
 package com.elsyah.tech.javara.service.core;
 
-public class SampleFunctionService {
+public class LoginService {
 
 }

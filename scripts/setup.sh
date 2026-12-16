@@ -524,8 +524,6 @@ app:
       enabled: ${service_auth_enabled}
 $(printf '%s\n' "$password_policy_config")
 $(printf '%s\n' "$mfa_config")
-    password:
-      algorithm: ARGON2
 $(printf '%s\n' "$jwt_config")
 $(printf '%s\n' "$bootstrap_config")
 $(printf '%s\n' "$rate_limit_config")

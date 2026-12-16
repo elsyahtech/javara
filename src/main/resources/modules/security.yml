@@ -13,6 +13,8 @@ app:
       write-scope-enabled: false
     bootstrap-admin:
       enabled: false
+    password:
+      algorithm: BCRYPT
     password-policy:
       enabled: true
     session:

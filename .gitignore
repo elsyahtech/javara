@@ -5,6 +5,7 @@ target/
 !**/src/test/**/target/
 
 /config/
+.javara-install.*/
 
 ### STS ###
 .apt_generated

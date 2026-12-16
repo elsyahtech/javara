@@ -129,13 +129,20 @@ A Tenant Administrator manages that tenant's members, roles, content, and busine
 Their authority is scoped to their tenant; they do not administer JAVARA's underlying
 infrastructure or platform-wide configuration. Each tenant remains responsible for its own
 content even though all tenants may share the same JAVARA installation and database.
+Permission definitions, role creation, and role-permission assignments are performed
+through authorized JAVARA endpoints, not through Child API CRUD endpoints. JAVARA supplies
+a curated tenant-administration permission baseline; domain permissions are assigned to
+roles explicitly as needed.
 
 ### External Identity Provider
 
 The external identity provider authenticates the user and proves the external identity.
 JAVARA resolves the corresponding identity and issues the platform-standard JWT. The
 Child API performs request-time authorization using JAVARA membership and role/permission
-data; in `SHARED` mode, `X-Tenant-Key` supplies the tenant context.
+data; in `SHARED` mode, `X-Tenant-Key` supplies the tenant context. The Child API maps
+business operations to permission keys and does not create or manage those definitions.
+An independent Child API database cannot access central authorization data; its supported
+authorization mode remains to be decided.
 
 ## Understanding the Boundary
 

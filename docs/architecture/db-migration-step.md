@@ -56,14 +56,15 @@ added in later migrations after their flows and data-retention requirements are 
 Both modes use the same schema and database model. The first-run setup flow records the
 installation mode and initializes tenant data; Flyway migrations create the schema but do
 not insert environment-specific tenant rows. A separate database per branch or Child API
-remains an infrastructure choice.
+may be an infrastructure choice, but the authorization source and integration mode for an
+independently deployed Child API remain undecided.
 
 ## Dynamic Tenant Roles and Request-Time Authorization
 
-Tenant roles are data, not hard-coded role names in controllers. A Tenant Admin creates,
-reads, updates, and deletes roles for their own tenant, then assigns them to tenant
-memberships. A role is composed from permissions; an account may have different roles in
-different tenants.
+Tenant roles are data, not hard-coded role names in controllers. An authorized Tenant
+Admin creates, reads, updates, and deletes roles for their own tenant through JAVARA
+endpoints, then assigns them to tenant memberships. A role is composed from permissions;
+an account may have different roles in different tenants.
 
 Login authenticates the identity and issues a JWT. For each protected request, the Child
 API validates the JWT and account status, then resolves the tenant context. An active
@@ -75,11 +76,23 @@ using its capability policy before checking tenant-role permissions. PostgreSQL 
 authoritative; Redis may cache authorization data.
 
 Permission keys represent capabilities. Each Child API maps its operations to those
-keys; JAVARA stores tenant role-to-permission assignments. Role names remain data and are
-not hard-coded in controllers. A Child API must provision its permission keys in
-`JAVARA_PERMISSIONS` before tenant administrators can assign them to roles. Deny when the
-required capability or active membership cannot be established. Arbitrary
-database-configured endpoint mappings are not part of this V1–V15 model.
+keys, while permission definitions, tenant role creation, and role-permission assignments
+are managed only by the central JAVARA service through authorized endpoints. This
+includes domain permission keys such as `order:*`. Child APIs do not expose CRUD for
+roles or permissions; they validate the JAVARA token, map business operations to the
+agreed permission keys, and check the user's authorization data through the connected
+JAVARA database/Redis path. PostgreSQL is authoritative and Redis is a cache.
+
+JAVARA supplies a curated baseline of tenant-administration permissions. Domain
+permissions are assigned to roles as needed; newly defined permissions are not
+automatically granted to every role. Deny when the required capability or active
+membership cannot be established. Arbitrary database-configured endpoint mappings are
+not part of this V1–V15 model.
+
+A Child API deployed with an independent database cannot read the central JAVARA
+authorization data. The supported authorization source and integration mode for that
+deployment topology remain an open architecture decision; do not assume that a separate
+database is automatically synchronized or authorization-ready.
 
 The initial JWT contract is `sub`, `iss`, `aud`, `iat`, and `exp`. The `aud` identifies
 the intended Child API. Tenant context and roles are resolved at request time rather than

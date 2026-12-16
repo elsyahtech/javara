@@ -41,11 +41,16 @@
   membership/role/permission checks but still requires an active account, valid token, and
   valid active tenant context; the action is audited. In `SHARED`, platform authority
   does not imply membership in each tenant. Other users need active membership and the
-  permission mapped by the Child API. PostgreSQL remains authoritative.
+  permission mapped by the Child API. JAVARA centrally manages permission definitions,
+  tenant roles, and role-permission assignments through authorized endpoints. Child APIs
+  only map business operations to those keys and check authorization data through the
+  connected JAVARA database/Redis path. PostgreSQL remains authoritative.
 - **Administrator roles:** The Bootstrap Admin (Platform) has full authority over the
   JAVARA installation, including the technical ability to access and modify data across
   tenants. The Tenant Administrator manages members, roles, content, and business
-  operations within their assigned tenant.
+  operations within their assigned tenant. JAVARA provides a curated baseline of
+  tenant-administration permissions; domain permissions are assigned explicitly rather
+  than automatically added to every role.
 - **Tenant context and platform authority:** Tenant membership rules govern tenant users
   and administrators. Bootstrap Admin has platform authority independent of membership;
   in `SINGLE` it is additionally assigned membership and the Tenant Administrator role
@@ -55,12 +60,16 @@
   `X-Tenant-Key` in `SHARED`, or the sole tenant resolved automatically in `SINGLE`.
   Tenant context makes scope explicit but is not a security boundary against the platform
   superuser.
+- **Independent Child API databases:** A Child API using its own independent database
+  cannot read central JAVARA authorization data. The source and synchronization/integration
+  mode for that deployment topology remain an open architecture decision.
 - **Identity models:** JAVARA supports global identities that can belong to multiple
   tenants and tenant-local identities when accounts must be isolated by tenant.
 - **Shared data storage:** All tenants' data remains in one shared JAVARA database.
   Tenant-scoped application queries and Redis operations must consistently use the
   context resolved from `X-Tenant-Key`. A separate database per branch or Child API is an
-  infrastructure option, not a tenancy requirement.
+  infrastructure option, not a tenancy requirement; an independent Child API database's
+  authorization source and integration mode remain undecided.
 - **Authentication options:** Users can authenticate with JAVARA-managed credentials or
   through an external identity provider. The external provider validates its user's
   credentials; JAVARA resolves the corresponding identity and issues the JWT consumed by

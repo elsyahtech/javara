@@ -102,14 +102,16 @@ class JavaraPropertiesValidationTest {
 	}
 
 	@Test
-	void bootstrapPasswordLimitUsesBcryptUtf8ByteLength() {
+	void bootstrapPasswordLimitDependsOnSelectedHashAlgorithm() {
 		String atBcryptByteLimit = "é".repeat(36);
 		String overBcryptByteLimit = "é".repeat(37);
 
-		assertTrue(new JavaraProperties.BootstrapAdmin(true, "admin@example.test", atBcryptByteLimit)
-				.isCredentialsValid());
-		assertFalse(new JavaraProperties.BootstrapAdmin(true, "admin@example.test", overBcryptByteLimit)
-				.isCredentialsValid());
+		assertTrue(validator.validate(securityWithPasswordAlgorithm(
+				JavaraProperties.PasswordHashAlgorithm.BCRYPT, atBcryptByteLimit)).isEmpty());
+		assertFalse(validator.validate(securityWithPasswordAlgorithm(
+				JavaraProperties.PasswordHashAlgorithm.BCRYPT, overBcryptByteLimit)).isEmpty());
+		assertTrue(validator.validate(securityWithPasswordAlgorithm(
+				JavaraProperties.PasswordHashAlgorithm.ARGON2, overBcryptByteLimit)).isEmpty());
 	}
 
 	@Test
@@ -138,6 +140,24 @@ class JavaraPropertiesValidationTest {
 
 	private JavaraProperties properties(String timeZone) {
 		return new JavaraProperties("JAVARA", timeZone, null, null, null, null, null, null, null, null);
+	}
+
+	private JavaraProperties.Security securityWithPasswordAlgorithm(
+			JavaraProperties.PasswordHashAlgorithm algorithm,
+			String password) {
+		JavaraProperties.Security defaults = JavaraProperties.Security.defaults();
+		return new JavaraProperties.Security(
+				defaults.jwt(),
+				defaults.mfa(),
+				defaults.passwordPolicy(),
+				new JavaraProperties.PasswordHashing(algorithm),
+				new JavaraProperties.BootstrapAdmin(true, "admin@example.test", password),
+				defaults.session(),
+				defaults.roles(),
+				defaults.activityEvents(),
+				defaults.authorizationCache(),
+				defaults.serviceAuth(),
+				defaults.headers());
 	}
 
 	private JavaraProperties.Jwt jwt(

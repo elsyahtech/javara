@@ -10,6 +10,12 @@ app:
   profile: "My Apps"
   # Single YAML source of truth for the installation and default tenant timezone.
   time-zone: UTC
+  security:
+    sso:
+      # Canonical key: app.security.sso.enabled. make install defaults to true.
+      enabled: true
+      # Prompted only when SSO is false; defaults to CONNECTED.
+      operation-mode: "<prompted when SSO is false>"
   web:
     cors:
       enabled: false
@@ -81,6 +87,7 @@ jpa:
 bootstrap:
   tenancy-mode: SINGLE
   admin:
+    # Collected and bootstrapped only when app.security.sso.enabled=true.
     email: "<prompted email>"
     password: "<prompted password>"
 
@@ -96,6 +103,8 @@ bootstrap:
 # Tenant Admin membership for it. Requests resolve that sole tenant automatically
 # without X-Tenant-Key. In SHARED, no tenant is created during bootstrap;
 # Bootstrap Admin creates tenants later through an authorized platform endpoint.
+# Bootstrap stores only the selected algorithm's password hash and removes the
+# plaintext Bootstrap Admin password from local security configuration on success.
 # Bootstrap Admin retains platform-root authority in either mode. The database
 # is authoritative after initialization; a user timezone preference stored in
 # the database may override tenant timezone.
@@ -103,6 +112,12 @@ bootstrap:
 jwt:
   algorithm: RS256
   issuer: "<JAVARA-managed default>"
+  # In SSO mode, this instance issues tokens and serves its own JWKS.
+  # With SSO=false + CONNECTED, make install prompts for trusted remote
+  # issuer/JWKS and separate central PostgreSQL/Redis connections for IAM.
+  # Local PostgreSQL/Redis remain for business data/cache. STANDALONE requires
+  # no central IAM and only permits explicitly public routes.
+  # Exact property names remain to be finalized.
   # Only configured/allowed Child API audiences may be requested for token issuance.
   audience: "<JAVARA-managed allowlist policy>"
   key-id: "<generated once>"
