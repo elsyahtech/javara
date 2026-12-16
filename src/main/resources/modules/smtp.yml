@@ -1,0 +1,27 @@
+app:
+  email:
+    verification-token-ttl: 24h
+    public-base-url: http://localhost:8080
+    smtp:
+      host: ""
+      port: 587
+      username: ""
+      password: ""
+      sender: ""
+      starttls-enabled: true
+      connection-timeout: 5s
+      read-timeout: 5s
+      write-timeout: 5s
+
+spring:
+  mail:
+    host: ${app.email.smtp.host:localhost}
+    port: ${app.email.smtp.port:587}
+    username: ${app.email.smtp.username:}
+    password: ${app.email.smtp.password:}
+    properties:
+      mail.smtp.auth: true
+      mail.smtp.starttls.enable: ${app.email.smtp.starttls-enabled:true}
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 5000
+      mail.smtp.writetimeout: 5000

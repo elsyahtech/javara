@@ -1,6 +1,11 @@
 app:
   email:
-    enabled: false
+    smtp:
+      host: smtp.example.test
+      port: 587
+      username: javara
+      password: test-secret
+      sender: no-reply@example.test
   security:
     password-policy:
       enabled: false

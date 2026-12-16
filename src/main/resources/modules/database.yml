@@ -1,0 +1,18 @@
+spring:
+  datasource:
+    url: ${JAVARA_DB_URL:jdbc:postgresql://127.0.0.1:5432/javara}
+    username: ${JAVARA_DB_USERNAME:javara}
+    password: ${JAVARA_DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 2
+      connection-timeout: 30000
+      validation-timeout: 5000
+      idle-timeout: 600000
+      max-lifetime: 1800000
+  flyway:
+    enabled: true
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false

@@ -1,0 +1,4 @@
+app:
+  idp:
+    enabled: false
+    providers: []

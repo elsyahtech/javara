@@ -23,13 +23,31 @@ For a multi-organization setup, follow the
 Browse the [feature tutorial index](docs/tutorial/README.md) for account,
 security, integration, and operations workflows.
 
+## Requirements
+
+- `git` for cloning the repository
+- JDK 25 for building and running the application
+- Docker Engine with Docker Compose for PostgreSQL and Redis services
+- `make` for installation and application commands
+- PostgreSQL 16 (or higher) for the primary database
+- Redis 7 (or higher) for runtime services
+- SMTP server and valid configuration (mandatory for every installation and used for email delivery)
+
+
 ## Quick start
 
 Requirements: JDK 25, `make`, and Docker with Compose for the default local
 services. The installer can offer to install missing prerequisites.
 
 ```bash
+git clone https://github.com/elsyahtech/javara.git
+
+cd javara
+
+git switch postgres
+
 make install
+
 make run
 ```
 

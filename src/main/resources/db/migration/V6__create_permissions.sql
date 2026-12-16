@@ -1,0 +1,8 @@
+CREATE TABLE javara_permissions (
+    permission_key VARCHAR(160) PRIMARY KEY,
+    description VARCHAR(500) NOT NULL,
+    status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE'
+        CHECK (status IN ('ACTIVE', 'DISABLED')),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);

@@ -1,0 +1,10 @@
+CREATE TABLE javara_installation_settings (
+    settings_id UUID PRIMARY KEY
+        DEFAULT '00000000-0000-0000-0000-000000000001'::UUID
+        CHECK (settings_id = '00000000-0000-0000-0000-000000000001'::UUID),
+    tenancy_mode VARCHAR(16) NOT NULL
+        CHECK (tenancy_mode IN ('SINGLE', 'SHARED')),
+    default_tenant_time_zone VARCHAR(64) NOT NULL DEFAULT 'UTC',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);

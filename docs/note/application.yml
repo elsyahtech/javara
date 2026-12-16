@@ -1,0 +1,132 @@
+# Design field inventory only; runtime configuration is split into packaged
+# `src/main/resources/modules/*.yml` files and imported by `application.yml`.
+# `make install` generates ./config/application.yml; `make setup` fills or overrides it.
+# Packaged defaults < environment < this file. `make setup` replaces the prompt
+# placeholders below; they are not environment-variable references.
+# Runtime typed binding and validation are defined in the application sources.
+
+app:
+  name: JAVARA
+  profile: "My Apps"
+  # Single YAML source of truth for the installation and default tenant timezone.
+  time-zone: UTC
+  web:
+    cors:
+      enabled: false
+      allowed-origins: []
+      allowed-methods:
+        - GET
+        - HEAD
+        - POST
+        - PUT
+        - PATCH
+        - DELETE
+        - OPTIONS
+      allowed-headers:
+        - Authorization
+        - Content-Type
+        - X-Request-ID
+        - X-Tenant-Key
+        - X-XSRF-TOKEN
+      exposed-headers:
+        - X-Request-ID
+        - Retry-After
+      allow-credentials: false
+      max-age-seconds: 300
+    request-id:
+      enabled: true
+      header-name: X-Request-ID
+
+server:
+  host: 127.0.0.1
+  port: 8080
+  forwarded-headers: none
+  trusted-proxies: []
+  shutdown: graceful
+  timeouts:
+    connection: "<JAVARA-managed default>"
+    read-idle: "<JAVARA-managed default>"
+    keep-alive: "<JAVARA-managed default>"
+  limits:
+    max-request-header-size: "<JAVARA-managed default>"
+    max-request-body-size: "<JAVARA-managed default>"
+    max-upload-size: "<JAVARA-managed default when uploads are supported>"
+  compression:
+    enabled: false
+    mime-types:
+      - application/json
+      - application/problem+json
+      - text/plain
+    min-response-size: 1KB
+
+datasource:
+  url: "<required JDBC URL>"
+  username: "<required username>"
+  password: "<prompted password>"
+  pool:
+    maximum-pool-size: 10
+    minimum-idle: 2
+    connection-timeout: 30000
+    validation-timeout: 5000
+    idle-timeout: 600000
+    max-lifetime: 1800000
+
+flyway:
+  enabled: true
+
+jpa:
+  ddl-auto: validate
+  open-in-view: false
+
+bootstrap:
+  tenancy-mode: SINGLE
+  admin:
+    email: "<prompted email>"
+    password: "<prompted password>"
+
+# The admin password is temporary bootstrap input: `make run` removes it from
+# this file after successfully storing its password hash in PostgreSQL.
+# make setup prompt: Timezone [UTC]:
+# Enter uses UTC; a valid IANA timezone such as Asia/Jakarta becomes the
+# app.time-zone value. This is the only timezone setting in YAML. On first
+# `make install` prompts `Tenancy Mode [SINGLE]:` and stores the selection here.
+# At first `make run`, Flyway runs and bootstrap persists app.time-zone and
+# tenancy-mode to the database. In SINGLE, bootstrap creates exactly one tenant
+# with a stable randomly generated tenant key, then gives the Bootstrap Admin
+# Tenant Admin membership for it. Requests resolve that sole tenant automatically
+# without X-Tenant-Key. In SHARED, no tenant is created during bootstrap;
+# Bootstrap Admin creates tenants later through an authorized platform endpoint.
+# Bootstrap Admin retains platform-root authority in either mode. The database
+# is authoritative after initialization; a user timezone preference stored in
+# the database may override tenant timezone.
+
+jwt:
+  algorithm: RS256
+  issuer: "<JAVARA-managed default>"
+  # Only configured/allowed Child API audiences may be requested for token issuance.
+  audience: "<JAVARA-managed allowlist policy>"
+  key-id: "<generated once>"
+  key-reference: file:./config/keys/javara-jwt-private.pem
+  access-token-lifetime: "<JAVARA-managed default>"
+  refresh-token-lifetime: "<JAVARA-managed default>"
+
+cache:
+  enabled: true
+  host: "<required Redis host>"
+  port: "<required Redis port>"
+  timeout: "<JAVARA-managed default>"
+  password: "<prompted password>"
+
+external-idp:
+  enabled: false
+
+smtp:
+  enabled: true
+  host: "<required SMTP host>"
+  port: "<required SMTP port>"
+  username: "<required SMTP username>"
+  password: "<required SMTP password>"
+  sender: "<required sender address>"
+
+# SMTP is mandatory. `make run` must fail with a clear error if these required
+# settings are missing; SMTP cannot be disabled for a running JAVARA installation.

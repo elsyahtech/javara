@@ -1,0 +1,54 @@
+server:
+  address: 127.0.0.1
+  port: 8080
+  forward-headers-strategy: none
+  shutdown: graceful
+  compression:
+    enabled: false
+    mime-types:
+      - application/json
+      - application/problem+json
+      - text/plain
+    min-response-size: 1KB
+
+spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+
+app:
+  web:
+    cors:
+      enabled: false
+      allowed-origins: []
+      allowed-methods:
+        - GET
+        - HEAD
+        - POST
+        - PUT
+        - PATCH
+        - DELETE
+        - OPTIONS
+      allowed-headers:
+        - Authorization
+        - Content-Type
+        - X-Request-ID
+        - X-Tenant-Key
+        - X-XSRF-TOKEN
+      exposed-headers:
+        - X-Request-ID
+        - Retry-After
+      allow-credentials: false
+      max-age-seconds: 300
+    request-id:
+      enabled: true
+      header-name: X-Request-ID
+  server:
+    trusted-proxies: []
+    timeouts:
+      connection: 10s
+      read-idle: 30s
+      keep-alive: 60s
+    limits:
+      max-request-header-size: 8KB
+      max-request-body-size: 10MB
+      max-upload-size: 10MB

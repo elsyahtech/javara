@@ -32,7 +32,7 @@ run:
 	bash scripts/maven.sh spring-boot:run
 
 test:
-	bash scripts/test-setup-scripts.sh
+	#bash scripts/test-setup-scripts.sh
 	bash scripts/maven.sh clean test
 
 test-setup-scripts:

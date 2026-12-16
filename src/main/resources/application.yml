@@ -1,73 +1,31 @@
+javara:
+  config:
+    modules-directory: ./config/modules
+
 spring:
   application:
     name: ${app.name}
-  datasource:
-    hikari:
-      maximum-pool-size: 10
-      minimum-idle: 2
-      connection-timeout: 30000
-      validation-timeout: 5000
-      idle-timeout: 600000
-      max-lifetime: 1800000
-server:
-  ssl:
-    enabled: false
-    client-auth: none
+  config:
+    import:
+      - classpath:modules/server.yml
+      - classpath:modules/database.yml
+      - classpath:modules/redis.yml
+      - classpath:modules/security.yml
+      - classpath:modules/jwt.yml
+      - classpath:modules/mfa.yml
+      - classpath:modules/smtp.yml
+      - classpath:modules/tenancy.yml
+      - classpath:modules/idp.yml
+      - optional:file:${javara.config.modules-directory:./config/modules}/server.yml
+      - optional:file:${javara.config.modules-directory:./config/modules}/database.yml
+      - optional:file:${javara.config.modules-directory:./config/modules}/redis.yml
+      - optional:file:${javara.config.modules-directory:./config/modules}/security.yml
+      - optional:file:${javara.config.modules-directory:./config/modules}/jwt.yml
+      - optional:file:${javara.config.modules-directory:./config/modules}/mfa.yml
+      - optional:file:${javara.config.modules-directory:./config/modules}/smtp.yml
+      - optional:file:${javara.config.modules-directory:./config/modules}/tenancy.yml
+      - optional:file:${javara.config.modules-directory:./config/modules}/idp.yml
+
 app:
   name: JAVARA
-  tenancy:
-    mode: SINGLE
-  branding:
-    powered-by: JAVARA
   time-zone: UTC
-  features:
-    auth-api: true
-    resource-server: true
-    rate-limiting: true
-  email:
-    enabled: true
-    verification-token-ttl: 24h
-    public-base-url: http://localhost:8080
-  security:
-    service-auth:
-      enabled: true
-      write-scope-enabled: false
-    mfa:
-      enabled: true
-      required: false
-      profile: STANDARD
-      default-method: EMAIL_OTP
-      allowed-methods:
-        - EMAIL_OTP
-        - WEBAUTHN
-      challenge-ttl: 5m
-      max-attempts: 5
-      relying-party-id: localhost
-      allowed-origins:
-        - http://localhost:8080
-    password-policy:
-      enabled: true
-      common-passwords-file: ./config/security/common-passwords.txt
-      breached-password-hashes-file: ./config/security/breached-password-hashes.txt
-    suspicious-authentication:
-      enabled: true
-      failed-login:
-        enabled: true
-        threshold: 5
-        window: 10m
-        lock-duration: 15m
-        action: LOCK_AND_NOTIFY
-      new-source:
-        enabled: true
-        action: NOTIFY
-        lock-duration: 15m
-      failed-mfa:
-        enabled: true
-        threshold: 5
-        window: 10m
-        lock-duration: 15m
-        action: LOCK_AND_NOTIFY
-      security-change:
-        enabled: true
-        action: NOTIFY
-        lock-duration: 15m

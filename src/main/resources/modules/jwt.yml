@@ -1,0 +1,18 @@
+app:
+  security:
+    jwt:
+      algorithm: RS256
+      issuer: http://localhost:8080
+      audience: javara-api
+      signing-key: ${JAVARA_JWT_SIGNING_KEY:}
+      internal-hmac-key: ${JAVARA_JWT_INTERNAL_HMAC_KEY:}
+      active-key-id: ${JAVARA_JWT_ACTIVE_KEY_ID:}
+      private-key-location: file:./config/keys/javara-jwt-private.pem
+      public-key-location: file:./config/keys/javara-jwt-public.pem
+      access-token-ttl: 15m
+      refresh-token-ttl: 30d
+      transport: BEARER
+      cookie-secure: true
+      cookie-same-site: Strict
+      access-cookie-name: ACCESS_TOKEN
+      refresh-cookie-name: REFRESH_TOKEN

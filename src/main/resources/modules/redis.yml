@@ -1,0 +1,9 @@
+spring:
+  data:
+    redis:
+      host: ${JAVARA_REDIS_HOST:127.0.0.1}
+      port: ${JAVARA_REDIS_PORT:6379}
+      username: ${JAVARA_REDIS_USERNAME:}
+      password: ${JAVARA_REDIS_PASSWORD:}
+      connect-timeout: 2s
+      timeout: 2s

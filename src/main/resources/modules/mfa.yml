@@ -1,0 +1,16 @@
+app:
+  security:
+    mfa:
+      enabled: false
+      required: false
+      profile: STANDARD
+      default-method: EMAIL_OTP
+      allowed-methods:
+        - EMAIL_OTP
+        - WEBAUTHN
+      challenge-ttl: 5m
+      max-attempts: 5
+      relying-party-id: localhost
+      allowed-origins:
+        - http://localhost:8080
+      recovery-mode: DISABLED

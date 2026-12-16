@@ -1,0 +1,30 @@
+app:
+  features:
+    auth-api: true
+    resource-server: true
+    rate-limiting: true
+  branding:
+    powered-by: JAVARA
+  security:
+    headers:
+      enabled: true
+    service-auth:
+      enabled: false
+      write-scope-enabled: false
+    bootstrap-admin:
+      enabled: false
+    password-policy:
+      enabled: true
+    session:
+      idle-timeout-enabled: true
+      idle-timeout: 7d
+      absolute-lifetime-enabled: true
+      absolute-lifetime: 30d
+      max-concurrent-sessions: 5
+    roles:
+      deletion-mode: SOFT
+    activity-events:
+      retention: 365d
+    authorization-cache:
+      enabled: true
+      ttl: 60s
