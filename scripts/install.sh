@@ -410,6 +410,8 @@ collect_install_configuration() {
 write_configuration_stage() {
     local stage_dir=$1
     local config_dir="$stage_dir/config"
+    local rate_limit_hmac_secret
+    rate_limit_hmac_secret="$(random_secret)" || return 1
     mkdir -m 700 "$config_dir" || return 1
     mkdir -m 700 "$config_dir/modules" || return 1
 
@@ -440,7 +442,26 @@ spring:
 EOF
     cat > "$config_dir/modules/security.yml" <<EOF || return 1
 app:
+  features:
+    rate-limiting: true
   security:
+    rate-limits:
+      key-hmac-secret: $(yaml_quote "$rate_limit_hmac_secret")
+      max-identity-body-bytes: 65536
+        rate-limits:
+          endpoints:
+            - id: account-login
+              method: POST
+              path: /api/v1/account/login
+              max-requests: 10
+              window: 1m
+              keys:
+                - IP
+                - IDENTITY
+              identity-source: body.email
+              identity-normalization:
+                - TRIM
+                - LOWERCASE
     password:
       algorithm: $PASSWORD_HASH_ALGORITHM
     bootstrap-admin:

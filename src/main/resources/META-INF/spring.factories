@@ -1,2 +1,2 @@
 org.springframework.boot.EnvironmentPostProcessor=\
-com.elsyah.tech.javara.config.core.ExternalModuleConfigEnvironmentPostProcessor
+com.elsyah.tech.javara.core.config.ExternalModuleConfigEnvironmentPostProcessor

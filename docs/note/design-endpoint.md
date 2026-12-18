@@ -6,17 +6,29 @@
 > tidak dengan sendirinya mengizinkan implementasi.
 
 Endpoint lokal pada dokumen ini hanya tersedia jika `app.security.sso.enabled=true`.
-Dalam mode `false`, login dan JWKS lokal tidak tersedia. Instance kemudian
-memilih `CONNECTED` (validasi issuer/JWKS remote dan koneksi PostgreSQL/Redis
-pusat wajib) atau `STANDALONE` (tanpa integrasi SSO/IAM JAVARA; hanya route
-public yang dideklarasikan eksplisit didukung, protected endpoints tidak
-didukung).
+Dalam mode `false`, login dan JWKS lokal tidak tersedia. Selama dukungan
+CONNECTED ditunda, installer hanya mendukung STANDALONE (tanpa integrasi
+SSO/IAM JAVARA; hanya route public yang dideklarasikan eksplisit didukung,
+protected endpoints tidak didukung). Setelah CONNECTED didukung, mode itu
+memerlukan validasi issuer/JWKS remote dan koneksi PostgreSQL/Redis pusat.
+
+Semua endpoint JAVARA biasa menggunakan
+`com.elsyah.tech.javara.core.response.ApiResponse<T>` sebagai envelope standar.
+Endpoint yang diwajibkan format protokol OAuth2/OIDC atau JWKS memakai format
+protokolnya, bukan envelope `ApiResponse`. Untuk endpoint standar, HTTP status
+aktual dan field `httpCode` harus sesuai; success payload berada di `data` dan
+failure memakai `error`.
+Service layer mengembalikan `com.elsyah.tech.javara.core.service.ServiceResult<T>`;
+controller memetakannya ke response HTTP sesuai standar endpoint.
 
 Fondasi management role/permission dibahas terpisah di
 [`design-role-permission.md`](./design-role-permission.md). Keputusan di dokumen itu
 memuat perilaku baseline yang sudah diputuskan dan daftar `OPEN`/`DEFERRED`.
 Endpoint management yang memerlukan autentikasi juga tidak boleh diaktifkan
 sebelum tersedia mekanisme autentikasi dan otorisasi yang aman.
+Fondasi middleware adalah prasyarat untuk login: implementasikan dan penuhi
+readiness gate di [`design-middleware.md`](./design-middleware.md) sebelum
+membuat atau mengekspos endpoint `POST /api/v1/account/login`.
 
 Status yang digunakan:
 
@@ -26,12 +38,12 @@ Status yang digunakan:
 - **DEFERRED**: sengaja berada di luar Step 7 atau menunggu prasyarat; tidak
   boleh diasumsikan telah tersedia.
 
-## Kontrak endpoint login yang diusulkan
+## Kontrak endpoint login
 
 | No. | Method dan path | Tujuan dan akses | Request / response yang diusulkan | Error dan catatan | Status |
 | :---: | :--- | :--- | :--- | :--- | :--- |
-| 1 | `POST /api/v1/auth/login` | Public; autentikasi akun lokal JAVARA dan terbitkan access JWT untuk satu Child API. | Draft request: `email`, `password`, `audience`, serta `tenant_key` opsional. Draft response: `access_token`, `token_type`, `expires_in`. | `tenant_key` hanya locator untuk resolusi `TENANT_LOCAL`; bukan autentikasi atau konteks otorisasi. Kegagalan akun/password/status/scope generik; audience harus di allowlist; jangan log password/token; throttling per akun/IP. | **OPEN**: route dan DTO belum disetujui. |
-| 2 | `GET /oauth2/jwks` | Public; menerbitkan public signing keys untuk Child API. | Draft JWKS hanya berisi public key, termasuk `kid`, `kty`, `use`, `alg`, `n`, dan `e` untuk RS256. | Private key tidak pernah dikirim. Pemakaian endpoint Spring Authorization Server atau implementasi lain belum diputuskan. | **OPEN**: route serta mekanisme publikasi key perlu dikonfirmasi. |
+| 1 | `POST /api/v1/account/login` | Public; autentikasi akun lokal JAVARA dan terbitkan access JWT untuk satu Child API. | Draft request: `email`, `password`, `audience`, serta `tenant_key` opsional. Draft response: `ApiResponse<LoginResponse>` dengan `access_token`, `token_type`, dan `expires_in` di dalam `data`. | `tenant_key` hanya locator untuk resolusi `TENANT_LOCAL`; bukan autentikasi atau konteks otorisasi. Kegagalan akun/password/status/scope generik; audience harus di allowlist; jangan log password/token; throttling per akun/IP. | **DECIDED**: route; DTO dan detail perilaku masih bertahap sebelum coding endpoint. |
+| 2 | `GET /oauth2/jwks` | Public; menerbitkan public signing keys untuk Child API. | JWK Set berisi public key, termasuk `kid`, `kty`, `use`, `alg`, `n`, dan `e` untuk RS256; gunakan format JWKS standar, bukan `ApiResponse`. | Private key tidak pernah dikirim. Pemakaian endpoint Spring Authorization Server atau implementasi lain belum diputuskan. | Route dan format JWKS **DECIDED**; mekanisme publikasi key **OPEN**. |
 
 ### Perilaku login yang menjadi dasar rancangan
 
@@ -48,6 +60,22 @@ Status yang digunakan:
 - Refresh lifecycle, logout/revocation endpoint, External IdP, dan endpoint CRUD
   role/permission tidak termasuk Step 7.
 
+## Penanganan insiden akun — requirement sudah dikunci
+
+- Bootstrap Admin dapat menonaktifkan status akun secara global untuk insiden
+  identitas; semua tenant terdampak. Tenant Admin hanya dapat menonaktifkan
+  membership dalam tenantnya.
+- Penonaktifan akun global mencabut semua sesi dan refresh token akun serta
+  menginvalidasi cache otorisasi. Jangan membalas sukses sebelum acknowledgement
+  yang diwajibkan diterima. Jika gagal, akun tetap nonaktif, request terlindungi
+  fail-closed, dan status pending/retry harus dapat dilihat.
+- Reaktivasi memakai link sekali pakai dengan TTL 15 menit ke email terverifikasi
+  yang sudah tersimpan. User memverifikasi email dan menetapkan password baru
+  yang berbeda dari password sebelum insiden. Sesi penuh hanya dibuat setelah
+  password berhasil diganti. MFA ditunda ke phase berikutnya.
+- Validasi tiket/insiden tetap deferred. Endpoint, format token link, penyimpanan
+  token, dan alur delivery bukan keputusan dalam draft endpoint login ini.
+
 ## Struktur package/class login yang diusulkan
 
 Usulan mempertahankan dua stub kosong yang sudah ada dan menambah class seperlunya
@@ -55,26 +83,26 @@ tanpa memindahkan package secara luas.
 
 | Path / class | Tanggung jawab |
 | :--- | :--- |
-| `controller/core/LoginController.java` — `LoginController` | Menangani login HTTP dan bentuk response. |
+| `controller/core/login/UserLoginController.java` — `UserLoginController` | Menangani login HTTP dan bentuk response. |
 | `request/core/LoginRequest.java` — `LoginRequest` | DTO email, password, audience, dan tenant key opsional. |
 | `response/core/LoginResponse.java` — `LoginResponse` | DTO access token, token type, dan waktu berlaku dalam detik. |
-| `service/core/LoginService.java` — `LoginService` | Orkestrasi resolusi akun, verifikasi/upgrade hash, sesi, dan penerbitan token. |
+| `service/core/login/UserLoginService.java` — `UserLoginService` | Orkestrasi resolusi akun, verifikasi/upgrade hash, sesi, dan penerbitan token. |
 | `service/core/JwtTokenService.java` — `JwtTokenService` | Membuat JWT dengan claims dan audience tervalidasi. |
 | `service/core/JwtSigningKeyService.java` — `JwtSigningKeyService` | Memuat/membuat key persisten dan mengelola key aktif serta overlap rotasi. |
 | `config/core/JwtAuthorizationServerConfig.java` — `JwtAuthorizationServerConfig` | Mengonfigurasi issuer, `JWKSource`, dan endpoint JWKS Spring Authorization Server. |
 | `repository/core/identity/UserAccountRepository.java` — `UserAccountRepository` | Query akun global atau tenant-local secara eksplisit, termasuk email case-insensitive. |
 | `repository/core/authentication/AuthSessionRepository.java` — `AuthSessionRepository` | Menyimpan sesi login yang ID-nya menjadi claim `sid`. |
 
-`LoginController`, `LoginService`, `AuthSessionEntity`, dan `UserAccountEntity`
-sudah ada. Nama/path lainnya merupakan rancangan, bukan instruksi untuk membuat
-class sebelum desain disetujui.
+`UserLoginController`, `UserLoginService`, `AuthSessionEntity`, dan
+`UserAccountEntity` sudah ada. Nama/path class lain merupakan rancangan, bukan
+instruksi untuk membuat class sebelum desain terkait disetujui.
 
 ## Status keputusan login dan implementasi
 
 | No. | Topik | Draft / batasan saat ini | Status |
 | :---: | :--- | :--- | :--- |
-| 1 | Path login dan JWKS | Kandidat `POST /api/v1/auth/login` dan `GET /oauth2/jwks`. | **OPEN**: finalisasi route, versioning, dan pemakaian endpoint JWKS framework/custom sebelum coding. |
-| 2 | Request/response login | Kandidat `email`, `password`, `audience`, `tenant_key`; response OAuth-style atau `ApiResponse<LoginResponse>`. | **OPEN**: pilih bentuk kontrak dan error envelope. |
+| 1 | Path login dan JWKS | Login: `POST /api/v1/account/login`. JWKS: `GET /oauth2/jwks`. | Kedua path **DECIDED**. Finalisasi pemakaian endpoint JWKS framework/custom sebelum coding. |
+| 2 | Request/response login | Kandidat `email`, `password`, `audience`, `tenant_key`; login JAVARA memakai `ApiResponse<LoginResponse>`, JWKS memakai format JWK Set standar. | **OPEN**: finalisasi field payload dan error code; envelope standar dan pengecualian protokol **DECIDED**. |
 | 3 | Audience dan property issuer | Kandidat audience per request dengan allowlist; konfigurasi saat ini memiliki `jwt.audience` scalar. | **OPEN**: audience tunggal vs multi-audience, allowlist, issuer value, dan property key belum diselaraskan. |
 | 4 | Konfigurasi remote `CONNECTED` | Mode membutuhkan trusted issuer/JWKS serta PostgreSQL/Redis pusat. | Requirement koneksi **DECIDED**; property key, format/secret source, expected issuer/audience, pool/TLS, dan startup validation **OPEN** sebelum coding installer/runtime. |
 | 5 | Transport token | Konfigurasi saat ini mendukung `BEARER` dan `COOKIE`; draft awal memakai Bearer. | **OPEN**: pilih Bearer atau cookie; jika cookie dipertimbangkan, tetapkan CSRF, origin, dan cookie policy. Jangan menganggap salah satu sudah dipilih. |
@@ -82,14 +110,17 @@ class sebelum desain disetujui.
 | 7 | Hash MD5 legacy | Hash MD5 lama hanya boleh diverifikasi; login sukses melakukan rehash ke algoritma kuat terpilih. MD5 tidak boleh membuat hash baru. | **DEFERRED** sampai format hash legacy dan salt/encoding diketahui; verifier tidak boleh menebak format. |
 | 8 | Tenant claim pada JWT | Kontrak saat ini memakai `sub`, `sid`, `iss`, `aud`, `iat`, `exp`; tenant tidak menjadi claim. Tenant context di-resolve per request. | **DECIDED**: tidak menambahkan tenant claim. Identitas tenant yang dibawa request/token tetap harus cocok dengan tenant context aktif. |
 | 9 | Resolusi identity scope | `GLOBAL` memakai email global; `TENANT_LOCAL` memakai `tenant_key` hanya untuk membatasi lookup. | **DECIDED** sebagai perilaku; kontrak error generik tetap harus diuji. |
-| 10 | Urutan login dan management API | Alternatif (A) autentikasi/session/JWT dan guard dahulu, lalu management API; atau (B) persistence/seed/domain authorization dahulu, autentikasi/guard berikutnya, dan API baru diaktifkan setelah guard tersedia. | **OPEN**: pilih tepat sebelum coding. Management endpoint tidak boleh di-expose tanpa autentikasi dan otorisasi. |
+| 10 | Urutan login dan management API | Default: siapkan schema/seed dan guard authn/authz terlebih dahulu. Login/session dan domain management dapat dikembangkan sebagai modul independen sesudah fondasi; endpoint management tidak boleh di-expose sebelum guard aman dan teruji. | Urutan keamanan default **DECIDED**; sequencing rinci antar-modul fleksibel. |
 | 11 | Spring Authorization Server sebagai implementasi JWKS | Dependency tersedia menurut rancangan sebelumnya; endpoint framework menjadi salah satu opsi. | **OPEN**: verifikasi kecocokan dependency, issuer config, key rotation, dan route aktual sebelum memilih. |
 | 12 | External IdP dan refresh lifecycle | External IdP, refresh token, logout/revocation lifecycle penuh tidak termasuk cakupan Step 7. | **DEFERRED** ke milestone terpisah; jangan menambahkan endpoint atau perilaku refresh pada Step 7. |
+| 13 | Prasyarat middleware | Request/security chain, error mapping, tenant-context enforcement, dan readiness tests harus tersedia lebih dulu. | Urutan **DECIDED**; ikuti readiness gate pada [`design-middleware.md`](./design-middleware.md) sebelum login endpoint dibuat atau diekspos. |
 
-### Urutan implementasi — belum diputuskan
+### Urutan implementasi
 
-Urutan implementasi tidak disimpulkan dari urutan tabel maupun stub class yang
-sudah ada. Sebelum coding, pilih opsi A atau B pada keputusan No. 10 di atas.
+Ikuti default aman: siapkan schema/seed serta guard autentikasi dan otorisasi
+terlebih dahulu. Modul login/session dan manajemen role/permission dapat
+dikerjakan secara independen setelah fondasi tersebut tersedia. Jangan
+mendaftarkan atau mengekspos endpoint management sebelum guard aman dan teruji.
 Pada kedua opsi, invariant-nya sama: API management role/permission tidak boleh
 tersedia sampai autentikasi, otorisasi, dan proteksi scope-nya aktif dan teruji.
 

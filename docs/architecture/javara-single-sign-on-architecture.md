@@ -26,20 +26,26 @@ the installer asks for one of two operation modes, stored as
 `SINGLE`/`SHARED` tenancy mode.
 
 - When enabled, the instance exposes its local authentication/token-issuing and
-  role/permission management capabilities behind their respective security guards.
+  account, tenancy, role, and permission management capabilities behind their
+  respective security guards. Core IAM/SSO endpoints and beans are enabled.
   Business APIs may also run on the same instance.
 - When disabled with `CONNECTED`, the instance does not expose local login or
-  role/permission management endpoints, issue local tokens, or serve its own JWKS.
+  account/tenancy/role/permission management endpoints or beans, issue local
+  tokens, or serve its own JWKS.
   It acts as a Child API/resource server and validates tokens against a trusted
   JAVARA SSO issuer/JWKS while reading central authorization data through
-  PostgreSQL and Redis connections in the JAVARA ecosystem. The installer
+  PostgreSQL and Redis connections in the JAVARA ecosystem. The Child API is
+  read-only with respect to central account, tenancy, role, and permission data;
+  its business data remains local. The installer
   requests the remote issuer/JWKS and both central data-source configurations.
   The instance continues to use its locally provisioned PostgreSQL/Redis for
-  its own business data and cache; central IAM connections are separate.
+  its own   business data and cache; central IAM connections are separate.
   Tenant context and any tenant identity carried by a request/token are
   validated against the active central tenant context. A duplicate local JAVARA
-  tenant record is not required. This is the default operation mode when local
-  SSO is disabled. Protected endpoints fail closed if token, tenant, or
+  tenant record is not required.   This is the target default operation mode when local SSO is disabled and
+  CONNECTED is supported. CONNECTED runtime/installer support is deferred;
+  meanwhile, `make install` supports `SSO=false` only as STANDALONE and does not
+  offer CONNECTED. Protected endpoints fail closed if token, tenant, or
   authorization cannot be verified.
 - When disabled with `STANDALONE`, the instance has no central JAVARA SSO/IAM
   integration and does not require central JWKS or IAM synchronization at
@@ -47,11 +53,18 @@ the installer asks for one of two operation modes, stored as
   supported; protected endpoints are not supported in this mode, and
   non-public/unmatched routes are denied. Network/deployment controls may
   restrict service reachability but do not constitute endpoint authorization.
+  Core IAM/SSO endpoints and beans, including JWKS integration, are disabled;
+  business logic uses the local database without connecting to the central
+  JAVARA SSO/IAM ecosystem.
   A full JAVARA tenant or central tenant context is not required; application-
   local tenant context is optional when business logic needs it.
 
-Neither SSO-disabled mode falls back to local JAVARA token issuance. Exact remote
-property names remain a design decision. CONNECTED resolves tenant context from
+Neither SSO-disabled mode falls back to local JAVARA token issuance. CONNECTED
+uses grouped, typed configuration with safe defaults and deployment overrides
+for remote issuer/JWKS trust and separate central PostgreSQL/Redis connections.
+Concrete property names and environment-specific values are finalized with the
+runtime contract; credentials and deployment endpoints are never hard-coded.
+CONNECTED resolves tenant context from
 the central source on every request, independently of local `SINGLE`/`SHARED`
 configuration. The central tenant ID is stored as an opaque value in the local
 business database; no cross-database foreign key or local tenant mirror is
@@ -160,16 +173,48 @@ membership and the Tenant Administrator role in the sole tenant. In `SHARED`,
 platform-level authority does not imply membership in each tenant; tenant users need
 active membership and permission for the selected tenant.
 
-Platform support access to a tenant requires explicit break-glass activation by an
-active Platform Admin/Bootstrap Admin who has been explicitly granted the separate
-platform-level break-glass activation right. Active platform-admin status alone is
-not sufficient; tenant users cannot activate break-glass. Activation
-requires explicit target `tenant_id`, short justification, valid ticket/incident
-reference, and re-authentication; it expires automatically within 60 minutes. Context
-selection and every mutation must be recorded transactionally in the audit log.
-Break-glass does not bypass system-role protections or the minimum `TENANT_ADMIN`
-permissions. The Child API reads authorization data from the shared database or Redis
-cache, with PostgreSQL authoritative.
+In `SHARED`, Bootstrap Admin has platform scope only. Platform support access to a
+tenant requires an explicit entitlement scoped to `platform_admin` and
+`target_tenant`; active platform-admin status alone is not sufficient. A separate
+platform administrator with grant/revoke authority manages entitlements, without
+self-grant; Bootstrap Admin delegates that authority to selected platform admins.
+Grant/revoke changes are audited. Entitlements remain active until revoked, and revocation immediately
+invalidates active break-glass sessions for that pair. An entitled admin must still
+explicitly activate break-glass with the target `tenant_id`, short justification,
+valid ticket/incident reference, and re-authentication. Do not enable break-glass
+until the ticket/incident validation method is decided. Each JIT session expires
+automatically within 60 minutes. Context selection and every mutation must be
+recorded transactionally in the audit log. Break-glass does not bypass system-role
+protections or the minimum `TENANT_ADMIN` permissions.
+
+In `SINGLE`, first-run bootstrap gives the Bootstrap Admin an active membership and
+`TENANT_ADMIN` role in the sole tenant; the Bootstrap Admin uses that membership for
+normal tenant operations and does not need break-glass to enter that tenant.
+
+For an incident, Bootstrap Admin may disable a user account globally. Tenant Admin
+may disable only a membership in the tenant they administer. Global account deactivation revokes all sessions and refresh credentials and
+invalidates authorization caches. PostgreSQL must confirm the data change,
+session/token revocation, audit record, and outbox event in one transaction;
+Redis must acknowledge eviction of authorization and active-session/refresh
+token cache entries. Child APIs do not provide synchronous per-instance
+acknowledgements. Use a bounded synchronous Redis retry with staged short
+backoff (initial default may be three attempts, configurable per deployment);
+if it still fails, do not report success and retain
+`PENDING`/`RETRY` in the outbox for background retry. Keep the account disabled
+and fail closed for protected requests while state is unconfirmed. Cache TTL
+must be moderate, not permanent, and configurable. Child API defaults to
+fail-closed; an authoritative re-check may be used only when it can establish
+current state. Retry/backoff/TTL values and consistency signals have safe
+defaults but remain tunable per deployment.
+
+Account reactivation uses a one-time link with a 15-minute TTL sent to the
+previously verified email address. The user must verify the email and set a new
+password different from the one used before the incident. Do not create a fully
+active session until the password change succeeds. MFA is deferred to a later
+phase; ticket-reference verification remains deferred separately.
+
+The Child API reads authorization data from the shared database or Redis cache, with
+PostgreSQL authoritative.
 
 When a JAVARA API itself acts as a Child API, it consumes the same JAVARA JWT and applies
 the same centralized authorization rules. All tenant data remains in the shared JAVARA

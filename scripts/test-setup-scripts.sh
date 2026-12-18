@@ -166,7 +166,7 @@ EOF
 printf '%s\n' 'original security settings' > "$SECURITY_FIXTURE/config/security.yml"
 
 security_setup_input() {
-    local deletion_mode=$1 recovery_mode=${2:-DISABLED}
+    local deletion_mode=$1 recovery_mode=${2:-DISABLED} additional_count=${3:-0}
     printf 'y\n'
     # Idle timeout and absolute lifetime each ask for a value after their enabled toggle.
     for _ in {1..6}; do
@@ -177,6 +177,10 @@ security_setup_input() {
         printf '\n'
     done
     printf '%s\n' "$recovery_mode"
+    printf '10\n1m\n%s\n' "$additional_count"
+    if [[ "$additional_count" != 0 ]]; then
+        printf 'public-api\nPOST\n/api/v1/public/token\n10\n1m\nfalse\n'
+    fi
     printf 'Y\n'
 }
 
@@ -214,6 +218,21 @@ else
 fi
 grep -Fq '      recovery-mode: BOTH' "$SECURITY_FIXTURE/config/security.yml" \
     || fail "Security setup did not persist the MFA recovery mode"
+if security_setup_input 'SOFT' 'DISABLED' '1' \
+        | (cd "$SECURITY_FIXTURE" && bash scripts/security-setup.sh) \
+            >"$TEMP_DIR/security-setup-rate-limit-endpoint.log" 2>&1; then
+    :
+else
+    cat "$TEMP_DIR/security-setup-rate-limit-endpoint.log" >&2
+    fail "Security setup failed to register an additional pre-auth endpoint"
+fi
+grep -Fq "        - id: 'public-api'" "$SECURITY_FIXTURE/config/security.yml" \
+    || {
+        cat "$SECURITY_FIXTURE/config/security.yml" >&2
+        fail "Security setup did not persist the additional rate-limit endpoint"
+    }
+grep -Fq "          path: '/api/v1/public/token'" "$SECURITY_FIXTURE/config/security.yml" \
+    || fail "Security setup did not safely quote the additional endpoint path"
 cp "$SECURITY_FIXTURE/config/security.yml" "$TEMP_DIR/security-before-invalid-mode.yml"
 if security_setup_input 'PURGE' \
         | (cd "$SECURITY_FIXTURE" && bash scripts/security-setup.sh) \
@@ -680,6 +699,10 @@ grep -Fq '    password:' "$INSTALL_ACCEPTED/config/modules/security.yml" \
     || fail "Installer did not nest password hashing under app.security"
 grep -Fq '    bootstrap-admin:' "$INSTALL_ACCEPTED/config/modules/security.yml" \
     || fail "Installer did not keep Bootstrap Admin alongside password hashing"
+grep -Fq '        - id: account-login' "$INSTALL_ACCEPTED/config/modules/security.yml" \
+    || fail "Installer did not seed the default login rate-limit endpoint"
+grep -Eq "key-hmac-secret: '[0-9a-f]{64}'" "$INSTALL_ACCEPTED/config/modules/security.yml" \
+    || fail "Installer did not generate a private rate-limit HMAC secret"
 grep -Fq "address: '::'" "$INSTALL_ACCEPTED/config/modules/server.yml" \
     || fail "Installer did not normalize and accept a bracketed IPv6 bind address"
 grep -Fq "password: '$smtp_yaml_password'" "$INSTALL_ACCEPTED/config/modules/smtp.yml" \

@@ -29,10 +29,11 @@
   for JAVARA to run and for any tenant to be created; if SMTP configuration is missing,
   startup fails with a clear error. Only tenant-scoped endpoints require tenant context:
   `SHARED` clients send `X-Tenant-Key`; platform-wide and public endpoints do not require
-  it. In `SINGLE`, reject a client-supplied `X-Tenant-Key`. A missing required header
-  returns 400 `TENANT_CONTEXT_REQUIRED`; an unknown key or inactive tenant returns a
-  generic 404 `TENANT_NOT_FOUND`, with no fallback. The header selects a tenant; it does
-  not authenticate the user or grant access.
+  it. In `SINGLE`, reject a client-supplied `X-Tenant-Key` on tenant-scoped endpoints
+  with 400 `TENANT_HEADER_NOT_ALLOWED`. A missing required header returns 400
+  `TENANT_CONTEXT_REQUIRED`; an unknown key or inactive tenant returns a generic 404
+  `TENANT_NOT_FOUND`, with no fallback. The header selects a tenant; it does not
+  authenticate the user or grant access.
 - **Identity and access:** Login authenticates the identity and issues a JAVARA-standard
   JWT. On each protected request, the Child API validates the token, resolves tenant
   context, and checks account status. Bootstrap Admin always has platform-level authority;

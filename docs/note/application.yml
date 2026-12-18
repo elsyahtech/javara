@@ -14,8 +14,9 @@ app:
     sso:
       # Canonical key: app.security.sso.enabled. make install defaults to true.
       enabled: true
-      # Prompted only when SSO is false; defaults to CONNECTED.
-      operation-mode: "<prompted when SSO is false>"
+      # Until CONNECTED is supported, SSO=false means STANDALONE only.
+      # Once CONNECTED is available, the operation-mode prompt defaults to CONNECTED.
+      operation-mode: "<STANDALONE until CONNECTED is supported>"
   web:
     cors:
       enabled: false

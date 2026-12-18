@@ -89,6 +89,40 @@ validate_mfa_recovery_mode() {
     }
 }
 
+validate_rate_limit_endpoint() {
+    local endpoint_id=$1 method=$2 path=$3 max_requests=$4 window=$5 identity_enabled=$6
+    [[ "$endpoint_id" =~ ^[A-Za-z0-9._-]{1,64}$ ]] || {
+        printf '%s\n' "Rate-limit endpoint id must contain only letters, numbers, dots, underscores, or hyphens." >&2
+        return 1
+    }
+    [[ "$method" =~ ^[A-Z]{3,10}$ ]] || {
+        printf '%s\n' "HTTP method must be uppercase, for example POST." >&2
+        return 1
+    }
+    [[ "$path" =~ ^/[A-Za-z0-9._~:/{}*-]*$ && "$path" != *"//"* && "$path" != *".."* ]] || {
+        printf '%s\n' "Path must be an absolute application path pattern without query or traversal segments." >&2
+        return 1
+    }
+    validate_positive_integer "$max_requests"
+    validate_duration "$window" 86400000
+    validate_boolean "$identity_enabled"
+}
+
+read_rate_limit_hmac_secret() {
+    local file value
+    for file in "$SECURITY_CONFIG" config/modules/security.yml "$APPLICATION_CONFIG"; do
+        [[ -f "$file" ]] || continue
+        value="$(sed -n \
+            "s/^[[:space:]]*key-hmac-secret:[[:space:]]*'\([0-9a-f]\{64\}\)'.*/\1/p" \
+            "$file" | tail -n 1)"
+        if [[ "$value" =~ ^[0-9a-f]{64}$ ]]; then
+            printf '%s' "$value"
+            return 0
+        fi
+    done
+    od -An -N32 -tx1 /dev/urandom | tr -d ' \n'
+}
+
 if [[ ! -f "$APPLICATION_CONFIG" ]]; then
     printf '%s\n' "Run 'make setup' or 'make install' before 'make security-setup'." >&2
     exit 1
@@ -148,6 +182,46 @@ security_change_enabled="$(read_value 'Enable security-change detection (true/fa
 security_change_action="$(read_value 'Security-change action' 'NOTIFY')"
 security_change_lock_duration="$(read_value 'Security-change lock duration' '15m')"
 mfa_recovery_mode="$(read_value 'MFA recovery mode (DISABLED/ADMIN_ASSISTED/EMAIL_LINK/BOTH)' 'DISABLED')"
+login_rate_limit_max_requests="$(read_value 'Login rate-limit requests per bucket' '10')"
+login_rate_limit_window="$(read_value 'Login rate-limit window' '1m')"
+additional_endpoint_count="$(read_value 'Additional pre-auth rate-limit endpoints (0-10)' '0')"
+[[ "$additional_endpoint_count" =~ ^[0-9]{1,2}$ ]] \
+        && (( 10#$additional_endpoint_count <= 10 )) || {
+    printf '%s\n' "Additional endpoint count must be between 0 and 10." >&2
+    exit 1
+}
+additional_endpoint_ids=()
+additional_endpoint_methods=()
+additional_endpoint_paths=()
+additional_endpoint_limits=()
+additional_endpoint_windows=()
+additional_endpoint_identities=()
+for ((index = 0; index < 10#$additional_endpoint_count; index++)); do
+    endpoint_number=$((index + 1))
+    endpoint_id="$(read_value "Endpoint $endpoint_number id" "custom-$endpoint_number")"
+    endpoint_method="$(read_value "Endpoint $endpoint_number HTTP method" 'POST')"
+    endpoint_path="$(read_value "Endpoint $endpoint_number path pattern" '')"
+    endpoint_max_requests="$(read_value "Endpoint $endpoint_number max requests per bucket" '10')"
+    endpoint_window="$(read_value "Endpoint $endpoint_number window" '1m')"
+    endpoint_identity_enabled="$(read_value "Endpoint $endpoint_number also limit normalized body.email (true/false)" 'false')"
+    validate_rate_limit_endpoint "$endpoint_id" "$endpoint_method" "$endpoint_path" \
+        "$endpoint_max_requests" "$endpoint_window" "$endpoint_identity_enabled"
+    [[ "$endpoint_id" != account-login && "$endpoint_method:$endpoint_path" != "POST:/api/v1/account/login" ]] || {
+        printf '%s\n' "Additional endpoint must not duplicate the seeded account-login policy." >&2
+        exit 1
+    }
+    additional_endpoint_ids+=("$endpoint_id")
+    additional_endpoint_methods+=("$endpoint_method")
+    additional_endpoint_paths+=("$endpoint_path")
+    additional_endpoint_limits+=("$endpoint_max_requests")
+    additional_endpoint_windows+=("$endpoint_window")
+    additional_endpoint_identities+=("$endpoint_identity_enabled")
+done
+rate_limit_hmac_secret="$(read_rate_limit_hmac_secret)"
+[[ "$rate_limit_hmac_secret" =~ ^[0-9a-f]{64}$ ]] || {
+    printf '%s\n' "Could not read or generate a valid rate-limit key HMAC secret." >&2
+    exit 1
+}
 
 validate_duration "$idle_timeout" 43200000
 if [[ "$absolute_lifetime_enabled" == true ]]; then
@@ -179,6 +253,8 @@ validate_boolean "$security_change_enabled"
 validate_action "$security_change_action"
 validate_duration "$security_change_lock_duration" 604800000
 validate_mfa_recovery_mode "$mfa_recovery_mode"
+validate_positive_integer "$login_rate_limit_max_requests"
+validate_duration "$login_rate_limit_window" 86400000
 
 printf '\n%s\n' "Security configuration summary:"
 if [[ "$idle_timeout_enabled" == true ]]; then
@@ -219,6 +295,9 @@ printf '  Failed MFA: %s, threshold %s in %s, %s, lock %s\n' \
 printf '  Security changes: %s, %s, lock %s\n' \
     "$security_change_enabled" "$security_change_action" "$security_change_lock_duration"
 printf '  MFA recovery mode: %s\n' "$mfa_recovery_mode"
+printf '  Login rate limit: %s requests per bucket / %s\n' \
+    "$login_rate_limit_max_requests" "$login_rate_limit_window"
+printf '  Additional pre-auth rate-limit endpoints: %s\n' "$additional_endpoint_count"
 read -r -p "Save this security configuration? [y/N] " confirm
 if [[ "$confirm" != "y" && "$confirm" != "Y" ]]; then
     printf '%s\n' "Security configuration was not changed."
@@ -233,6 +312,35 @@ temp_file="$(mktemp config/security.yml.XXXXXX)"
 cat > "$temp_file" <<EOF
 app:
   security:
+    rate-limits:
+      key-hmac-secret: $(yaml_quote "$rate_limit_hmac_secret")
+      max-identity-body-bytes: 65536
+      endpoints:
+        - id: account-login
+          method: POST
+          path: /api/v1/account/login
+          max-requests: ${login_rate_limit_max_requests}
+          window: ${login_rate_limit_window}
+          keys:
+            - IP
+            - IDENTITY
+          identity-source: body.email
+          identity-normalization:
+            - TRIM
+            - LOWERCASE
+$(for ((index = 0; index < 10#$additional_endpoint_count; index++)); do
+    printf '        - id: %s\n' "$(yaml_quote "${additional_endpoint_ids[$index]}")"
+    printf '          method: %s\n' "${additional_endpoint_methods[$index]}"
+    printf '          path: %s\n' "$(yaml_quote "${additional_endpoint_paths[$index]}")"
+    printf '          max-requests: %s\n' "${additional_endpoint_limits[$index]}"
+    printf '          window: %s\n' "${additional_endpoint_windows[$index]}"
+    printf '          keys:\n            - IP\n'
+    if [[ "${additional_endpoint_identities[$index]}" == true ]]; then
+        printf '            - IDENTITY\n'
+        printf '          identity-source: body.email\n'
+        printf '          identity-normalization:\n            - TRIM\n            - LOWERCASE\n'
+    fi
+done)
     jwt:
       refresh-token-rotation-enabled: ${refresh_token_rotation_enabled}
     session:

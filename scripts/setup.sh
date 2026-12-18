@@ -391,30 +391,30 @@ fi
 
 rate_limit_config=
 if [[ "$rate_limiting_enabled" == "true" ]]; then
+    rate_limit_hmac_secret="$(openssl rand -hex 32)" || {
+        printf '%s\n' "Could not generate the rate-limit key HMAC secret." >&2
+        exit 1
+    }
     rate_limit_config="$(cat <<'EOF'
-  middleware:
-    rate-limit:
-      login:
-        enabled: true
+  rate-limits:
+    key-hmac-secret: __RATE_LIMIT_HMAC_SECRET__
+    max-identity-body-bytes: 65536
+    endpoints:
+      - id: account-login
+        method: POST
+        path: /api/v1/account/login
         max-requests: 10
         window: 1m
-        key-prefix: javara:external:login
-      register:
-        enabled: true
-        max-requests: 5
-        window: 1h
-        key-prefix: javara:external:register
-        notification-enabled: true
-        notification-max-requests: 1
-        notification-window: 15m
-        notification-key-prefix: javara:external:register:email-notification
-      refresh:
-        enabled: true
-        max-requests: 30
-        window: 1m
-        key-prefix: javara:external:refresh
+        keys:
+          - IP
+          - IDENTITY
+        identity-source: body.email
+        identity-normalization:
+          - TRIM
+          - LOWERCASE
 EOF
 )"
+    rate_limit_config="${rate_limit_config/__RATE_LIMIT_HMAC_SECRET__/$rate_limit_hmac_secret}"
 fi
 
 mkdir -p config

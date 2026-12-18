@@ -6,6 +6,12 @@ app:
   branding:
     powered-by: JAVARA
   security:
+    routes:
+      public-paths: []
+      authenticated-paths: []
+      permission-routes: []
+    tenant-context:
+      tenant-scoped-paths: []
     headers:
       enabled: true
     service-auth:
